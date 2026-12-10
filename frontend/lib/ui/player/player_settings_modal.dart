@@ -774,43 +774,102 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     );
   }
 
-  // --- Speed Tab ---
+  // --- Speed & Audio Output Tab ---
   Widget _buildSpeedTab() {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final currentRate = widget.player.state.rate;
+    final audioDevices = widget.player.state.audioDevices;
+    final currentDevice = widget.player.state.audioDevice;
+
     return ListView(
       padding: const EdgeInsets.all(16),
-      children: speeds.map((speed) {
-        final isSelected = (currentRate - speed).abs() < 0.05;
-        return Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.accent.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? AppColors.accent : Colors.white10,
-              width: isSelected ? 1.5 : 1,
-            ),
-          ),
-          child: ListTile(
-            dense: true,
-            title: Text(
-              speed == 1.0 ? '1.0x (Normal)' : '${speed}x',
-              style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white70,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                fontSize: 13.5,
+      children: [
+        const Text(
+          'Playback Speed',
+          style: TextStyle(color: Colors.white54, fontSize: 11.5, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        ...speeds.map((speed) {
+          final isSelected = (currentRate - speed).abs() < 0.05;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.accent.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? AppColors.accent : Colors.white10,
+                width: isSelected ? 1.5 : 1,
               ),
             ),
-            trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              widget.player.setRate(speed);
-              setState(() {});
-            },
+            child: ListTile(
+              dense: true,
+              title: Text(
+                speed == 1.0 ? '1.0x (Normal)' : '${speed}x',
+                style: TextStyle(
+                  color: isSelected ? Colors.white : Colors.white70,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                  fontSize: 13.5,
+                ),
+              ),
+              trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                widget.player.setRate(speed);
+                setState(() {});
+              },
+            ),
+          );
+        }),
+        if (audioDevices.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Audio Output Device',
+            style: TextStyle(color: Colors.white54, fontSize: 11.5, fontWeight: FontWeight.w600),
           ),
-        );
-      }).toList(),
+          const SizedBox(height: 8),
+          ...audioDevices.map((dev) {
+            final isSelected = currentDevice.name == dev.name;
+            final label = dev.description.isNotEmpty ? dev.description : dev.name;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.accent.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isSelected ? AppColors.accent : Colors.white10,
+                  width: isSelected ? 1.5 : 1,
+                ),
+              ),
+              child: ListTile(
+                dense: true,
+                leading: Icon(
+                  Icons.speaker_rounded,
+                  color: isSelected ? AppColors.accent : Colors.white54,
+                  size: 18,
+                ),
+                title: Text(
+                  label,
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : Colors.white70,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    fontSize: 13,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
+                onTap: () async {
+                  HapticFeedback.selectionClick();
+                  await widget.player.setAudioDevice(dev);
+                  if (mounted) {
+                    setState(() {});
+                    AppToast.show(context, 'Audio output: $label', type: ToastType.success);
+                  }
+                },
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 }

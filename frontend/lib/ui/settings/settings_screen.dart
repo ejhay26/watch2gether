@@ -23,10 +23,12 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String _appVersion = '1.0.6';
-  String _buildNumber = '6';
+  String _appVersion = '1.1.41';
+  String _buildNumber = '41';
   String? _pingResult;
   bool _isTestingPing = false;
+  bool _isUpdatingSources = false;
+  String _sourceVersion = '1.1.3';
 
   String _getPlatformLabel() {
     if (kIsWeb) return 'Web Client';
@@ -794,6 +796,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         subtitle: 'Automatically load multi-language subtitle tracks when starting anime and movies.',
                         value: settings.subtitlesEnabled,
                         onChanged: (val) => settings.setSubtitlesEnabled(val),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // Sources & Live Patches (No Restart Needed)
+                _buildSectionHeader('SOURCES & LIVE PATCHES'),
+                const SizedBox(height: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppColors.accent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.cloud_sync_rounded, color: AppColors.accent, size: 20),
+                        ),
+                        title: const Text(
+                          'Update Sources Now',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          'Active config: v$_sourceVersion • Auto-patches mirrors without restarting',
+                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                        ),
+                        trailing: _isUpdatingSources
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+                              )
+                            : const Icon(Icons.refresh_rounded, color: AppColors.accent, size: 20),
+                        onTap: _isUpdatingSources
+                            ? null
+                            : () async {
+                                setState(() => _isUpdatingSources = true);
+                                final res = await ApiService().updateSourceConfig();
+                                if (!mounted) return;
+                                setState(() {
+                                  _isUpdatingSources = false;
+                                  final cfg = res?['config'];
+                                  if (cfg is Map && cfg['version'] != null) {
+                                    _sourceVersion = cfg['version'].toString();
+                                  }
+                                });
+                                if (res != null && res['error'] == null) {
+                                  AppToast.show(
+                                    context,
+                                    res['message']?.toString() ?? 'Sources updated live!',
+                                    type: ToastType.success,
+                                  );
+                                } else {
+                                  AppToast.show(
+                                    context,
+                                    res?['error']?.toString() ?? 'Failed to fetch source updates',
+                                    type: ToastType.error,
+                                  );
+                                }
+                              },
                       ),
                     ],
                   ),

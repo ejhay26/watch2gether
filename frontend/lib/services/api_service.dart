@@ -156,6 +156,39 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>?> getSourceConfig() async {
+    try {
+      final res = await _dio.get('/api/v1/sources/config');
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> updateSourceConfig({
+    String? configUrl,
+    Map<String, String>? providers,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/sources/update',
+        data: {
+          if (configUrl != null && configUrl.isNotEmpty) 'config_url': configUrl,
+          if (providers != null && providers.isNotEmpty) 'providers': providers,
+        },
+      );
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
   Future<List<MediaItem>> getRecommendations(String id) async {
     try {
       final res = await _dio.get('/api/v1/recommendations', queryParameters: {'id': id});
@@ -175,6 +208,39 @@ class ApiService {
       return items.map((e) => MediaItem.fromJson(e)).toList();
     } catch (e) {
       return [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> getSourceConfig() async {
+    try {
+      final res = await _dio.get('/api/v1/sources/config');
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> updateSourceConfig({
+    String? configUrl,
+    Map<String, String>? providers,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/sources/update',
+        data: {
+          if (configUrl != null && configUrl.isNotEmpty) 'config_url': configUrl,
+          if (providers != null && providers.isNotEmpty) 'providers': providers,
+        },
+      );
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      return {'error': e.toString()};
     }
   }
 
@@ -200,6 +266,39 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>?> getSourceConfig() async {
+    try {
+      final res = await _dio.get('/api/v1/sources/config');
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> updateSourceConfig({
+    String? configUrl,
+    Map<String, String>? providers,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/sources/update',
+        data: {
+          if (configUrl != null && configUrl.isNotEmpty) 'config_url': configUrl,
+          if (providers != null && providers.isNotEmpty) 'providers': providers,
+        },
+      );
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
   Future<List<Server>> getServers(String episodeId, {String? title}) async {
     try {
       final queryParams = <String, dynamic>{'episodeId': episodeId};
@@ -211,6 +310,39 @@ class ApiService {
       return srvs.map((e) => Server.fromJson(e)).toList();
     } catch (e) {
       return [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> getSourceConfig() async {
+    try {
+      final res = await _dio.get('/api/v1/sources/config');
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> updateSourceConfig({
+    String? configUrl,
+    Map<String, String>? providers,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/sources/update',
+        data: {
+          if (configUrl != null && configUrl.isNotEmpty) 'config_url': configUrl,
+          if (providers != null && providers.isNotEmpty) 'providers': providers,
+        },
+      );
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      return {'error': e.toString()};
     }
   }
 
@@ -237,6 +369,39 @@ class ApiService {
       return subs.map((e) => SubtitleTrack.fromJson(e)).toList();
     } catch (e) {
       return [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> getSourceConfig() async {
+    try {
+      final res = await _dio.get('/api/v1/sources/config');
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> updateSourceConfig({
+    String? configUrl,
+    Map<String, String>? providers,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/sources/update',
+        data: {
+          if (configUrl != null && configUrl.isNotEmpty) 'config_url': configUrl,
+          if (providers != null && providers.isNotEmpty) 'providers': providers,
+        },
+      );
+      if (res.data is Map<String, dynamic>) {
+        return res.data as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      return {'error': e.toString()};
     }
   }
 

@@ -300,6 +300,66 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  void _showCastDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF16151A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.cast_rounded, color: AppColors.accent, size: 22),
+            SizedBox(width: 10),
+            Text('Cast to TV', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Copy this direct stream URL to cast via VLC, Web Video Caster, or Smart TV browser:',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white10),
+              ),
+              child: SelectableText(
+                _currentStreamUrl,
+                maxLines: 3,
+                style: const TextStyle(color: Colors.white60, fontSize: 11.5, fontFamily: 'monospace'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close', style: TextStyle(color: Colors.white54)),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copy Stream URL'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: _currentStreamUrl));
+              Navigator.of(ctx).pop();
+              AppToast.show(context, 'Stream URL copied for TV casting', type: ToastType.success);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadServerAndStream(Server srv, {bool isAutoFailover = false}) async {
     _bufferingWatchdog?.cancel();
     setState(() {
@@ -1481,6 +1541,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     onSelectSubtitle: _switchSubtitle,
                     onBackgroundTap: _handleBackgroundTap,
                     onOpenPlayerSettings: _openPlayerSettings,
+                    onCastPressed: _showCastDialog,
                       );
                     },
                   );

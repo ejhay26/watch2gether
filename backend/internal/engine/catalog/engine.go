@@ -71,26 +71,7 @@ func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, err
 	var items []model.MediaItem
 	seen := make(map[string]bool)
 
-	// 1. Featured playable films first so users immediately see guaranteed playable films!
-	for _, vf := range c.archiveProvider.GetAllFilms() {
-		id := fmt.Sprintf("tmdb-movie-%s", vf.TMDBID)
-		seen[id] = true
-		items = append(items, model.MediaItem{
-			ID:           id,
-			Title:        vf.Title,
-			Type:         model.MediaTypeMovie,
-			Poster:       vf.Poster,
-			Banner:       vf.Banner,
-			Year:         vf.Year,
-			Rating:       vf.Rating,
-			RatingSource: "TMDB",
-			Quality:      "1080p HD",
-			Duration:     vf.Duration,
-			Overview:     vf.Overview,
-		})
-	}
-
-	// 2. Fetch TMDB trending
+	// 1. Fetch TMDB trending first so users see what is actually popular right now
 	endpoint := fmt.Sprintf("%s/trending/all/day?api_key=%s", c.baseURL, c.getKey())
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err == nil {

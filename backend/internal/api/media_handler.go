@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,6 +36,8 @@ func (h *MediaHandler) RegisterRoutes(router fiber.Router) {
 	api.Get("/servers", h.GetServers)
 	api.Get("/sources", h.GetSources)
 	api.Get("/sources/tracked", h.GetTrackedSources)
+	api.Get("/sources/config", h.GetSourceConfig)
+	api.Post("/sources/update", h.UpdateSourceConfig)
 	api.Get("/subtitles/vtt", h.GetVTTSubtitles)
 	api.Get("/subtitles/proxy", h.ProxySubtitles)
 	api.Get("/subtitles/search", h.SearchSubtitles)
@@ -317,5 +320,103 @@ func (h *MediaHandler) GetTrackedSources(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"total":   len(tracked),
 		"sources": tracked,
+	})
+}
+
+type RemoteSourceConfig struct {
+	Version   string            `json:"version"`
+	UpdatedAt string            `json:"updated_at"`
+	Providers map[string]string `json:"providers"`
+	Notes     string            `json:"notes"`
+}
+
+var activeSourceConfig = RemoteSourceConfig{
+	Version:   "1.1.3",
+	UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+	Providers: map[string]string{
+		"flixhq_domain":        "https://flixhq.ws",
+		"flixhq_to_domain":     "https://flixhq.to",
+		"hianime_domain":       "https://hianime.to",
+		"opensubtitles_stremio": "https://opensubtitles-v3.strem.io",
+		"wyzie_subtitles":      "https://sub.wyzie.ru",
+	},
+	Notes: "Built-in default source configuration",
+}
+
+func (h *MediaHandler) GetSourceConfig(c *fiber.Ctx) error {
+	return c.JSON(activeSourceConfig)
+}
+
+func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
+	var req struct {
+		ConfigURL string            `json:"config_url"`
+		Providers map[string]string `json:"providers"`
+	}
+	_ = c.BodyParser(&req)
+
+	// If direct providers map was posted, apply it immediately
+	if len(req.Providers) > 0 {
+		for k, v := range req.Providers {
+			if strings.TrimSpace(v) != "" {
+				activeSourceConfig.Providers[k] = strings.TrimRight(strings.TrimSpace(v), "/")
+			}
+		}
+		activeSourceConfig.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		return c.JSON(fiber.Map{
+			"status":  "updated",
+			"message": "Custom provider URLs applied live without restart.",
+			"config":  activeSourceConfig,
+		})
+	}
+
+	targetURL := strings.TrimSpace(req.ConfigURL)
+	if targetURL == "" {
+		targetURL = "https://raw.githubusercontent.com/ejhay26/watch2gether/main/sources.json"
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(targetURL)
+	if err != nil {
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
+			"error": fmt.Sprintf("Failed to fetch remote sources: %v", err),
+		})
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
+			"error": fmt.Sprintf("Remote source config returned HTTP %d", resp.StatusCode),
+		})
+	}
+
+	var fetched RemoteSourceConfig
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	if err := json.Unmarshal(bodyBytes, &fetched); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": fmt.Sprintf("Invalid sources.json format: %v", err),
+		})
+	}
+
+	if len(fetched.Providers) > 0 {
+		for k, v := range fetched.Providers {
+			activeSourceConfig.Providers[k] = strings.TrimRight(strings.TrimSpace(v), "/")
+		}
+	}
+	if fetched.Version != "" {
+		activeSourceConfig.Version = fetched.Version
+	}
+	activeSourceConfig.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if fetched.Notes != "" {
+		activeSourceConfig.Notes = fetched.Notes
+	}
+
+	return c.JSON(fiber.Map{
+		"status":  "updated",
+		"message": fmt.Sprintf("Sources hot-patched to v%s without restart.", activeSourceConfig.Version),
+		"config":  activeSourceConfig,
 	})
 }

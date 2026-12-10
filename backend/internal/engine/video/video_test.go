@@ -122,3 +122,15 @@ func TestParamedic(t *testing.T) {
 		}
 	})
 }
+
+func TestKurokoLastGame(t *testing.T) {
+	ve := NewVideoEngine(nil)
+	stream, err := ve.GetStream(context.Background(), "tmdb-movie-426251-ep1-srv-yoru", "Kuroko's Basketball: Last Game")
+	if err != nil {
+		t.Fatalf("Kuroko error: %v", err)
+	}
+	t.Logf("Kuroko returned %d sources", len(stream.Sources))
+	for _, s := range stream.Sources {
+		t.Logf("Source: %s -> %s", s.Quality, s.URL)
+	}
+}

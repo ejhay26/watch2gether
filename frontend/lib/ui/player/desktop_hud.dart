@@ -48,6 +48,7 @@ class DesktopHUD extends StatefulWidget {
   final ValueChanged<String>? onSelectSubtitle;
   final VoidCallback? onBackgroundTap;
   final void Function(PlayerSettingsTab tab)? onOpenPlayerSettings;
+  final VoidCallback? onCastPressed;
 
   const DesktopHUD({
     super.key,
@@ -89,6 +90,7 @@ class DesktopHUD extends StatefulWidget {
     this.onTogglePartySync,
     this.onBackgroundTap,
     this.onOpenPlayerSettings,
+    this.onCastPressed,
   });
 
   @override
@@ -895,6 +897,13 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                     visualDensity: VisualDensity.compact,
                                     onPressed: () => widget.onOpenPlayerSettings!(PlayerSettingsTab.servers),
                                   ),
+                                  if (widget.onCastPressed != null)
+                                    IconButton(
+                                      icon: const Icon(Icons.cast_rounded, color: Colors.white, size: 20),
+                                      tooltip: 'Cast to TV',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: widget.onCastPressed,
+                                    ),
                                   IconButton(
                                     icon: const Icon(Icons.tune_rounded, color: Colors.white, size: 20),
                                     tooltip: 'Player Settings',
