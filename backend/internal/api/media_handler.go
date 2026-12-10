@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ejhay26/watch2gether/backend/internal/model"
 	"github.com/ejhay26/watch2gether/backend/internal/scraper"
 	"github.com/gofiber/fiber/v2"
 )
@@ -323,28 +324,8 @@ func (h *MediaHandler) GetTrackedSources(c *fiber.Ctx) error {
 	})
 }
 
-type RemoteSourceConfig struct {
-	Version   string            `json:"version"`
-	UpdatedAt string            `json:"updated_at"`
-	Providers map[string]string `json:"providers"`
-	Notes     string            `json:"notes"`
-}
-
-var activeSourceConfig = RemoteSourceConfig{
-	Version:   "1.1.3",
-	UpdatedAt: time.Now().UTC().Format(time.RFC3339),
-	Providers: map[string]string{
-		"flixhq_domain":        "https://flixhq.ws",
-		"flixhq_to_domain":     "https://flixhq.to",
-		"hianime_domain":       "https://hianime.to",
-		"opensubtitles_stremio": "https://opensubtitles-v3.strem.io",
-		"wyzie_subtitles":      "https://sub.wyzie.ru",
-	},
-	Notes: "Built-in default source configuration",
-}
-
 func (h *MediaHandler) GetSourceConfig(c *fiber.Ctx) error {
-	return c.JSON(activeSourceConfig)
+	return c.JSON(model.GetSourceConfig())
 }
 
 func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
@@ -356,16 +337,17 @@ func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
 
 	// If direct providers map was posted, apply it immediately
 	if len(req.Providers) > 0 {
+		cleaned := make(map[string]string, len(req.Providers))
 		for k, v := range req.Providers {
 			if strings.TrimSpace(v) != "" {
-				activeSourceConfig.Providers[k] = strings.TrimRight(strings.TrimSpace(v), "/")
+				cleaned[k] = strings.TrimRight(strings.TrimSpace(v), "/")
 			}
 		}
-		activeSourceConfig.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		cfg := model.UpdateSourceConfig("", "Custom provider URLs applied live without restart.", cleaned)
 		return c.JSON(fiber.Map{
 			"status":  "updated",
 			"message": "Custom provider URLs applied live without restart.",
-			"config":  activeSourceConfig,
+			"config":  cfg,
 		})
 	}
 
@@ -389,7 +371,7 @@ func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
 		})
 	}
 
-	var fetched RemoteSourceConfig
+	var fetched model.RemoteSourceConfig
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -401,22 +383,15 @@ func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
 		})
 	}
 
-	if len(fetched.Providers) > 0 {
-		for k, v := range fetched.Providers {
-			activeSourceConfig.Providers[k] = strings.TrimRight(strings.TrimSpace(v), "/")
-		}
+	cleaned := make(map[string]string, len(fetched.Providers))
+	for k, v := range fetched.Providers {
+		cleaned[k] = strings.TrimRight(strings.TrimSpace(v), "/")
 	}
-	if fetched.Version != "" {
-		activeSourceConfig.Version = fetched.Version
-	}
-	activeSourceConfig.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-	if fetched.Notes != "" {
-		activeSourceConfig.Notes = fetched.Notes
-	}
+	cfg := model.UpdateSourceConfig(fetched.Version, fetched.Notes, cleaned)
 
 	return c.JSON(fiber.Map{
 		"status":  "updated",
-		"message": fmt.Sprintf("Sources hot-patched to v%s without restart.", activeSourceConfig.Version),
-		"config":  activeSourceConfig,
+		"message": fmt.Sprintf("Sources hot-patched to v%s without restart.", cfg.Version),
+		"config":  cfg,
 	})
 }

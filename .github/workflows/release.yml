@@ -85,7 +85,6 @@ jobs:
         run: |
           mkdir -p release-artifacts
           TAG="${{ steps.vars.outputs.tag }}"
-          cp frontend/build/app/outputs/flutter-apk/app-release.apk "release-artifacts/watch2gether-android-universal-${TAG}.apk"
           cp frontend/build/app/outputs/flutter-apk/app-release.apk "release-artifacts/watch2gether-android-universal.apk"
 
       - name: Upload Android Artifacts
@@ -277,8 +276,7 @@ jobs:
           # Download appimagetool and generate AppImage
           wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
           chmod +x appimagetool
-          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "release-artifacts/watch2gether-linux-x86_64-${TAG}.AppImage"
-          cp "release-artifacts/watch2gether-linux-x86_64-${TAG}.AppImage" "release-artifacts/watch2gether-linux-x86_64.AppImage"
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "release-artifacts/watch2gether-linux-x86_64.AppImage"
 
       - name: Package Debian/Ubuntu Package (.deb)
         run: |
@@ -302,8 +300,7 @@ jobs:
           printf "Package: watch2gether\nVersion: %s\nSection: video\nPriority: optional\nArchitecture: amd64\nMaintainer: Watch2Gether Team <support@watch2gether.app>\nDescription: Watch movies and anime in sync with friends\n Modern, fluid synchronized streaming player built with Flutter and Go.\n" "$DEB_VERSION" > "$DEB_DIR/DEBIAN/control"
 
           chmod 755 "$DEB_DIR/DEBIAN"
-          dpkg-deb --build "$DEB_DIR" "release-artifacts/watch2gether-linux-amd64-${TAG}.deb"
-          cp "release-artifacts/watch2gether-linux-amd64-${TAG}.deb" "release-artifacts/watch2gether-linux-amd64.deb"
+          dpkg-deb --build "$DEB_DIR" "release-artifacts/watch2gether-linux-amd64.deb"
 
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
@@ -359,8 +356,7 @@ jobs:
           ln -s /Applications dmg_root/Applications
           
           # Create universal DMG image
-          hdiutil create -volname "Watch2Gether" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal-${TAG}.dmg"
-          cp "release-artifacts/watch2gether-macos-universal-${TAG}.dmg" "release-artifacts/watch2gether-macos-universal.dmg"
+          hdiutil create -volname "Watch2Gether" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
