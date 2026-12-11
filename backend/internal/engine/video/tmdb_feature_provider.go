@@ -146,9 +146,10 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 
 	for _, v := range variants {
 		encodedQ := strings.ReplaceAll(v, " ", "%20")
+		primaryDomain := strings.TrimRight(model.GetProviderURL("flixhq_domain", "https://flixhq.ws"), "/")
 		searchURLs := []string{
-			fmt.Sprintf("https://flixhq.ws/search/%s", encodedQ),
-			fmt.Sprintf("https://flixhq.ws/search/%s/", encodedQ),
+			fmt.Sprintf("%s/search/%s", primaryDomain, encodedQ),
+			fmt.Sprintf("%s/search/%s/", primaryDomain, encodedQ),
 		}
 
 		for _, searchURL := range searchURLs {
@@ -334,7 +335,8 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 		}
 
 		ajaxParam := ajaxMatches[0]
-		ajaxURL := fmt.Sprintf("https://flixhq.ws%s", ajaxParam)
+		primaryDomain := strings.TrimRight(model.GetProviderURL("flixhq_domain", "https://flixhq.ws"), "/")
+		ajaxURL := fmt.Sprintf("%s%s", primaryDomain, ajaxParam)
 
 		reqAjax, err := http.NewRequestWithContext(ctx, "GET", ajaxURL, nil)
 		if err != nil {
@@ -373,7 +375,7 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 				reqSub, err := http.NewRequestWithContext(ctx, "GET", srvLink, nil)
 				if err == nil {
 					reqSub.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-					reqSub.Header.Set("Referer", "https://flixhq.ws/")
+					reqSub.Header.Set("Referer", strings.TrimRight(model.GetProviderURL("flixhq_domain", "https://flixhq.ws"), "/")+"/")
 					respSub, err := p.client.Do(reqSub)
 					if err == nil {
 						bodySub, _ := io.ReadAll(respSub.Body)
@@ -423,7 +425,7 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 				Subtitles: subtitles,
 				Headers: map[string]string{
 					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-					"Referer":    "https://flixhq.ws/",
+					"Referer":    strings.TrimRight(model.GetProviderURL("flixhq_domain", "https://flixhq.ws"), "/") + "/",
 				},
 			}
 			p.cache.Store(cacheKey, res)
