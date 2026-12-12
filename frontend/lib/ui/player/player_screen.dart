@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:dlna_dart/dlna_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -60,7 +61,9 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
+  static const _pipChannel = MethodChannel('watch2gether/pip');
+  bool _alwaysFloatOnAndroid = false;
   late final Player _player;
   late final VideoController _controller;
 
@@ -127,6 +130,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentStreamUrl = widget.streamUrl;
     _currentTitle = widget.title;
     _currentSubtitle = widget.subtitle;
@@ -326,61 +330,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _showCastDialog() {
+    final searcher = DLNAManager();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF16151A),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.cast_rounded, color: AppColors.accent, size: 22),
-            SizedBox(width: 10),
-            Text('Cast to TV', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Copy this direct stream URL to cast via VLC, Web Video Caster, or Smart TV browser:',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white10),
-              ),
-              child: SelectableText(
-                _currentStreamUrl,
-                maxLines: 3,
-                style: const TextStyle(color: Colors.white60, fontSize: 11.5, fontFamily: 'monospace'),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close', style: TextStyle(color: Colors.white54)),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
-            icon: const Icon(Icons.copy_rounded, size: 16),
-            label: const Text('Copy Stream URL'),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: _currentStreamUrl));
-              Navigator.of(ctx).pop();
-              AppToast.show(context, 'Stream URL copied for TV casting', type: ToastType.success);
-            },
-          ),
-        ],
+      builder: (ctx) => _CastTvDialog(
+        searcher: searcher,
+        streamUrl: _currentStreamUrl,
+        title: _currentTitle,
+        onCastStarted: (tvName) {
+          _player.pause();
+          AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
+        },
       ),
     );
   }
@@ -1333,6 +1293,65 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     }
 
+    if (!kIsWeb && Platform.isAndroid && _player.state.playing) {
+      if (_alwaysFloatOnAndroid) {
+        await _enterAndroidPip();
+        return;
+      }
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF16151A),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.picture_in_picture_alt_rounded, color: AppColors.accent, size: 22),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Keep Playing While Browsing?',
+                  style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Float the video over other apps (System PiP), or minimize inside WatchTogether.',
+            style: TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('mini'),
+              child: const Text('In-App Mini', style: TextStyle(color: Colors.white60)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('always'),
+              child: const Text('Always Float', style: TextStyle(color: AppColors.accent)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+              onPressed: () => Navigator.of(ctx).pop('pip'),
+              child: const Text('Float Over Apps'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (choice == 'pip') {
+        await _enterAndroidPip();
+        return;
+      }
+      if (choice == 'always') {
+        setState(() => _alwaysFloatOnAndroid = true);
+        await _enterAndroidPip();
+        return;
+      }
+      if (choice == null) return;
+    }
+
     // Hand off active playback seamlessly to floating mini-player
     final playbackService = Provider.of<PlaybackService>(context, listen: false);
     _disposedForPiP = true;
@@ -1356,7 +1375,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!kIsWeb && Platform.isAndroid && state == AppLifecycleState.inactive) {
+      if (_player.state.playing && _alwaysFloatOnAndroid) {
+        _enterAndroidPip();
+      }
+    }
+  }
+
+  Future<void> _enterAndroidPip() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _pipChannel.invokeMethod('enterPip');
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bufferingWatchdog?.cancel();
     _hideControlsTimer?.cancel();
     _historyTimer?.cancel();
@@ -2405,6 +2441,184 @@ class _PlayerScreenState extends State<PlayerScreen> {
               },
             ),
     ),
+    );
+  }
+}
+
+class _CastTvDialog extends StatefulWidget {
+  final DLNAManager searcher;
+  final String streamUrl;
+  final String title;
+  final ValueChanged<String> onCastStarted;
+
+  const _CastTvDialog({
+    required this.searcher,
+    required this.streamUrl,
+    required this.title,
+    required this.onCastStarted,
+  });
+
+  @override
+  State<_CastTvDialog> createState() => _CastTvDialogState();
+}
+
+class _CastTvDialogState extends State<_CastTvDialog> {
+  Map<String, DLNADevice> _devices = {};
+  bool _scanning = true;
+  String? _connectingId;
+
+  @override
+  void initState() {
+    super.initState();
+    _startScan();
+  }
+
+  Future<void> _startScan() async {
+    try {
+      final mgr = await widget.searcher.start();
+      mgr.devices.stream.listen((deviceList) {
+        if (mounted) {
+          setState(() {
+            _devices = Map<String, DLNADevice>.from(deviceList);
+            _scanning = false;
+          });
+        }
+      });
+      Future.delayed(const Duration(seconds: 6), () {
+        if (mounted && _scanning) {
+          setState(() => _scanning = false);
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    try {
+      widget.searcher.stop();
+    } catch (_) {}
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = _devices.entries.toList();
+    return AlertDialog(
+      backgroundColor: const Color(0xFF16151A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      title: Row(
+        children: [
+          const Icon(Icons.cast_connected_rounded, color: AppColors.accent, size: 22),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text('Cast to TV', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+          if (_scanning)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+            ),
+        ],
+      ),
+      content: SizedBox(
+        width: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!kIsWeb && Platform.isMacOS)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
+                ),
+                child: const Text(
+                  'macOS Tip: You can also use Control Center → Screen Mirroring / AirPlay for Apple TV.',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+            if (entries.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  _scanning
+                      ? 'Scanning local Wi-Fi for Smart TVs & DLNA receivers...'
+                      : 'No DLNA TVs found on Wi-Fi. Make sure your TV is on the same network.',
+                  style: const TextStyle(color: Colors.white60, fontSize: 13),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: entries.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, idx) {
+                    final key = entries[idx].key;
+                    final dev = entries[idx].value;
+                    final name = dev.info.friendlyName.isNotEmpty ? dev.info.friendlyName : key;
+                    final isConnecting = _connectingId == key;
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white10),
+                      ),
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.tv_rounded, color: AppColors.accent, size: 20),
+                        title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                        subtitle: Text(dev.info.deviceType, style: const TextStyle(color: Colors.white38, fontSize: 11), overflow: TextOverflow.ellipsis),
+                        trailing: isConnecting
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
+                            : const Icon(Icons.play_arrow_rounded, color: Colors.white70),
+                        onTap: isConnecting
+                            ? null
+                            : () async {
+                                setState(() => _connectingId = key);
+                                try {
+                                  await dev.setUrl(widget.streamUrl, title: widget.title);
+                                  await dev.play();
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  widget.onCastStarted(name);
+                                } catch (e) {
+                                  if (mounted) {
+                                    setState(() => _connectingId = null);
+                                    AppToast.show(context, 'Cast failed: $e', type: ToastType.error);
+                                  }
+                                }
+                              },
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            setState(() => _scanning = true);
+            _startScan();
+          },
+          child: const Text('Rescan', style: TextStyle(color: AppColors.accent)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close', style: TextStyle(color: Colors.white54)),
+        ),
+      ],
     );
   }
 }

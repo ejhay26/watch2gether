@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/room_models.dart';
@@ -1923,49 +1924,12 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Column(
               children: [
-                // Search Bar with slash shortcut hint
-                Padding(
-                  padding: EdgeInsets.fromLTRB(isMobile ? 12 : 20, 12, isMobile ? 12 : 20, 8),
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: _searchFocusNode,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: isMobile
-                          ? 'Search titles, movies, series...'
-                          : 'Search movies, TV series, anime (Press / to focus)...',
-                      prefixIcon: const Icon(Icons.search, color: AppColors.textMuted),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (!isMobile && !_searchFocusNode.hasFocus)
-                            Container(
-                              margin: const EdgeInsets.only(right: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.08),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: Colors.white12),
-                              ),
-                              child: const Text(
-                                '/',
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                          if (_searchController.text.isNotEmpty)
-                            IconButton(
-                              icon: const Icon(Icons.clear, color: AppColors.textMuted),
-                              onPressed: () {
-                                _searchController.clear();
-                                _loadTrending();
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                    onSubmitted: _performSearch,
+                // Top Popular Today Auto-Cycling Carousel (Row 1)
+                if (_items.isNotEmpty)
+                  _PopularCarousel(
+                    items: _items.take(6).toList(),
+                    height: isMobile ? 185 : 230,
                   ),
-                ),
 
                 // Active Party Stream Card & Live Members
                 Consumer<RoomService>(
@@ -2519,6 +2483,190 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _PopularCarousel extends StatefulWidget {
+  final List<MediaItem> items;
+  final double height;
+
+  const _PopularCarousel({required this.items, required this.height});
+
+  @override
+  State<_PopularCarousel> createState() => _PopularCarouselState();
+}
+
+class _PopularCarouselState extends State<_PopularCarousel> {
+  late final PageController _pageController;
+  Timer? _autoSlideTimer;
+  int _currentPage = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(viewportFraction: 0.92);
+    _startAutoSlide();
+  }
+
+  void _startAutoSlide() {
+    _autoSlideTimer?.cancel();
+    _autoSlideTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || widget.items.length <= 1 || !_pageController.hasClients) return;
+      final next = (_currentPage + 1) % widget.items.length;
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoSlideTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Text(
+            'Top Popular Today',
+            style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+          ),
+        ),
+        SizedBox(
+          height: widget.height,
+          child: PageView.builder(
+            controller: _pageController,
+            itemCount: widget.items.length,
+            onPageChanged: (idx) => setState(() => _currentPage = idx),
+            itemBuilder: (ctx, idx) {
+              final item = widget.items[idx];
+              final imgUrl = item.banner.isNotEmpty ? item.banner : item.poster;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: GestureDetector(
+                  onTap: () => MediaOverviewModal.show(context, item),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16151A),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (imgUrl.isNotEmpty)
+                            Image.network(
+                              imgUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                          Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Colors.transparent, Color(0xCC0D0C11), Color(0xF20D0C11)],
+                                stops: [0.35, 0.78, 1.0],
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 14,
+                            right: 14,
+                            bottom: 12,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Row(
+                                  children: [
+                                    if (item.rating.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.amber.withValues(alpha: 0.18),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
+                                        ),
+                                        child: Text(
+                                          '★ ${item.rating}',
+                                          style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
+                                    if (item.year.isNotEmpty) ...[
+                                      const SizedBox(width: 8),
+                                      Text(item.year, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                    ],
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.10),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        item.type == 'tv' ? 'Series' : 'Movie',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(widget.items.length, (idx) {
+            final active = idx == _currentPage;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: active ? 18 : 6,
+              height: 5,
+              decoration: BoxDecoration(
+                color: active ? AppColors.accent : Colors.white24,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            );
+          }),
+        ),
+      ],
     );
   }
 }
