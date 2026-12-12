@@ -114,8 +114,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF16151A),
-                        borderRadius: BorderRadius.circular(14),
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppRadii.md),
                         border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
                       ),
                       child: TextField(
@@ -139,6 +139,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                 )
                               : null,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                         ),
                         onChanged: (_) => setState(() {}),
@@ -155,7 +158,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         foregroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.md)),
                       ),
                       child: const Icon(Icons.arrow_forward_rounded, size: 20),
                     ),
@@ -164,9 +167,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ),
             ),
 
-            // Filter Chips
+            // Filter Pills
             SizedBox(
-              height: 40,
+              height: 38,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -175,19 +178,28 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 itemBuilder: (ctx, idx) {
                   final f = _filters[idx];
                   final selected = _activeFilter == f;
-                  return ChoiceChip(
-                    label: Text(f),
-                    selected: selected,
-                    onSelected: (_) => setState(() => _activeFilter = f),
-                    selectedColor: AppColors.accent.withValues(alpha: 0.22),
-                    backgroundColor: const Color(0xFF16151A),
-                    side: BorderSide(
-                      color: selected ? AppColors.accent : Colors.white.withValues(alpha: 0.08),
-                    ),
-                    labelStyle: TextStyle(
-                      color: selected ? Colors.white : Colors.white60,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      fontSize: 12.5,
+                  return AnimatedPressable(
+                    onTap: () => setState(() => _activeFilter = f),
+                    child: AnimatedContainer(
+                      duration: AppMotion.fast,
+                      curve: AppMotion.easeOut,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected ? AppColors.accent.withValues(alpha: 0.22) : AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        border: Border.all(
+                          color: selected ? AppColors.accent : Colors.white.withValues(alpha: 0.10),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        f,
+                        style: TextStyle(
+                          color: selected ? Colors.white : Colors.white60,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                          fontSize: 12.5,
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -227,9 +239,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             return GestureDetector(
                               onTap: () => MediaOverviewModal.show(context, item),
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(AppRadii.md),
                                 child: Container(
-                                  color: const Color(0xFF16151A),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surface,
+                                    borderRadius: BorderRadius.circular(AppRadii.md),
+                                    border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                                  ),
                                   child: Stack(
                                     fit: StackFit.expand,
                                     children: [

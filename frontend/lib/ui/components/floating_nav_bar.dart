@@ -23,15 +23,15 @@ class FloatingNavBar extends StatelessWidget {
     
     // Proportional dimensions: sleek and comfortable across mobile and desktop
     final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
-    final double navHeight = isDesktop ? 58.0 : 64.0;
+    final double navHeight = isDesktop ? 60.0 : 66.0;
     final double borderRadius = navHeight / 2.0;
-    final double iconSize = isDesktop ? 19.0 : 22.0;
-    final double fontSize = isDesktop ? 10.5 : 11.0;
-    final double itemSpacing = isDesktop ? 2.0 : 2.5;
+    final double iconSize = isDesktop ? 19.0 : 21.0;
+    final double fontSize = isDesktop ? 10.5 : 10.5;
+    final double itemSpacing = 2.0;
     final double pillRadius = isDesktop ? 18.0 : 22.0;
-    final EdgeInsets itemMargin = isDesktop 
-        ? const EdgeInsets.symmetric(horizontal: 2.5, vertical: 2.0)
-        : const EdgeInsets.symmetric(horizontal: 3.5, vertical: 2.5);
+    final EdgeInsets itemMargin = isDesktop
+        ? const EdgeInsets.symmetric(horizontal: 2.5, vertical: 1.5)
+        : const EdgeInsets.symmetric(horizontal: 3.0, vertical: 1.5);
 
     return Center(
       child: SizedBox(
@@ -39,7 +39,7 @@ class FloatingNavBar extends StatelessWidget {
         height: navHeight,
         child: LiquidGlassCard(
           borderRadius: borderRadius,
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           child: Row(
             children: [
               _buildNavItem(
@@ -133,30 +133,36 @@ class FloatingNavBar extends StatelessWidget {
               ),
             ),
             child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: iconSize,
-                    color: isSelected
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.55),
-                  ),
-                  SizedBox(height: itemSpacing),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: fontSize,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: iconSize,
                       color: isSelected
                           ? Colors.white
                           : Colors.white.withValues(alpha: 0.55),
-                      letterSpacing: 0.2,
                     ),
-                  ),
-                ],
+                    SizedBox(height: itemSpacing),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        height: 1.1,
+                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                        color: isSelected
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.55),
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -40,6 +40,7 @@ class PlayerScreen extends StatefulWidget {
   final VideoController? existingController;
   final bool isPartySynced;
   final String? initialAudioTrack;
+  final String? initialServerId;
 
   const PlayerScreen({
     super.key,
@@ -55,6 +56,7 @@ class PlayerScreen extends StatefulWidget {
     this.existingController,
     this.isPartySynced = true,
     this.initialAudioTrack,
+    this.initialServerId,
   });
 
   @override
@@ -92,6 +94,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   MediaItem? _details;
   bool _disposedForPiP = false;
   bool _isPartySynced = true;
+  bool _nativePlayerConfigured = false;
+  String? _lastResolveError;
 
   bool get _isAnime {
     if (widget.mediaId.startsWith('anime-')) return true;
@@ -252,7 +256,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     return true;
   }
 
-  void _openMedia(String url, {Map<String, String>? headers}) {
+  Future<void> _configureNativePlayer() async {
+    if (_nativePlayerConfigured) return;
+    if (_player.platform is NativePlayer) {
+      try {
+        await (_player.platform as NativePlayer).setProperty(
+          'demuxer-lavf-o',
+          'allowed_extensions=ALL',
+        );
+        _nativePlayerConfigured = true;
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _openMedia(String url, {Map<String, String>? headers}) async {
     if (!_isPlayableMediaUrl(url)) {
       if (mounted) {
         AppToast.show(
@@ -264,9 +281,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       return;
     }
     _bufferingWatchdog?.cancel();
-    _player.stop();
-    _player.open(Media(url, httpHeaders: headers));
+    await _configureNativePlayer();
+    await _player.stop();
+    await _player.open(Media(url, httpHeaders: headers));
 
+    if (!mounted) return;
     final roomService = Provider.of<RoomService>(context, listen: false);
     if (roomService.isInParty && roomService.isHost) {
       roomService.sendChangeMedia(
@@ -287,8 +306,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         setState(() {
           _availableServers = srvs;
           if (_currentServer == null && srvs.isNotEmpty) {
-            _currentServer = srvs.first;
-            _serverStatuses[srvs.first.id] = ServerStateStatus.active;
+            if (widget.initialServerId != null) {
+              _currentServer = srvs.firstWhere(
+                (s) => s.id == widget.initialServerId,
+                orElse: () => srvs.first,
+              );
+            } else {
+              _currentServer = srvs.first;
+            }
+            _serverStatuses[_currentServer!.id] = ServerStateStatus.active;
           }
         });
         _refreshAudioTracks();
@@ -353,9 +379,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     });
 
     try {
-      final res = await ApiService().getSources(srv.id, title: _currentTitle);
+      final detailed = await ApiService().getSourcesDetailed(srv.id, title: _currentTitle);
+      final res = detailed.result;
       if (res == null || res.sources.isEmpty) {
-        throw Exception('Server returned no valid stream sources');
+        _lastResolveError = detailed.error ?? 'Server returned 0 playable stream sources.';
+        throw Exception(_lastResolveError);
       }
 
       final src = res.sources.first;
@@ -363,13 +391,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
       if (mounted) {
         setState(() {
+          _lastResolveError = null;
           _serverStatuses[srv.id] = ServerStateStatus.active;
           _currentStreamUrl = src.url;
           _currentQuality = src.quality;
           _currentStreamResult = res;
         });
 
-        _openMedia(src.url, headers: res.headers);
+        await _openMedia(src.url, headers: res.headers);
         if (currentPos > Duration.zero) {
           await _player.seek(currentPos);
         }
@@ -387,6 +416,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } catch (e) {
       if (mounted) {
         setState(() {
+          _lastResolveError ??= e.toString().replaceFirst('Exception: ', '');
           _serverStatuses[srv.id] = ServerStateStatus.failed;
         });
         _autoFetchNextSource(srv);
@@ -406,31 +436,38 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       );
       _loadServerAndStream(nextServer, isAutoFailover: true);
     } else {
+      final errDetail = _lastResolveError != null && _lastResolveError!.isNotEmpty
+          ? 'All sources failed: $_lastResolveError'
+          : 'All stream sources exhausted for "$_currentTitle".';
       AppToast.show(
         context,
-        'All stream sources exhausted for this media item.',
+        errDetail,
         type: ToastType.error,
+        duration: const Duration(seconds: 6),
       );
     }
   }
 
   void _autoSelectLanguageAudio(Server srv) {
+    final idLower = srv.id.toLowerCase();
     final nameLower = srv.name.toLowerCase();
     final audioLower = (srv.audio ?? '').toLowerCase();
 
     String? targetLang;
-    if (nameLower.contains('killjoy') || audioLower.contains('german')) {
+    if (idLower.contains('dub-de') || nameLower.contains('killjoy') || audioLower.contains('german')) {
       targetLang = 'de';
-    } else if (nameLower.contains('fade') || audioLower.contains('hindi')) {
+    } else if (idLower.contains('dub-hi') || nameLower.contains('fade') || audioLower.contains('hindi')) {
       targetLang = 'hi';
-    } else if (nameLower.contains('omen') || audioLower.contains('spanish')) {
+    } else if (idLower.contains('dub-es') || nameLower.contains('omen') || audioLower.contains('spanish')) {
       targetLang = 'es';
-    } else if (nameLower.contains('raze') || audioLower.contains('portuguese')) {
+    } else if (idLower.contains('dub-pt') || nameLower.contains('raze') || audioLower.contains('portuguese')) {
       targetLang = 'pt';
-    } else if (nameLower.contains('chamber') || audioLower.contains('french')) {
+    } else if (idLower.contains('dub-fr') || nameLower.contains('chamber') || audioLower.contains('french')) {
       targetLang = 'fr';
-    } else if (nameLower.contains('jett') || audioLower.contains('japanese')) {
+    } else if (idLower.contains('dub-ja') || nameLower.contains('jett') || audioLower.contains('japanese')) {
       targetLang = 'ja';
+    } else if (idLower.contains('dub-it') || audioLower.contains('italian')) {
+      targetLang = 'it';
     }
 
     if (targetLang != null) {

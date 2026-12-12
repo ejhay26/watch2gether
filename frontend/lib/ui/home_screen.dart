@@ -2032,6 +2032,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 return Padding(
                                   padding: const EdgeInsets.only(right: 6),
                                   child: FilterChip(
+                                    showCheckmark: false,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                                    ),
+                                    side: BorderSide(
+                                      color: isSel ? AppColors.accent : Colors.white.withValues(alpha: 0.10),
+                                    ),
                                     label: Text(g),
                                     selected: isSel,
                                     selectedColor: AppColors.accent,
@@ -2322,7 +2329,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Container(
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           border: Border.all(color: AppColors.surfaceBorder),
           boxShadow: [
             BoxShadow(
@@ -2378,10 +2385,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       bottom: 8,
                       left: 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.8),
-                          borderRadius: BorderRadius.circular(4),
+                          color: Colors.black.withValues(alpha: 0.78),
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
                           border: Border.all(color: Colors.white24),
                         ),
                         child: Text(
@@ -2400,11 +2407,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     top: 8,
                     left: 8,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                       decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.75),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.amber.withOpacity(0.4)),
+                        color: Colors.black.withValues(alpha: 0.75),
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -2560,12 +2567,12 @@ class _PopularCarouselState extends State<_PopularCarousel> {
                 child: GestureDetector(
                   onTap: () => MediaOverviewModal.show(context, item),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(AppRadii.lg),
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF16151A),
+                        color: AppColors.surface,
                         border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadii.lg),
                       ),
                       child: Stack(
                         fit: StackFit.expand,

@@ -88,15 +88,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 5. Link MSI with light (-arch is NOT valid for light, use -b to specify base directory)
-$targetMsiTagged = "$OutputDir\watch2gether-windows-x64-$Tag.msi"
 $targetMsiLatest = "$OutputDir\watch2gether-windows-x64.msi"
 
-Write-Host "Linking MSI package: $targetMsiTagged..."
-& $light -sval -ext WixUIExtension -b "$ReleaseDir" "$scriptDir\watch2gether.wixobj" "$scriptDir\files.wixobj" -o "$targetMsiTagged"
+Write-Host "Linking MSI package: $targetMsiLatest..."
+& $light -sval -ext WixUIExtension -b "$ReleaseDir" "$scriptDir\watch2gether.wixobj" "$scriptDir\files.wixobj" -o "$targetMsiLatest"
 
 if ($LASTEXITCODE -ne 0) {
     throw "light.exe failed with exit code $LASTEXITCODE"
 }
 
-Copy-Item "$targetMsiTagged" "$targetMsiLatest" -Force
-Write-Host "Successfully generated MSI installers: $targetMsiTagged and $targetMsiLatest"
+Write-Host "Successfully generated MSI installer: $targetMsiLatest"

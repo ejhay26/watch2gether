@@ -2,10 +2,11 @@ package scraper
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"sort"
-	"strings"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -466,31 +467,6 @@ func cleanAnimeSearchTitle(t string) string {
 	return strings.TrimSpace(t)
 }
 
-func isAnimeTitleMatch(query string, candidate string) bool {
-	qLower := strings.TrimSpace(strings.ToLower(query))
-	cLower := strings.TrimSpace(strings.ToLower(candidate))
-	if qLower == "" || cLower == "" {
-		return false
-	}
-	if qLower == cLower {
-		return true
-	}
-	reg := regexp.MustCompile(`[^a-zA-Z0-9\s]`)
-	qNorm := strings.TrimSpace(reg.ReplaceAllString(qLower, " "))
-	cNorm := strings.TrimSpace(reg.ReplaceAllString(cLower, " "))
-	if qNorm == cNorm {
-		return true
-	}
-	// Full normalized phrase containment (e.g. "Frieren" in "Frieren Beyond Journey's End")
-	if len(qNorm) >= 4 && strings.Contains(cNorm, qNorm) {
-		return true
-	}
-	if len(cNorm) >= 4 && strings.Contains(qNorm, cNorm) {
-		return true
-	}
-	return false
-}
-
 func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server, error) {
 	if strings.HasPrefix(episodeId, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -529,28 +505,29 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		animeItems, aErr := m.animeEngine.Search(ctx, cleanTitle)
 		cancel()
-		if aErr == nil && len(animeItems) > 0 && isAnimeTitleMatch(cleanTitle, animeItems[0].Title) {
-			ctxEp, cancelEp := context.WithTimeout(context.Background(), 4*time.Second)
-			eps, epErr := m.animeEngine.GetEpisodes(ctxEp, animeItems[0].ID)
-			cancelEp()
-			if epErr == nil && len(eps) > 0 {
-				targetEpIdx := 0
-				reEpNum := regexp.MustCompile(`(?i)[eE][pP]?[-_]?(\d+)`)
-				if matches := reEpNum.FindStringSubmatch(episodeId); len(matches) > 1 {
-					if n, err := strconv.Atoi(matches[1]); err == nil && n >= 1 && n <= len(eps) {
-						targetEpIdx = n - 1
+		if aErr == nil && len(animeItems) > 0 {
+			if bestAnime := anime.PickBestMatch(animeItems, cleanTitle); bestAnime != nil {
+				ctxEp, cancelEp := context.WithTimeout(context.Background(), 4*time.Second)
+				eps, epErr := m.animeEngine.GetEpisodes(ctxEp, bestAnime.ID)
+				cancelEp()
+				if epErr == nil && len(eps) > 0 {
+					targetEpIdx := 0
+					reEpNum := regexp.MustCompile(`(?i)[eE][pP]?[-_]?(\d+)`)
+					if matches := reEpNum.FindStringSubmatch(episodeId); len(matches) > 1 {
+						if n, err := strconv.Atoi(matches[1]); err == nil && n >= 1 && n <= len(eps) {
+							targetEpIdx = n - 1
+						}
 					}
-				}
-				targetEp := eps[targetEpIdx]
-				ctxSrv, cancelSrv := context.WithTimeout(context.Background(), 4*time.Second)
-				animeSrvs, sErr := m.animeEngine.GetServers(ctxSrv, targetEp.ID)
-				cancelSrv()
-				if sErr == nil && len(animeSrvs) > 0 {
-					if len(combined) == 0 {
-						combined = animeSrvs
-					} else {
-						// Append anime servers cleanly after any verified direct servers
-						combined = append(combined, animeSrvs...)
+					targetEp := eps[targetEpIdx]
+					ctxSrv, cancelSrv := context.WithTimeout(context.Background(), 4*time.Second)
+					animeSrvs, sErr := m.animeEngine.GetServers(ctxSrv, targetEp.ID)
+					cancelSrv()
+					if sErr == nil && len(animeSrvs) > 0 {
+						if len(combined) == 0 {
+							combined = animeSrvs
+						} else {
+							combined = append(combined, animeSrvs...)
+						}
 					}
 				}
 			}
@@ -571,6 +548,92 @@ func (m *Manager) GetStream(serverId string) (*StreamResult, error) {
 	return m.GetStreamWithTitle(serverId, "")
 }
 
+func (m *Manager) enrichSubtitles(ctx context.Context, stream *StreamResult, serverId, title string) {
+	if stream == nil || m.subtitleEngine == nil {
+		return
+	}
+	if len(stream.Subtitles) <= 1 {
+		subs, _ := m.subtitleEngine.GetSubtitles(ctx, serverId, title)
+		if len(subs) == 0 {
+			return
+		}
+		// Replace synthetic placeholder entry if real subtitles were found
+		var merged []model.Subtitle
+		seenLangs := make(map[string]bool)
+		for _, s := range stream.Subtitles {
+			if strings.TrimSpace(s.URL) == "" {
+				continue
+			}
+			key := strings.ToLower(strings.TrimSpace(s.Lang))
+			if !seenLangs[key] {
+				seenLangs[key] = true
+				merged = append(merged, s)
+			}
+		}
+		for _, s := range subs {
+			key := strings.ToLower(strings.TrimSpace(s.Lang))
+			if !seenLangs[key] {
+				seenLangs[key] = true
+				merged = append(merged, s)
+			}
+		}
+		if len(merged) > 0 {
+			stream.Subtitles = merged
+		}
+	}
+}
+
+func (m *Manager) resolveAnimeFallback(ctx context.Context, serverId, title string) (*StreamResult, error) {
+	if m.animeEngine == nil || strings.TrimSpace(title) == "" {
+		return nil, fmt.Errorf("anime engine unavailable")
+	}
+	cleanTitle := cleanAnimeSearchTitle(title)
+	animeItems, aErr := m.animeEngine.Search(ctx, cleanTitle)
+	if aErr != nil {
+		return nil, aErr
+	}
+	bestAnime := anime.PickBestMatch(animeItems, cleanTitle)
+	if bestAnime == nil {
+		return nil, fmt.Errorf("hianime: no matching title for %q", cleanTitle)
+	}
+	eps, epErr := m.animeEngine.GetEpisodes(ctx, bestAnime.ID)
+	if epErr != nil || len(eps) == 0 {
+		if epErr != nil {
+			return nil, epErr
+		}
+		return nil, fmt.Errorf("hianime: 0 episodes for %s", bestAnime.ID)
+	}
+
+	targetEpIdx := 0
+	reEpNum := regexp.MustCompile(`(?i)(?:[eE][pP]?|[-_]e)(\d+)`)
+	if matches := reEpNum.FindStringSubmatch(serverId); len(matches) > 1 {
+		if n, err := strconv.Atoi(matches[1]); err == nil && n >= 1 && n <= len(eps) {
+			targetEpIdx = n - 1
+		}
+	}
+	targetEp := eps[targetEpIdx]
+	servers, sErr := m.animeEngine.GetServers(ctx, targetEp.ID)
+	if sErr != nil || len(servers) == 0 {
+		if sErr != nil {
+			return nil, sErr
+		}
+		return nil, fmt.Errorf("hianime: 0 servers for %s", targetEp.ID)
+	}
+
+	pickServer := servers[0]
+	isDub := strings.Contains(strings.ToLower(serverId), "dub") || strings.Contains(strings.ToLower(title), "dub")
+	for _, s := range servers {
+		if isDub && strings.Contains(strings.ToUpper(s.Name), "[DUB]") {
+			pickServer = s
+			break
+		} else if !isDub && strings.Contains(strings.ToUpper(s.Name), "[SUB]") {
+			pickServer = s
+			break
+		}
+	}
+	return m.animeEngine.GetStream(ctx, pickServer.ID)
+}
+
 func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResult, error) {
 	if strings.HasPrefix(serverId, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -581,99 +644,50 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 		return m.demo.GetStream(serverId)
 	}
 
-	isMovie := strings.HasPrefix(serverId, "tmdb-movie-") || strings.HasPrefix(serverId, "movie-") || strings.HasPrefix(serverId, "archive-")
-
-	if isMovie {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-
-		stream, err := m.videoEngine.GetStream(ctx, serverId, title)
-		if err == nil && stream != nil && len(stream.Sources) > 0 {
-			if len(stream.Subtitles) <= 1 {
-				subs, _ := m.subtitleEngine.GetSubtitles(ctx, serverId, title)
-				seenLangs := make(map[string]bool)
-				for _, s := range stream.Subtitles {
-					seenLangs[strings.ToLower(strings.TrimSpace(s.Lang))] = true
-				}
-				for _, s := range subs {
-					key := strings.ToLower(strings.TrimSpace(s.Lang))
-					if !seenLangs[key] {
-						seenLangs[key] = true
-						stream.Subtitles = append(stream.Subtitles, s)
-					}
-				}
-			}
-			return stream, nil
-		}
-		stream, err = m.flixhq.GetStream(serverId)
-		if err == nil && stream != nil && len(stream.Sources) > 0 {
-			return stream, nil
-		}
-		return m.videoEngine.GetStream(ctx, serverId, title)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	stream, err := m.videoEngine.GetStream(ctx, serverId, title)
-	if err == nil && stream != nil && len(stream.Sources) > 0 {
-		if len(stream.Subtitles) <= 1 {
-			subs, _ := m.subtitleEngine.GetSubtitles(ctx, serverId, title)
-			seenLangs := make(map[string]bool)
-			for _, s := range stream.Subtitles {
-				seenLangs[strings.ToLower(strings.TrimSpace(s.Lang))] = true
-			}
-			for _, s := range subs {
-				key := strings.ToLower(strings.TrimSpace(s.Lang))
-				if !seenLangs[key] {
-					seenLangs[key] = true
-					stream.Subtitles = append(stream.Subtitles, s)
-				}
-			}
-		}
-		return stream, nil
-	}
+	var errs []string
 
-	// Fallback to anime engine ONLY if this is a verified anime title
-	if m.animeEngine != nil && title != "" {
-		cleanTitle := cleanAnimeSearchTitle(title)
-		animeItems, aErr := m.animeEngine.Search(ctx, cleanTitle)
-		if aErr == nil && len(animeItems) > 0 && isAnimeTitleMatch(cleanTitle, animeItems[0].Title) {
-			eps, epErr := m.animeEngine.GetEpisodes(ctx, animeItems[0].ID)
-			if epErr == nil && len(eps) > 0 {
-				targetEpIdx := 0
-				reEpNum := regexp.MustCompile(`(?i)[eE][pP]?[-_]?(\d+)`)
-				if matches := reEpNum.FindStringSubmatch(serverId); len(matches) > 1 {
-					if n, err := strconv.Atoi(matches[1]); err == nil && n >= 1 && n <= len(eps) {
-						targetEpIdx = n - 1
-					}
-				}
-				targetEp := eps[targetEpIdx]
-				servers, sErr := m.animeEngine.GetServers(ctx, targetEp.ID)
-				if sErr == nil && len(servers) > 0 {
-					pickServer := servers[0]
-					isDub := strings.Contains(strings.ToLower(serverId), "dub") || strings.Contains(strings.ToLower(title), "dub")
-					for _, s := range servers {
-						if isDub && strings.Contains(strings.ToUpper(s.Name), "[DUB]") {
-							pickServer = s
-							break
-						} else if !isDub && strings.Contains(strings.ToUpper(s.Name), "[SUB]") {
-							pickServer = s
-							break
-						}
-					}
-					animeStream, stErr := m.animeEngine.GetStream(ctx, pickServer.ID)
-					if stErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
-						return animeStream, nil
-					}
-				}
-			}
+	// Dedicated HiAnime server selected by user
+	if strings.HasSuffix(serverId, "-srv-hianime") {
+		if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
+			m.enrichSubtitles(ctx, animeStream, serverId, title)
+			return animeStream, nil
+		} else if aErr != nil {
+			errs = append(errs, aErr.Error())
 		}
 	}
 
-	stream, err = m.flixhq.GetStream(serverId)
-	if err == nil && stream != nil && len(stream.Sources) > 0 {
+	// Primary VideoEngine pipeline (Pinned, Archive, Castle, FlixHQ, DahmerMovies, Dynamic Archive)
+	stream, vErr := m.videoEngine.GetStream(ctx, serverId, title)
+	if vErr == nil && stream != nil && len(stream.Sources) > 0 {
+		m.enrichSubtitles(ctx, stream, serverId, title)
 		return stream, nil
 	}
-	return m.videoEngine.GetStream(ctx, serverId, title)
+	if vErr != nil {
+		errs = append(errs, vErr.Error())
+	}
+
+	// Fallback to HiAnime for animated films and TV series when VideoEngine providers fail
+	if !strings.HasSuffix(serverId, "-srv-hianime") {
+		if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
+			m.enrichSubtitles(ctx, animeStream, serverId, title)
+			return animeStream, nil
+		} else if aErr != nil {
+			errs = append(errs, aErr.Error())
+		}
+	}
+
+	if stream, fErr := m.flixhq.GetStream(serverId); fErr == nil && stream != nil && len(stream.Sources) > 0 {
+		m.enrichSubtitles(ctx, stream, serverId, title)
+		return stream, nil
+	} else if fErr != nil {
+		errs = append(errs, fErr.Error())
+	}
+
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(errs, " | "))
+	}
+	return nil, fmt.Errorf("no stream found for %q across any provider", title)
 }

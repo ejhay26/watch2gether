@@ -35,7 +35,6 @@ class AppToast {
         borderColor = const Color(0xFFFFA502).withValues(alpha: 0.4);
         break;
       case ToastType.info:
-      default:
         iconColor = AppColors.accent;
         iconData = Icons.info_rounded;
         borderColor = AppColors.accent.withValues(alpha: 0.4);
@@ -61,7 +60,7 @@ class AppToast {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: const Color(0xF516151A),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(color: borderColor, width: 1.2),
               boxShadow: [
                 BoxShadow(
@@ -85,6 +84,8 @@ class AppToast {
                 Expanded(
                   child: Text(
                     message,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 13.5,
@@ -97,16 +98,28 @@ class AppToast {
                   const SizedBox(width: 8),
                   TextButton(
                     onPressed: () {
-                      entry.remove();
+                      if (entry.mounted) entry.remove();
                       onAction();
                     },
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.accentBright,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
                     ),
                     child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+                ] else ...[
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () {
+                      if (entry.mounted) entry.remove();
+                    },
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(Icons.close_rounded, color: Colors.white38, size: 16),
+                    ),
                   ),
                 ],
               ],

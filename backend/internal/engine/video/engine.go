@@ -11,6 +11,8 @@ import (
 type VideoEngine struct {
 	archiveProvider *ArchiveProvider
 	featureProvider *TMDBFeatureProvider
+	castleProvider  *CastleProvider
+	dahmerProvider  *DahmerProvider
 	trackedSources  *TrackedSourceRegistry
 }
 
@@ -18,6 +20,8 @@ func NewVideoEngine(tmdbKeys []string) *VideoEngine {
 	return &VideoEngine{
 		archiveProvider: NewArchiveProvider(),
 		featureProvider: NewTMDBFeatureProvider(tmdbKeys),
+		castleProvider:  NewCastleProvider(),
+		dahmerProvider:  NewDahmerProvider(tmdbKeys),
 		trackedSources:  NewTrackedSourceRegistry(),
 	}
 }
@@ -30,90 +34,119 @@ func (e *VideoEngine) GetTrackedRegistry() *TrackedSourceRegistry {
 	return e.trackedSources
 }
 
-// GetServers generates distinct, dynamically labeled servers for this specific media item
+// GetServers generates distinct, dynamically labeled real providers & dub options for this media item.
 func (e *VideoEngine) GetServers(episodeID string, title string) ([]model.Server, error) {
-	filmTitle := title
-	if filmTitle == "" {
-		filmTitle = "Feature"
-	}
-
 	return []model.Server{
 		{
-			ID:    fmt.Sprintf("%s-srv-yoru", episodeID),
-			Name:  "Yoru",
-			Flag:  "🇺🇸",
-			Audio: "Original audio. May have 4K",
+			ID:    fmt.Sprintf("%s-srv-castle", episodeID),
+			Name:  "Castle HD",
+			Flag:  "🌐",
+			Audio: "Multi-Audio • Fast CDN",
 			Badge: "Primary",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-cypher", episodeID),
-			Name:  "Cypher",
+			ID:    fmt.Sprintf("%s-srv-flixhq", episodeID),
+			Name:  "FlixHQ",
 			Flag:  "🇺🇸",
-			Audio: "Original audio",
+			Audio: "HLS Mirror",
+			Badge: "Mirror",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-breach", episodeID),
-			Name:  "Breach",
-			Flag:  "🇺🇸",
-			Audio: "Original audio",
+			ID:    fmt.Sprintf("%s-srv-dahmer", episodeID),
+			Name:  "Direct 1080p",
+			Flag:  "🎬",
+			Audio: "BluRay / WebDL Direct",
+			Badge: "Direct",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-neon", episodeID),
-			Name:  "Neon",
-			Flag:  "🇺🇸",
-			Audio: "Original audio",
+			ID:    fmt.Sprintf("%s-srv-hianime", episodeID),
+			Name:  "HiAnime",
+			Flag:  "🇯🇵",
+			Audio: "Anime Sub / Dub",
+			Badge: "Anime",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-vyse", episodeID),
-			Name:  "Vyse",
-			Flag:  "🇺🇸",
-			Audio: "Original audio",
+			ID:    fmt.Sprintf("%s-srv-dub-ja", episodeID),
+			Name:  "Japanese",
+			Flag:  "🇯🇵",
+			Audio: "Japanese audio",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-killjoy", episodeID),
-			Name:  "Killjoy",
-			Flag:  "🇩🇪",
-			Audio: "German audio",
-		},
-		{
-			ID:    fmt.Sprintf("%s-srv-fade", episodeID),
-			Name:  "Fade",
-			Flag:  "🇮🇳",
-			Audio: "Hindi audio",
-		},
-		{
-			ID:    fmt.Sprintf("%s-srv-omen", episodeID),
-			Name:  "Omen",
+			ID:    fmt.Sprintf("%s-srv-dub-es", episodeID),
+			Name:  "Spanish",
 			Flag:  "🇪🇸",
 			Audio: "Spanish audio",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-raze", episodeID),
-			Name:  "Raze",
-			Flag:  "🇵🇹",
-			Audio: "Portuguese audio",
+			ID:    fmt.Sprintf("%s-srv-dub-hi", episodeID),
+			Name:  "Hindi",
+			Flag:  "🇮🇳",
+			Audio: "Hindi audio",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-chamber", episodeID),
-			Name:  "Chamber",
+			ID:    fmt.Sprintf("%s-srv-dub-fr", episodeID),
+			Name:  "French",
 			Flag:  "🇫🇷",
 			Audio: "French audio",
 		},
 		{
-			ID:    fmt.Sprintf("%s-srv-jett", episodeID),
-			Name:  "Jett",
-			Flag:  "🇯🇵",
-			Audio: "Japanese audio",
+			ID:    fmt.Sprintf("%s-srv-dub-de", episodeID),
+			Name:  "German",
+			Flag:  "🇩🇪",
+			Audio: "German audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-pt", episodeID),
+			Name:  "Portuguese",
+			Flag:  "🇵🇹",
+			Audio: "Portuguese audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-it", episodeID),
+			Name:  "Italian",
+			Flag:  "🇮🇹",
+			Audio: "Italian audio",
 		},
 	}, nil
 }
 
-// GetStream resolves the real stream sources and subtitles dynamically for this server/film
+func resolveServerPreference(serverSuffix string) (order []string, preferredLang string) {
+	s := strings.ToLower(strings.TrimSpace(serverSuffix))
+	switch s {
+	case "flixhq", "cypher", "2":
+		return []string{"flixhq", "castle", "dahmer"}, "en"
+	case "dahmer", "breach", "3":
+		return []string{"dahmer", "castle", "flixhq"}, "en"
+	case "neon", "vyse":
+		return []string{"castle", "dahmer", "flixhq"}, "en"
+	case "dub-ja", "jett":
+		return []string{"castle", "flixhq", "dahmer"}, "ja"
+	case "dub-es", "omen":
+		return []string{"castle", "flixhq", "dahmer"}, "es"
+	case "dub-hi", "fade":
+		return []string{"castle", "flixhq", "dahmer"}, "hi"
+	case "dub-fr", "chamber":
+		return []string{"castle", "flixhq", "dahmer"}, "fr"
+	case "dub-de", "killjoy":
+		return []string{"castle", "flixhq", "dahmer"}, "de"
+	case "dub-pt", "raze":
+		return []string{"castle", "flixhq", "dahmer"}, "pt"
+	case "dub-it":
+		return []string{"castle", "flixhq", "dahmer"}, "it"
+	default:
+		return []string{"castle", "flixhq", "dahmer"}, "en"
+	}
+}
+
+// GetStream resolves real, verified stream sources and subtitles across Castle, FlixHQ, DahmerMovies, and Archive.
 func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title string) (*model.StreamResult, error) {
-	// Extract media ID from serverID e.g. "tmdb-movie-10331-ep1-srv-1"
+	season, episode := parseEpisodeFromServerID(serverID)
+
 	mediaID := serverID
+	serverSuffix := ""
 	if idx := strings.Index(serverID, "-srv-"); idx != -1 {
 		mediaID = serverID[:idx]
+		serverSuffix = serverID[idx+len("-srv-"):]
 	}
 	if strings.Contains(mediaID, "-ep") {
 		mediaID = strings.Split(mediaID, "-ep")[0]
@@ -121,10 +154,10 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 		mediaID = strings.Split(mediaID, "-s")[0]
 	}
 
-	// 0. Check Tracked Pinned Sources (Guarantees zero regression on verified titles)
+	// 0. Check Tracked Pinned Sources (Guarantees zero regression on verified catalog titles)
 	if pinned, found := e.trackedSources.GetPinned(title, mediaID); found {
 		sources := pinned.Sources
-		if (strings.HasSuffix(serverID, "-srv-2") || strings.HasSuffix(serverID, "-srv-cypher")) && len(sources) > 1 {
+		if (serverSuffix == "2" || serverSuffix == "cypher" || serverSuffix == "flixhq") && len(sources) > 1 {
 			sources = []model.Source{sources[1], sources[0]}
 		}
 		res := &model.StreamResult{
@@ -139,7 +172,7 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 	// 1. Try pre-indexed curated public domain / classic films
 	if film, found := e.archiveProvider.Match(mediaID, title); found {
 		sources := film.Sources
-		if (strings.HasSuffix(serverID, "-srv-2") || strings.HasSuffix(serverID, "-srv-cypher")) && len(sources) > 1 {
+		if (serverSuffix == "2" || serverSuffix == "cypher" || serverSuffix == "flixhq") && len(sources) > 1 {
 			sources = []model.Source{sources[1], sources[0]}
 		}
 		res := &model.StreamResult{
@@ -150,29 +183,49 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 		return res, nil
 	}
 
-	// 2. For modern/commercial films, resolve real multi-source feature streams FIRST (FlixHQ/Vidmoly/VidSrc)
+	// 2. Try modern multi-provider pipeline (Castle, FlixHQ, DahmerMovies) in selected server order
+	var errs []string
 	if title != "" {
-		res, err := e.featureProvider.ResolveFeatureStream(ctx, mediaID, title)
-		if err == nil && res != nil && len(res.Sources) > 0 {
-			sources := make([]model.Source, len(res.Sources))
-			copy(sources, res.Sources)
+		order, preferredLang := resolveServerPreference(serverSuffix)
+		for _, provider := range order {
+			switch provider {
+			case "castle":
+				res, err := e.castleProvider.SearchAndResolve(ctx, mediaID, title, season, episode, preferredLang)
+				if err == nil && res != nil && len(res.Sources) > 0 {
+					e.trackedSources.RecordResolution(title, mediaID, "CastleProvider", res)
+					return res, nil
+				}
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("Castle: %v", err))
+				}
 
-			// Rotate sources per server to offer mirror variety when multiple sources exist
-			if (strings.HasSuffix(serverID, "-srv-cypher") || strings.HasSuffix(serverID, "-srv-2")) && len(sources) > 1 {
-				sources = append(sources[1:], sources[0])
-			} else if strings.HasSuffix(serverID, "-srv-breach") && len(sources) > 2 {
-				sources = append(sources[2:], sources[:2]...)
-			} else if strings.HasSuffix(serverID, "-srv-neon") && len(sources) > 3 {
-				sources = append(sources[3:], sources[:3]...)
-			}
+			case "flixhq":
+				res, err := e.featureProvider.ResolveFeatureStream(ctx, mediaID, title)
+				if err == nil && res != nil && len(res.Sources) > 0 {
+					sources := make([]model.Source, len(res.Sources))
+					copy(sources, res.Sources)
+					result := &model.StreamResult{
+						Sources:   sources,
+						Subtitles: res.Subtitles,
+						Headers:   res.Headers,
+					}
+					e.trackedSources.RecordResolution(title, mediaID, "FlixHQ Feature Scraper", result)
+					return result, nil
+				}
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("FlixHQ: %v", err))
+				}
 
-			result := &model.StreamResult{
-				Sources:   sources,
-				Subtitles: res.Subtitles,
-				Headers:   res.Headers,
+			case "dahmer":
+				res, err := e.dahmerProvider.ResolveDirectStream(ctx, mediaID, title, season, episode)
+				if err == nil && res != nil && len(res.Sources) > 0 {
+					e.trackedSources.RecordResolution(title, mediaID, "DahmerProvider", res)
+					return res, nil
+				}
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("DahmerMovies: %v", err))
+				}
 			}
-			e.trackedSources.RecordResolution(title, mediaID, "FlixHQ Feature Scraper", result)
-			return result, nil
 		}
 	}
 
@@ -181,7 +234,7 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 		film, err := e.archiveProvider.SearchDynamicArchive(ctx, mediaID, title, "")
 		if err == nil && film != nil && len(film.Sources) > 0 {
 			sources := film.Sources
-			if strings.HasSuffix(serverID, "-srv-2") && len(sources) > 1 {
+			if (serverSuffix == "2" || serverSuffix == "flixhq") && len(sources) > 1 {
 				sources = []model.Source{sources[1], sources[0]}
 			}
 			result := &model.StreamResult{
@@ -191,8 +244,13 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 			e.trackedSources.RecordResolution(title, mediaID, "ArchiveOrg Dynamic Fallback", result)
 			return result, nil
 		}
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("ArchiveOrg: %v", err))
+		}
 	}
 
-	// 4. Return clean error - zero fake fallback videos
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("no playable stream found for %q (%s)", title, strings.Join(errs, " | "))
+	}
 	return nil, fmt.Errorf("no verified video stream found for %q across any provider", title)
 }

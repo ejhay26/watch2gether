@@ -343,10 +343,21 @@ func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
 				cleaned[k] = strings.TrimRight(strings.TrimSpace(v), "/")
 			}
 		}
-		cfg := model.UpdateSourceConfig("", "Custom provider URLs applied live without restart.", cleaned)
+		cfg, changed, changes := model.UpdateSourceConfigWithDiff("", "Custom provider URLs applied live without restart.", cleaned)
+		if !changed {
+			return c.JSON(fiber.Map{
+				"status":  "up_to_date",
+				"changed": false,
+				"changes": []string{},
+				"message": fmt.Sprintf("Sources are already up to date (v%s) — no new changes found.", cfg.Version),
+				"config":  cfg,
+			})
+		}
 		return c.JSON(fiber.Map{
 			"status":  "updated",
-			"message": "Custom provider URLs applied live without restart.",
+			"changed": true,
+			"changes": changes,
+			"message": fmt.Sprintf("Applied %d custom source change(s): %s", len(changes), strings.Join(changes, "; ")),
 			"config":  cfg,
 		})
 	}
@@ -387,11 +398,22 @@ func (h *MediaHandler) UpdateSourceConfig(c *fiber.Ctx) error {
 	for k, v := range fetched.Providers {
 		cleaned[k] = strings.TrimRight(strings.TrimSpace(v), "/")
 	}
-	cfg := model.UpdateSourceConfig(fetched.Version, fetched.Notes, cleaned)
+	cfg, changed, changes := model.UpdateSourceConfigWithDiff(fetched.Version, fetched.Notes, cleaned)
+	if !changed {
+		return c.JSON(fiber.Map{
+			"status":  "up_to_date",
+			"changed": false,
+			"changes": []string{},
+			"message": fmt.Sprintf("Sources are already up to date (v%s) — no new changes found.", cfg.Version),
+			"config":  cfg,
+		})
+	}
 
 	return c.JSON(fiber.Map{
 		"status":  "updated",
-		"message": fmt.Sprintf("Sources hot-patched to v%s without restart.", cfg.Version),
+		"changed": true,
+		"changes": changes,
+		"message": fmt.Sprintf("Updated sources to v%s (%d change(s)): %s", cfg.Version, len(changes), strings.Join(changes, "; ")),
 		"config":  cfg,
 	})
 }

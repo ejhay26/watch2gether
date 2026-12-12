@@ -29,11 +29,11 @@ jobs:
           java-version: "17"
 
       - name: Set up Flutter SDK
-        shell: pwsh
-        run: |
-          git clone https://github.com/flutter/flutter.git --depth 1 -b 3.44.2 C:\flutter
-          "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          C:\flutter\bin\flutter.bat --version
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.2"
+          channel: "stable"
+          cache: true
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -177,9 +177,6 @@ jobs:
           }
           if ($iscc) {
             & $iscc /DMyAppVersion="$tag" frontend/windows/installer/inno_setup.iss
-            if (Test-Path "release-artifacts/watch2gether-windows-x64-setup.exe") {
-              Copy-Item "release-artifacts/watch2gether-windows-x64-setup.exe" "release-artifacts/watch2gether-windows-x64-setup-$tag.exe" -Force
-            }
           }
 
       - name: Package Windows MSI Installer (.msi)
@@ -448,6 +445,23 @@ jobs:
         env:
           TAG: ${{ steps.vars.outputs.tag }}
           REPO: ${{ github.repository }}
+
+      - name: Remove Stale Versioned Release Assets
+        continue-on-error: true
+        run: |
+          TAG="${{ steps.vars.outputs.tag }}"
+          echo "Checking existing assets on release $TAG for stale versioned duplicates..."
+          ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          for asset in $ASSETS; do
+            case "$asset" in
+              *-v[0-9]*.apk|*-v[0-9]*.exe|*-v[0-9]*.msi|*-v[0-9]*.dmg|*-v[0-9]*.deb|*-v[0-9]*.AppImage)
+                echo "Deleting stale versioned asset: $asset"
+                gh release delete-asset "$TAG" "$asset" --yes || true
+                ;;
+            esac
+          done
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2

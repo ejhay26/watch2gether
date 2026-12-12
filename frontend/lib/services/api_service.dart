@@ -1,4 +1,4 @@
-import 'dart:io' show Platform, Socket;
+import 'dart:io' show Platform, Socket, SocketException;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../models/history_model.dart';
@@ -27,7 +27,7 @@ class ApiService {
       BaseOptions(
         baseUrl: _baseUrl,
         connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 35),
         headers: {
           'ngrok-skip-browser-warning': 'true',
           'Content-Type': 'application/json',
@@ -214,17 +214,65 @@ class ApiService {
     }
   }
 
-  Future<StreamResult?> getSources(String serverId, {String? title}) async {
+  String _describeError(Object e) {
+    if (e is DioException) {
+      if (e.type == DioExceptionType.connectionError || e.error is SocketException) {
+        return 'Backend engine unreachable at $_baseUrl (companion server not responding).';
+      }
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout) {
+        return 'Timed out waiting for streaming providers at $_baseUrl.';
+      }
+      final data = e.response?.data;
+      if (data is Map && data['error'] != null && data['error'].toString().trim().isNotEmpty) {
+        return data['error'].toString().trim();
+      }
+      final status = e.response?.statusCode;
+      if (status != null) {
+        return 'Backend returned HTTP $status.';
+      }
+      if (e.message != null && e.message!.trim().isNotEmpty) {
+        return e.message!.trim();
+      }
+    }
+    return e.toString();
+  }
+
+  Future<({StreamResult? result, String? error})> getSourcesDetailed(
+    String serverId, {
+    String? title,
+  }) async {
     try {
       final queryParams = <String, dynamic>{'serverId': serverId};
       if (title != null && title.isNotEmpty) {
         queryParams['title'] = title;
       }
-      final res = await _dio.get('/api/v1/sources', queryParameters: queryParams);
-      return StreamResult.fromJson(res.data);
+      final res = await _dio.get(
+        '/api/v1/sources',
+        queryParameters: queryParams,
+        options: Options(receiveTimeout: const Duration(seconds: 40)),
+      );
+      if (res.data is Map) {
+        final map = res.data as Map;
+        if (map['error'] != null && map['error'].toString().trim().isNotEmpty) {
+          return (result: null, error: map['error'].toString().trim());
+        }
+        final parsed = StreamResult.fromJson(Map<String, dynamic>.from(map));
+        if (parsed.sources.isEmpty) {
+          return (result: null, error: 'Backend returned 0 playable stream sources.');
+        }
+        return (result: parsed, error: null);
+      }
+      return (result: null, error: 'Unexpected response format from backend.');
     } catch (e) {
-      return null;
+      return (result: null, error: _describeError(e));
     }
+  }
+
+  Future<StreamResult?> getSources(String serverId, {String? title}) async {
+    final detailed = await getSourcesDetailed(serverId, title: title);
+    return detailed.result;
   }
 
   Future<List<SubtitleTrack>> searchSubtitles(String query, {String? imdbId, String? lang}) async {
@@ -269,7 +317,7 @@ class ApiService {
       }
       return null;
     } catch (e) {
-      return {'error': e.toString()};
+      return {'error': _describeError(e)};
     }
   }
 

@@ -23,6 +23,14 @@ class AppColors {
   static const Color danger = Color(0xFFEF4444);
 }
 
+class AppRadii {
+  static const double sm = 10.0;
+  static const double md = 14.0;
+  static const double lg = 18.0;
+  static const double sheet = 24.0;
+  static const double pill = 999.0;
+}
+
 class AppMotion {
   // Emil Kowalski & Apple Design Fluid Curve Specifications
   static const Curve easeOut = Cubic(0.23, 1.0, 0.32, 1.0); // Strong ease-out for responsive UI
@@ -120,15 +128,15 @@ class AppTheme {
         fillColor: AppColors.surface,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: const BorderSide(color: AppColors.surfaceBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: const BorderSide(color: AppColors.surfaceBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
         ),
         hintStyle: const TextStyle(color: AppColors.textMuted),

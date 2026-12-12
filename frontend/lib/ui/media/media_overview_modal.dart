@@ -58,13 +58,34 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
   MediaItem? _details;
   int _selectedSeason = 1;
   List<Episode> _episodes = [];
+  List<Server> _servers = [];
+  Server? _selectedServer;
   bool _isLoadingEpisodes = false;
+  bool _isLoadingServers = false;
   bool _isLaunchingPlayer = false;
 
   @override
   void initState() {
     super.initState();
     _loadDetails();
+    _loadServers(widget.item.id);
+  }
+
+  Future<void> _loadServers(String episodeId) async {
+    setState(() => _isLoadingServers = true);
+    final srvs = await _api.getServers(episodeId, title: widget.item.title);
+    if (mounted) {
+      setState(() {
+        _servers = srvs;
+        _isLoadingServers = false;
+        if (srvs.isNotEmpty) {
+          final currentId = _selectedServer?.id;
+          _selectedServer = currentId != null
+              ? srvs.firstWhere((s) => s.id == currentId, orElse: () => srvs.first)
+              : srvs.first;
+        }
+      });
+    }
   }
 
   Future<void> _loadDetails() async {
@@ -94,6 +115,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         _episodes = eps;
         _isLoadingEpisodes = false;
       });
+      if (eps.isNotEmpty) {
+        _loadServers(eps.first.id);
+      }
     }
   }
 
@@ -124,21 +148,61 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         }
       }
       final epId = episode?.id ?? (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id);
-      final srvs = await _api.getServers(epId, title: widget.item.title);
-      String srvId = epId;
-      if (srvs.isNotEmpty) {
-        srvId = srvs.first.id;
+
+      List<Server> srvs = _servers;
+      if (srvs.isEmpty || (episode != null && (_selectedServer == null || !_selectedServer!.id.startsWith(epId)))) {
+        srvs = await _api.getServers(epId, title: widget.item.title);
+        if (mounted && srvs.isNotEmpty) {
+          setState(() {
+            _servers = srvs;
+            _selectedServer ??= srvs.first;
+          });
+        }
       }
 
-      final streamRes = await _api.getSources(srvId, title: widget.item.title);
+      Server? activeServer = _selectedServer;
+      if (activeServer != null && episode != null && !activeServer.id.startsWith(epId)) {
+        // Re-map previously selected server suffix onto this specific episode
+        final idx = activeServer.id.indexOf('-srv-');
+        if (idx != -1) {
+          final suffix = activeServer.id.substring(idx);
+          activeServer = srvs.firstWhere(
+            (s) => s.id.endsWith(suffix),
+            orElse: () => srvs.isNotEmpty ? srvs.first : Server(id: '$epId$suffix', name: activeServer!.name),
+          );
+        }
+      } else if (activeServer == null && srvs.isNotEmpty) {
+        activeServer = srvs.first;
+      }
+
+      final srvId = activeServer?.id ?? epId;
+      final detailed = await _api.getSourcesDetailed(srvId, title: widget.item.title);
+      final streamRes = detailed.result;
       if (streamRes == null || streamRes.sources.isEmpty) {
         if (mounted) {
           setState(() => _isLaunchingPlayer = false);
+          Server? nextSrv;
+          if (srvs.isNotEmpty) {
+            final curIdx = srvs.indexWhere((s) => s.id == srvId);
+            if (curIdx != -1 && curIdx + 1 < srvs.length) {
+              nextSrv = srvs[curIdx + 1];
+            } else if (srvs.length > 1) {
+              nextSrv = srvs.firstWhere((s) => s.id != srvId, orElse: () => srvs.first);
+            }
+          }
+          final reason = detailed.error ?? 'No playable stream found for "${widget.item.title}".';
           AppToast.show(
             context,
-            'Unable to locate a stream for "${widget.item.title}". Please select another server or title.',
-            type: ToastType.warning,
-            duration: const Duration(seconds: 4),
+            reason,
+            type: ToastType.error,
+            duration: const Duration(seconds: 6),
+            actionLabel: nextSrv != null ? 'Try ${nextSrv.name}' : null,
+            onAction: nextSrv != null
+                ? () {
+                    setState(() => _selectedServer = nextSrv);
+                    _playMedia(episode: episode, createRoom: createRoom);
+                  }
+                : null,
           );
         }
         return;
@@ -287,7 +351,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             initialRoomCode: roomCode,
             streamResult: streamRes,
             isPartySynced: isPartySynced,
-            initialAudioTrack: _isAnime ? '[SUB] Japanese Audio' : 'Original Audio (English)',
+            initialServerId: srvId,
+            initialAudioTrack: _selectedServer != null && _selectedServer!.id.contains('-dub-')
+                ? _selectedServer!.name
+                : (_isAnime ? '[SUB] Japanese Audio' : 'Original Audio (English)'),
           ),
         ),
       );
@@ -331,12 +398,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: isMobile
-                ? const BorderRadius.vertical(top: Radius.circular(22))
-                : BorderRadius.circular(18),
-            border: Border.all(color: Colors.white.withOpacity(0.08)),
+                ? const BorderRadius.vertical(top: Radius.circular(AppRadii.sheet))
+                : BorderRadius.circular(AppRadii.lg),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.85),
+                color: Colors.black.withValues(alpha: 0.85),
                 blurRadius: 40,
                 offset: const Offset(0, 15),
               ),
@@ -344,8 +411,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           ),
           child: ClipRRect(
             borderRadius: isMobile
-                ? const BorderRadius.vertical(top: Radius.circular(22))
-                : BorderRadius.circular(18),
+                ? const BorderRadius.vertical(top: Radius.circular(AppRadii.sheet))
+                : BorderRadius.circular(AppRadii.lg),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -432,7 +499,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             ),
                             const SizedBox(height: 8),
 
-                            // Meta row: Rating + Source, Year, Duration/Seasons, Quality
+                            // Meta row: Rating + Source, Year, Duration/Seasons, Quality (unified pill geometry)
                             Wrap(
                               spacing: 8,
                               runSpacing: 6,
@@ -440,16 +507,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                               children: [
                                 // Rating + Source badge
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: Colors.amber.withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.amber.withOpacity(0.4)),
+                                    color: Colors.amber.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                                    border: Border.all(color: Colors.amber.withValues(alpha: 0.38)),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.star_rounded, color: Colors.amber, size: 15),
+                                      const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
                                       const SizedBox(width: 4),
                                       Text(
                                         '$ratingSrc $rating',
@@ -472,10 +539,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 // Movie runtime OR Series season count
                                 if (!_isSeries && media.duration != null && media.duration!.isNotEmpty)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.08),
-                                      borderRadius: BorderRadius.circular(4),
+                                      color: Colors.white.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(AppRadii.pill),
                                     ),
                                     child: Text(
                                       media.duration!,
@@ -484,10 +551,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                   )
                                 else if (_isSeries && _isAnime)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: AppColors.accent.withOpacity(0.15),
-                                      borderRadius: BorderRadius.circular(4),
+                                      color: AppColors.accent.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(AppRadii.pill),
                                     ),
                                     child: Text(
                                       '${media.seasons?.length ?? 1} Seasons',
@@ -498,11 +565,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 // Age Rating badge (e.g. PG-13, R, 16+, TV-MA)
                                 if (media.ageRating != null && media.ageRating!.isNotEmpty)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: Colors.redAccent.withOpacity(0.16),
-                                      borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: Colors.redAccent.withOpacity(0.5)),
+                                      color: Colors.redAccent.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                                      border: Border.all(color: Colors.redAccent.withValues(alpha: 0.45)),
                                     ),
                                     child: Text(
                                       media.ageRating!,
@@ -517,14 +584,15 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
                                 // Quality badge
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                   decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: Colors.white24),
+                                    color: Colors.white.withValues(alpha: 0.05),
+                                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                                    border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
                                   ),
                                   child: Text(
                                     media.quality ?? '1080p HD',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w700),
                                   ),
                                 ),
                               ],
@@ -550,9 +618,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.white,
                                   foregroundColor: Colors.black,
-                                  padding: const EdgeInsets.symmetric(vertical: 13),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
                                   elevation: 0,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.md)),
                                 ),
                                 icon: const Icon(Icons.play_arrow_rounded, size: 22),
                                 label: const Text(
@@ -572,8 +640,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.accent,
                                   side: const BorderSide(color: AppColors.accent, width: 1.5),
-                                  padding: const EdgeInsets.symmetric(vertical: 13),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.md)),
                                 ),
                                 icon: const Icon(Icons.group_add_rounded, size: 19),
                                 label: const Text(
@@ -604,6 +672,96 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             ],
                           ],
                         ),
+
+                        // Selectable Source / Dub Pill Strip
+                        if (_servers.isNotEmpty || _isLoadingServers) ...[
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 34,
+                            child: _isLoadingServers && _servers.isEmpty
+                                ? Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      const Expanded(
+                                        child: Text(
+                                          'Checking available sources...',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: _servers.length,
+                                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                                    itemBuilder: (ctx, idx) {
+                                      final srv = _servers[idx];
+                                      final selected = _selectedServer?.id == srv.id;
+                                      return AnimatedPressable(
+                                        onTap: () => setState(() => _selectedServer = srv),
+                                        child: AnimatedContainer(
+                                          duration: AppMotion.fast,
+                                          curve: AppMotion.easeOut,
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: selected
+                                                ? AppColors.accent.withValues(alpha: 0.22)
+                                                : AppColors.surfaceElevated,
+                                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                                            border: Border.all(
+                                              color: selected
+                                                  ? AppColors.accent
+                                                  : Colors.white.withValues(alpha: 0.10),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (srv.flag != null && srv.flag!.isNotEmpty) ...[
+                                                Text(srv.flag!, style: const TextStyle(fontSize: 12)),
+                                                const SizedBox(width: 5),
+                                              ],
+                                              Text(
+                                                srv.name,
+                                                style: TextStyle(
+                                                  color: selected ? Colors.white : AppColors.textSecondary,
+                                                  fontSize: 11.5,
+                                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                                ),
+                                              ),
+                                              if (srv.badge != null && srv.badge!.isNotEmpty) ...[
+                                                const SizedBox(width: 5),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.accent.withValues(alpha: 0.20),
+                                                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                                                  ),
+                                                  child: Text(
+                                                    srv.badge!,
+                                                    style: const TextStyle(
+                                                      color: AppColors.accentBright,
+                                                      fontSize: 9.5,
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -624,22 +782,22 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         ),
                         const SizedBox(height: 14),
 
-                        // Genres Badges
+                        // Genres Badges (consistent capsule pills)
                         if (media.genres != null && media.genres!.isNotEmpty)
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
                             children: media.genres!.map((genre) {
                               return Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                                 decoration: BoxDecoration(
                                   color: AppColors.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(AppRadii.pill),
                                   border: Border.all(color: AppColors.surfaceBorder),
                                 ),
                                 child: Text(
                                   genre,
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500),
                                 ),
                               );
                             }).toList(),

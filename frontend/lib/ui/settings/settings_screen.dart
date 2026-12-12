@@ -28,7 +28,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _pingResult;
   bool _isTestingPing = false;
   bool _isUpdatingSources = false;
-  String _sourceVersion = '1.1.3';
+  String _sourceVersion = '1.1.50';
+  String _sourceStatusLabel = 'Auto-patches mirrors without restarting';
 
   String _getPlatformLabel() {
     if (kIsWeb) return 'Web Client';
@@ -54,6 +55,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() {
           _appVersion = info.version;
           _buildNumber = info.buildNumber;
+        });
+      }
+    } catch (_) {}
+    try {
+      final cfg = await ApiService().getSourceConfig();
+      if (mounted && cfg != null && cfg['version'] != null) {
+        setState(() {
+          _sourceVersion = cfg['version'].toString();
         });
       }
     } catch (_) {}
@@ -803,14 +812,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 24),
 
                 // Sources & Live Patches (No Restart Needed)
-                _buildSectionHeader('SOURCES & LIVE PATCHES'),
-                const SizedBox(height: 8),
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                  ),
+                _buildSectionHeader('Sources & Live Patches'),
+                const SizedBox(height: 10),
+                LiquidGlassCard(
+                  borderRadius: AppRadii.lg,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
                     children: [
                       ListTile(
@@ -818,17 +824,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
                             color: AppColors.accent.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
                           child: const Icon(Icons.cloud_sync_rounded, color: AppColors.accent, size: 20),
                         ),
                         title: const Text(
                           'Update Sources Now',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14),
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
                         ),
                         subtitle: Text(
-                          'Active config: v$_sourceVersion • Auto-patches mirrors without restarting',
-                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                          'Active config: v$_sourceVersion • $_sourceStatusLabel',
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
                         trailing: _isUpdatingSources
                             ? const SizedBox(
@@ -843,24 +849,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 setState(() => _isUpdatingSources = true);
                                 final res = await ApiService().updateSourceConfig();
                                 if (!mounted) return;
+                                final cfg = res?['config'];
+                                final newVersion = (cfg is Map && cfg['version'] != null)
+                                    ? cfg['version'].toString()
+                                    : _sourceVersion;
+                                final hasError = res == null || res['error'] != null;
+                                final isUpToDate = !hasError &&
+                                    (res['status'] == 'up_to_date' || res['changed'] == false);
+
                                 setState(() {
                                   _isUpdatingSources = false;
-                                  final cfg = res?['config'];
-                                  if (cfg is Map && cfg['version'] != null) {
-                                    _sourceVersion = cfg['version'].toString();
+                                  _sourceVersion = newVersion;
+                                  if (hasError) {
+                                    _sourceStatusLabel = 'Update check failed';
+                                  } else if (isUpToDate) {
+                                    _sourceStatusLabel = 'Up to date';
+                                  } else {
+                                    _sourceStatusLabel = 'Patched live';
                                   }
                                 });
-                                if (res != null && res['error'] == null) {
+
+                                if (hasError) {
                                   AppToast.show(
                                     context,
-                                    res['message']?.toString() ?? 'Sources updated live!',
-                                    type: ToastType.success,
+                                    res?['error']?.toString() ?? 'Failed to reach backend source updater',
+                                    type: ToastType.error,
+                                    duration: const Duration(seconds: 5),
+                                  );
+                                } else if (isUpToDate) {
+                                  AppToast.show(
+                                    context,
+                                    res['message']?.toString() ?? 'Sources are already up to date (v$_sourceVersion).',
+                                    type: ToastType.info,
+                                    duration: const Duration(seconds: 4),
                                   );
                                 } else {
                                   AppToast.show(
                                     context,
-                                    res?['error']?.toString() ?? 'Failed to fetch source updates',
-                                    type: ToastType.error,
+                                    res['message']?.toString() ?? 'Sources updated live to v$_sourceVersion!',
+                                    type: ToastType.success,
+                                    duration: const Duration(seconds: 4),
                                   );
                                 }
                               },

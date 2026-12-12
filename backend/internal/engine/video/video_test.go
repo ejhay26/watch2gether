@@ -2,7 +2,10 @@ package video
 
 import (
 	"context"
+	"strings"
 	"testing"
+
+	"github.com/ejhay26/watch2gether/backend/internal/model"
 )
 
 func TestArchiveProviderFilms(t *testing.T) {
@@ -13,7 +16,6 @@ func TestArchiveProviderFilms(t *testing.T) {
 		t.Fatalf("Expected at least 15 verified films, got %d", len(films))
 	}
 
-	// Test specific known films
 	testCases := []struct {
 		id    string
 		title string
@@ -54,7 +56,6 @@ func TestArchiveProviderFilms(t *testing.T) {
 func TestVideoEngineDynamicServersAndStream(t *testing.T) {
 	ve := NewVideoEngine(nil)
 
-	// 1. Verify dynamic servers for an archive film
 	servers, err := ve.GetServers("tmdb-movie-10331-ep1", "Night of the Living Dead")
 	if err != nil {
 		t.Fatalf("Failed to get servers for Night of the Living Dead: %v", err)
@@ -66,7 +67,6 @@ func TestVideoEngineDynamicServersAndStream(t *testing.T) {
 		t.Errorf("Server name should not be empty")
 	}
 
-	// 2. Verify stream resolution
 	stream, err := ve.GetStream(context.Background(), servers[0].ID, "Night of the Living Dead")
 	if err != nil {
 		t.Fatalf("Failed to get stream: %v", err)
@@ -77,60 +77,94 @@ func TestVideoEngineDynamicServersAndStream(t *testing.T) {
 	if stream.Sources[0].URL == "" {
 		t.Errorf("Stream URL must not be empty")
 	}
-	// Verify that Night of the Living Dead does NOT return Tears of Steel URL!
 	if stream.Sources[0].URL == "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8" {
 		t.Errorf("Night of the Living Dead incorrectly fell back to Tears of Steel!")
 	}
 }
 
-func TestKimi(t *testing.T) {
+func verifyResolvedStream(t *testing.T, res *model.StreamResult, title string) {
+	t.Helper()
+	if res == nil || len(res.Sources) == 0 {
+		t.Fatalf("%s: expected >= 1 source", title)
+	}
+	src := res.Sources[0]
+	t.Logf("%s resolved %d source(s), %d subtitle(s): primary=%s (%s)", title, len(res.Sources), len(res.Subtitles), src.Quality, src.URL)
+	if err := verifyPlayableStream(context.Background(), src.URL, res.Headers, src.IsM3U8); err != nil {
+		t.Fatalf("%s primary stream failed live reachability check: %v", title, err)
+	}
+}
+
+func TestShangChi(t *testing.T) {
 	ve := NewVideoEngine(nil)
-	stream, err := ve.GetStream(context.Background(), "tmdb-movie-800510-ep1-srv-yoru", "Kimi")
+	stream, err := ve.GetStream(context.Background(), "tmdb-movie-566525-ep1-srv-castle", "Shang-Chi and the Legend of the Ten Rings")
 	if err != nil {
-		t.Fatalf("Kimi error: %v", err)
+		t.Fatalf("Shang-Chi error: %v", err)
 	}
-	t.Logf("Kimi returned %d sources", len(stream.Sources))
-	for _, s := range stream.Sources {
-		t.Logf("Source: %s -> %s", s.Quality, s.URL)
+	verifyResolvedStream(t, stream, "Shang-Chi")
+
+	// Also verify DahmerMovies IMDb direct 1080p path
+	streamDahmer, err := ve.GetStream(context.Background(), "tmdb-movie-566525-ep1-srv-dahmer", "Shang-Chi and the Legend of the Ten Rings")
+	if err != nil {
+		t.Logf("Shang-Chi DahmerMovies fallback note (optional if primary Castle works): %v", err)
+	} else {
+		verifyResolvedStream(t, streamDahmer, "Shang-Chi DahmerMovies")
 	}
+}
+
+func TestKurokoLastGame(t *testing.T) {
+	ve := NewVideoEngine(nil)
+	stream, err := ve.GetStream(context.Background(), "tmdb-movie-426251-ep1-srv-castle", "Kuroko's Basketball the Movie: Last Game")
+	if err != nil {
+		t.Fatalf("Kuroko Last Game error: %v", err)
+	}
+	verifyResolvedStream(t, stream, "Kuroko Last Game")
 }
 
 func TestParamedic(t *testing.T) {
 	ve := NewVideoEngine(nil)
 
-	t.Run("Title with Year", func(t *testing.T) {
-		stream, err := ve.GetStream(context.Background(), "tmdb-movie-623199-ep1-srv-yoru", "The Paramedic 2020")
-		if err != nil {
-			t.Logf("The Paramedic 2020 error: %v", err)
-		} else {
-			t.Logf("The Paramedic 2020 returned %d sources", len(stream.Sources))
-			for _, s := range stream.Sources {
-				t.Logf("Source: %s -> %s", s.Quality, s.URL)
-			}
-		}
-	})
-
-	t.Run("Spanish Title El Practicante", func(t *testing.T) {
-		stream, err := ve.GetStream(context.Background(), "tmdb-movie-701175-ep1-srv-yoru", "El practicante")
-		if err != nil {
-			t.Logf("El practicante error: %v", err)
-		} else {
-			t.Logf("El practicante returned %d sources", len(stream.Sources))
-			for _, s := range stream.Sources {
-				t.Logf("Source: %s -> %s", s.Quality, s.URL)
-			}
-		}
-	})
+	stream, err := ve.GetStream(context.Background(), "tmdb-movie-623199-ep1-srv-castle", "The Paramedic 2020")
+	if err != nil {
+		t.Fatalf("The Paramedic 2020 error: %v", err)
+	}
+	verifyResolvedStream(t, stream, "The Paramedic 2020")
 }
 
-func TestKurokoLastGame(t *testing.T) {
+func TestKimi(t *testing.T) {
 	ve := NewVideoEngine(nil)
-	stream, err := ve.GetStream(context.Background(), "tmdb-movie-426251-ep1-srv-yoru", "Kuroko's Basketball: Last Game")
+	stream, err := ve.GetStream(context.Background(), "tmdb-movie-800510-ep1-srv-castle", "Kimi")
 	if err != nil {
-		t.Fatalf("Kuroko error: %v", err)
+		t.Fatalf("Kimi error: %v", err)
 	}
-	t.Logf("Kuroko returned %d sources", len(stream.Sources))
-	for _, s := range stream.Sources {
-		t.Logf("Source: %s -> %s", s.Quality, s.URL)
+	verifyResolvedStream(t, stream, "Kimi")
+}
+
+func TestCastleAudioDubs(t *testing.T) {
+	ve := NewVideoEngine(nil)
+	stream, err := ve.GetStream(context.Background(), "tmdb-movie-623199-ep1-srv-dub-es", "The Paramedic")
+	if err != nil {
+		t.Fatalf("Castle Spanish dub error: %v", err)
+	}
+	verifyResolvedStream(t, stream, "The Paramedic Spanish Dub")
+	if !strings.Contains(strings.ToLower(stream.Sources[0].Quality), "spanish") {
+		t.Logf("Notice: track label was %q", stream.Sources[0].Quality)
+	}
+}
+
+func TestSourceConfigDiff(t *testing.T) {
+	cfgBefore := model.GetSourceConfig()
+	_, changed, changes := model.UpdateSourceConfigWithDiff(cfgBefore.Version, "", cfgBefore.Providers)
+	if changed || len(changes) != 0 {
+		t.Fatalf("expected changed=false when applying identical config, got changed=%v changes=%v", changed, changes)
+	}
+
+	orig := model.GetProviderURL("dahmer_domain", "https://st.111477.xyz")
+	defer model.UpdateSourceConfig(cfgBefore.Version, cfgBefore.Notes, map[string]string{"dahmer_domain": orig})
+
+	_, changed2, changes2 := model.UpdateSourceConfigWithDiff("", "", map[string]string{
+		"dahmer_domain": "https://mirror.example.org/",
+	})
+	if !changed2 || len(changes2) == 0 {
+		t.Fatalf("expected changed=true when updating provider URL")
 	}
 }

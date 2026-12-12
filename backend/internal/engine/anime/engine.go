@@ -19,12 +19,23 @@ type AnimeEngine struct {
 	client *http.Client
 }
 
+var reAnyOriginPrefix = regexp.MustCompile(`^https?://[^/]+/?`)
+
 func NewAnimeEngine() *AnimeEngine {
 	return &AnimeEngine{
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
 	}
+}
+
+func (e *AnimeEngine) baseDomain() string {
+	return strings.TrimRight(model.GetProviderURL("hianime_domain", "https://hianime.fm"), "/")
+}
+
+func stripOriginAndLeadingSlash(link string) string {
+	cleaned := reAnyOriginPrefix.ReplaceAllString(strings.TrimSpace(link), "")
+	return strings.TrimPrefix(cleaned, "/")
 }
 
 type hianimeAjaxResponse struct {
@@ -42,9 +53,29 @@ type zokoConfig struct {
 	} `json:"subtitles"`
 }
 
-// Search searches hianime.at for anime, cartoons, and animated series
+// Search searches the configured HiAnime domain for anime, cartoons, and animated films/series.
 func (e *AnimeEngine) Search(ctx context.Context, query string) ([]model.MediaItem, error) {
-	searchURL := fmt.Sprintf("https://hianime.at/search?keyword=%s", url.QueryEscape(query))
+	items, err := e.searchSingle(ctx, query)
+	if err == nil && len(items) > 0 {
+		return items, nil
+	}
+
+	// Retry with simplified query variants (e.g. stripping "the movie" and colons)
+	reMovieTag := regexp.MustCompile(`(?i)\bthe movie\b|\bmovie\b`)
+	reSym := regexp.MustCompile(`[:'"!?,()\[\]]+`)
+	simplified := strings.TrimSpace(strings.Join(strings.Fields(reSym.ReplaceAllString(reMovieTag.ReplaceAllString(query, " "), " ")), " "))
+	if simplified != "" && !strings.EqualFold(simplified, strings.TrimSpace(query)) {
+		if retryItems, rErr := e.searchSingle(ctx, simplified); rErr == nil && len(retryItems) > 0 {
+			return retryItems, nil
+		}
+	}
+
+	return items, err
+}
+
+func (e *AnimeEngine) searchSingle(ctx context.Context, query string) ([]model.MediaItem, error) {
+	base := e.baseDomain()
+	searchURL := fmt.Sprintf("%s/search?keyword=%s", base, url.QueryEscape(query))
 	req, err := http.NewRequestWithContext(ctx, "GET", searchURL, nil)
 	if err != nil {
 		return nil, err
@@ -52,10 +83,13 @@ func (e *AnimeEngine) Search(ctx context.Context, query string) ([]model.MediaIt
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 
 	resp, err := e.client.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("hianime search failed")
+	if err != nil {
+		return nil, fmt.Errorf("hianime search request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("hianime search returned HTTP %d", resp.StatusCode)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -72,9 +106,9 @@ func (e *AnimeEngine) Search(ctx context.Context, query string) ([]model.MediaIt
 		link := m[2]
 		title := m[3]
 
-		slug := strings.TrimPrefix(link, "/")
-		if strings.HasPrefix(slug, "https://hianime.at/") {
-			slug = strings.TrimPrefix(slug, "https://hianime.at/")
+		slug := stripOriginAndLeadingSlash(link)
+		if slug == "" {
+			continue
 		}
 
 		cleanTitle := strings.ReplaceAll(title, "&#039;", "'")
@@ -98,9 +132,89 @@ func (e *AnimeEngine) Search(ctx context.Context, query string) ([]model.MediaIt
 	return items, nil
 }
 
-// GetTrending fetches trending anime and cartoons from hianime.at
+var animeTokenRe = regexp.MustCompile(`[a-z0-9]+`)
+
+// PickBestMatch chooses the best matching anime item for a title query, rejecting blooper specials like NG-shuu.
+func PickBestMatch(items []model.MediaItem, query string) *model.MediaItem {
+	if len(items) == 0 {
+		return nil
+	}
+
+	qTokensRaw := animeTokenRe.FindAllString(strings.ToLower(query), -1)
+	qJoined := strings.Join(qTokensRaw, " ")
+	var qTokens []string
+	for _, t := range qTokensRaw {
+		if t == "the" || t == "movie" {
+			continue
+		}
+		qTokens = append(qTokens, t)
+	}
+	if len(qTokens) == 0 {
+		qTokens = qTokensRaw
+	}
+
+	qSet := make(map[string]bool, len(qTokens))
+	for _, t := range qTokens {
+		qSet[t] = true
+	}
+
+	bestIdx := -1
+	bestScore := -10000
+
+	for i, it := range items {
+		cTokens := animeTokenRe.FindAllString(strings.ToLower(it.Title), -1)
+		cJoined := strings.Join(cTokens, " ")
+		cSet := make(map[string]bool, len(cTokens))
+		for _, t := range cTokens {
+			cSet[t] = true
+		}
+
+		score := 0
+		if cJoined == qJoined {
+			score += 350
+		}
+
+		for _, penalty := range []string{"ng shuu", "blooper", "recap", "special", "trailer", "teaser", "preview"} {
+			if strings.Contains(cJoined, penalty) && !strings.Contains(qJoined, penalty) {
+				score -= 220
+			}
+		}
+
+		matched := 0
+		for _, qt := range qTokens {
+			if cSet[qt] {
+				matched++
+				score += 60
+			} else {
+				score -= 35
+			}
+		}
+		if matched == len(qTokens) {
+			score += 120
+		}
+
+		for _, ct := range cTokens {
+			if !qSet[ct] && ct != "the" && ct != "movie" {
+				score -= 8
+			}
+		}
+
+		if score > bestScore {
+			bestScore = score
+			bestIdx = i
+		}
+	}
+
+	if bestIdx >= 0 && bestScore > 0 {
+		matched := items[bestIdx]
+		return &matched
+	}
+	return nil
+}
+
+// GetTrending fetches trending anime and cartoons from the configured HiAnime domain.
 func (e *AnimeEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://hianime.at/home", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", e.baseDomain()+"/home", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +222,9 @@ func (e *AnimeEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error
 
 	resp, err := e.client.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
 		return nil, fmt.Errorf("hianime trending failed")
 	}
 	defer resp.Body.Close()
@@ -128,9 +245,9 @@ func (e *AnimeEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error
 		link := m[2]
 		title := m[3]
 
-		slug := strings.TrimPrefix(link, "/")
-		if strings.HasPrefix(slug, "https://hianime.at/") {
-			slug = strings.TrimPrefix(slug, "https://hianime.at/")
+		slug := stripOriginAndLeadingSlash(link)
+		if slug == "" {
+			continue
 		}
 
 		if seen[slug] {
@@ -166,7 +283,7 @@ func (e *AnimeEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error
 // GetDetails fetches detailed metadata for an anime ID
 func (e *AnimeEngine) GetDetails(ctx context.Context, animeID string) (*model.MediaDetails, error) {
 	slug := strings.TrimPrefix(animeID, "anime-")
-	detailsURL := fmt.Sprintf("https://hianime.at/%s", slug)
+	detailsURL := fmt.Sprintf("%s/%s", e.baseDomain(), slug)
 	req, err := http.NewRequestWithContext(ctx, "GET", detailsURL, nil)
 	if err != nil {
 		return nil, err
@@ -241,14 +358,15 @@ func (e *AnimeEngine) GetEpisodes(ctx context.Context, animeID string) ([]model.
 	parts := strings.Split(slug, "-")
 	numID := parts[len(parts)-1]
 
-	epURL := fmt.Sprintf("https://hianime.at/api/theme/episode/list/%s", numID)
+	base := e.baseDomain()
+	epURL := fmt.Sprintf("%s/api/theme/episode/list/%s", base, numID)
 	req, err := http.NewRequestWithContext(ctx, "GET", epURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
-	req.Header.Set("Referer", fmt.Sprintf("https://hianime.at/%s", slug))
+	req.Header.Set("Referer", fmt.Sprintf("%s/%s", base, slug))
 
 	resp, err := e.client.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -299,7 +417,7 @@ func (e *AnimeEngine) GetServers(ctx context.Context, episodeID string) ([]model
 	parts := strings.Split(episodeID, "-")
 	rawEpID := parts[len(parts)-1]
 
-	srvURL := fmt.Sprintf("https://hianime.at/api/theme/episode/servers?episodeId=%s", rawEpID)
+	srvURL := fmt.Sprintf("%s/api/theme/episode/servers?episodeId=%s", e.baseDomain(), rawEpID)
 	req, err := http.NewRequestWithContext(ctx, "GET", srvURL, nil)
 	if err != nil {
 		return nil, err
@@ -413,7 +531,7 @@ func (e *AnimeEngine) GetStream(ctx context.Context, serverID string) (*model.St
 		return nil, err
 	}
 	reqEmbed.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-	reqEmbed.Header.Set("Referer", "https://hianime.at/")
+	reqEmbed.Header.Set("Referer", e.baseDomain()+"/")
 
 	respEmbed, err := e.client.Do(reqEmbed)
 	if err != nil || respEmbed.StatusCode != http.StatusOK {

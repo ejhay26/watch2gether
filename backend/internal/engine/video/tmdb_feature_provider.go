@@ -64,33 +64,42 @@ func cleanTitleForSearchVariants(raw string) []string {
 	reYear := regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
 	withoutYear := strings.TrimSpace(reYear.ReplaceAllString(raw, ""))
 
-	var candidates []string
+	var rawCandidates []string
 	if withoutYear != "" && withoutYear != raw {
-		candidates = append(candidates, withoutYear)
+		rawCandidates = append(rawCandidates, withoutYear)
 	}
-	candidates = append(candidates, raw)
+	rawCandidates = append(rawCandidates, raw)
+
+	// Add shorter lead-in variants for long subtitles/conjunctions (e.g. "Shang-Chi and the...")
+	baseForSplit := withoutYear
+	if baseForSplit == "" {
+		baseForSplit = raw
+	}
+	if idx := strings.Index(baseForSplit, ":"); idx > 2 {
+		rawCandidates = append(rawCandidates, strings.TrimSpace(baseForSplit[:idx]))
+	}
+	if idx := strings.Index(strings.ToLower(baseForSplit), " and "); idx > 2 {
+		rawCandidates = append(rawCandidates, strings.TrimSpace(baseForSplit[:idx]))
+	}
 
 	seen := make(map[string]bool)
 	var list []string
-	for _, cand := range candidates {
-		// 1. Replace '&' with 'and'
-		s1 := strings.ReplaceAll(cand, "&", "and")
-		s1 = cleanSymbols(s1)
-
-		// 2. Replace '&' with space
-		s2 := strings.ReplaceAll(cand, "&", " ")
-		s2 = cleanSymbols(s2)
-
-		// 3. Raw cleaned
-		s3 := cleanSymbols(cand)
-
-		for _, s := range []string{s1, s2, s3} {
-			trimmed := strings.TrimSpace(s)
-			if trimmed != "" && !seen[trimmed] {
-				seen[trimmed] = true
-				list = append(list, trimmed)
-			}
+	add := func(s string) {
+		trimmed := strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+		key := strings.ToLower(trimmed)
+		if trimmed != "" && !seen[key] {
+			seen[key] = true
+			list = append(list, trimmed)
 		}
+	}
+
+	for _, cand := range rawCandidates {
+		// Preserve hyphens first (critical for titles like "Shang-Chi")
+		add(cleanSymbolsKeepHyphen(cand))
+		add(cleanSymbolsKeepHyphen(strings.ReplaceAll(cand, "&", "and")))
+		add(cleanSymbols(strings.ReplaceAll(cand, "&", "and")))
+		add(cleanSymbols(strings.ReplaceAll(cand, "&", " ")))
+		add(cleanSymbols(cand))
 	}
 	return list
 }
@@ -104,6 +113,14 @@ func extractFlixHQSlug(link string) string {
 		return strings.ToLower(reID.ReplaceAllString(slug, ""))
 	}
 	return ""
+}
+
+func cleanSymbolsKeepHyphen(s string) string {
+	symbols := []string{":", "'", "\"", ".", "!", "?", ",", "(", ")", "[", "]"}
+	for _, sym := range symbols {
+		s = strings.ReplaceAll(s, sym, " ")
+	}
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func cleanSymbols(s string) string {
@@ -174,10 +191,13 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 			}
 			html := string(body)
 
-			reLink := regexp.MustCompile(`href=["'](https://flixhq\.ws/(?:movie|series)/[^"']+)["']`)
+			reLink := regexp.MustCompile(`href=["']((?:https?://[^"']+)?/(?:movie|series)/[^"']+)["']`)
 			matches := reLink.FindAllStringSubmatch(html, -1)
 			for _, m := range matches {
 				link := m[1]
+				if strings.HasPrefix(link, "/") {
+					link = primaryDomain + link
+				}
 				if !strings.HasSuffix(link, "/") {
 					link += "/"
 				}
@@ -337,12 +357,16 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 		ajaxParam := ajaxMatches[0]
 		primaryDomain := strings.TrimRight(model.GetProviderURL("flixhq_domain", "https://flixhq.ws"), "/")
 		ajaxURL := fmt.Sprintf("%s%s", primaryDomain, ajaxParam)
+		reqHeaders := map[string]string{
+			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+			"Referer":    primaryDomain + "/",
+		}
 
 		reqAjax, err := http.NewRequestWithContext(ctx, "GET", ajaxURL, nil)
 		if err != nil {
 			continue
 		}
-		reqAjax.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+		reqAjax.Header.Set("User-Agent", reqHeaders["User-Agent"])
 		reqAjax.Header.Set("X-Requested-With", "XMLHttpRequest")
 		reqAjax.Header.Set("Referer", pageURL)
 
@@ -374,8 +398,8 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 			if strings.Contains(srvLink, "subdrc.xyz") {
 				reqSub, err := http.NewRequestWithContext(ctx, "GET", srvLink, nil)
 				if err == nil {
-					reqSub.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-					reqSub.Header.Set("Referer", strings.TrimRight(model.GetProviderURL("flixhq_domain", "https://flixhq.ws"), "/")+"/")
+					reqSub.Header.Set("User-Agent", reqHeaders["User-Agent"])
+					reqSub.Header.Set("Referer", reqHeaders["Referer"])
 					respSub, err := p.client.Do(reqSub)
 					if err == nil {
 						bodySub, _ := io.ReadAll(respSub.Body)
@@ -385,11 +409,13 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 						reM3U8 := regexp.MustCompile(`https?://[^\s"'<>]+\.m3u8[^\s"'<>]*`)
 						m3u8Matches := reM3U8.FindAllString(subHTML, -1)
 						if len(m3u8Matches) > 0 {
-							sources = append(sources, model.Source{
-								URL:     m3u8Matches[0],
-								Quality: fmt.Sprintf("1080p HD (%s)", srvName),
-								IsM3U8:  true,
-							})
+							if err := verifyPlayableStream(ctx, m3u8Matches[0], reqHeaders, true); err == nil {
+								sources = append(sources, model.Source{
+									URL:     m3u8Matches[0],
+									Quality: fmt.Sprintf("1080p HD (FlixHQ • %s)", srvName),
+									IsM3U8:  true,
+								})
+							}
 						}
 
 						reVTT := regexp.MustCompile(`https?://[^\s"'<>]+\.vtt[^\s"'<>]*`)
