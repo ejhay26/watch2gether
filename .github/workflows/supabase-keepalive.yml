@@ -2,8 +2,8 @@ name: Supabase 24/7 Keep-Alive & Auto-Restore
 
 on:
   schedule:
-    # Runs daily at 04:00 UTC (well within Supabase's 7-day inactivity pause limit)
-    - cron: '0 4 * * *'
+    # Runs every 12 hours (well within Supabase's 7-day inactivity pause limit)
+    - cron: '0 */12 * * *'
   workflow_dispatch: # Allows manual trigger anytime from GitHub Actions tab
 
 jobs:
