@@ -163,9 +163,8 @@ jobs:
           # 1. Package True Standalone Portable Executable (.exe) without extraction prompt
           Push-Location "frontend/windows/portable"
           Compress-Archive -Path "../../build/windows/x64/runner/Release/*" -DestinationPath "app.zip" -Force
-          go build -ldflags "-H=windowsgui -s -w" -o "../../../release-artifacts/watch2gether-windows-x64-portable-$tag.exe" .
+          go build -ldflags "-H=windowsgui -s -w" -o "../../../release-artifacts/watch2gether-windows-x64-portable.exe" .
           Pop-Location
-          Copy-Item "release-artifacts/watch2gether-windows-x64-portable-$tag.exe" "release-artifacts/watch2gether-windows-x64-portable.exe" -Force
 
           # 2. Compile Inno Setup Installer (.exe)
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
