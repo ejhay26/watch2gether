@@ -49,6 +49,8 @@ class DesktopHUD extends StatefulWidget {
   final VoidCallback? onBackgroundTap;
   final void Function(PlayerSettingsTab tab)? onOpenPlayerSettings;
   final VoidCallback? onCastPressed;
+  final VoidCallback? onTogglePinOnTop;
+  final bool isPinnedOnTop;
 
   const DesktopHUD({
     super.key,
@@ -91,6 +93,8 @@ class DesktopHUD extends StatefulWidget {
     this.onBackgroundTap,
     this.onOpenPlayerSettings,
     this.onCastPressed,
+    this.onTogglePinOnTop,
+    this.isPinnedOnTop = false,
   });
 
   @override
@@ -897,6 +901,17 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                     visualDensity: VisualDensity.compact,
                                     onPressed: () => widget.onOpenPlayerSettings!(PlayerSettingsTab.servers),
                                   ),
+                                  if (widget.onTogglePinOnTop != null)
+                                    IconButton(
+                                      icon: Icon(
+                                        widget.isPinnedOnTop ? Icons.push_pin_rounded : Icons.picture_in_picture_alt_rounded,
+                                        color: widget.isPinnedOnTop ? AppColors.accent : Colors.white,
+                                        size: 20,
+                                      ),
+                                      tooltip: widget.isPinnedOnTop ? 'Restore Window' : 'Detach & Pin on Top',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: widget.onTogglePinOnTop,
+                                    ),
                                   if (widget.onCastPressed != null)
                                     IconButton(
                                       icon: const Icon(Icons.cast_rounded, color: Colors.white, size: 20),

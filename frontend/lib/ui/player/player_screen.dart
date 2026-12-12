@@ -104,6 +104,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _bufferingWatchdog;
   bool _controlsVisible = true;
   bool _isFullscreen = false;
+  bool _isPinnedOnTop = false;
   bool _wasMaximizedBeforeFullscreen = false;
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
@@ -298,6 +299,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _isChatOpen = false;
       _isEpisodesOpen = false;
     });
+  }
+
+  Future<void> _togglePinOnTop() async {
+    if (!_isDesktop) return;
+    final next = !_isPinnedOnTop;
+    if (next) {
+      await windowManager.setFullScreen(false);
+      await windowManager.setAlwaysOnTop(true);
+      await windowManager.setSize(const Size(480, 270));
+      if (mounted) {
+        setState(() {
+          _isPinnedOnTop = true;
+          _isFullscreen = false;
+        });
+        AppToast.show(context, 'Player detached & pinned on top', type: ToastType.success);
+      }
+    } else {
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.setSize(const Size(1280, 720));
+      if (mounted) {
+        setState(() => _isPinnedOnTop = false);
+        AppToast.show(context, 'Restored normal window', type: ToastType.info);
+      }
+    }
   }
 
   void _showCastDialog() {
@@ -1542,6 +1567,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     onBackgroundTap: _handleBackgroundTap,
                     onOpenPlayerSettings: _openPlayerSettings,
                     onCastPressed: _showCastDialog,
+                    isPinnedOnTop: _isPinnedOnTop,
+                    onTogglePinOnTop: _isDesktop ? _togglePinOnTop : null,
                       );
                     },
                   );
