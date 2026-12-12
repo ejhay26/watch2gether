@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
-import 'package:dlna_dart/dlna_dart.dart';
+import 'package:dlna_dart/dlna.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1374,18 +1374,82 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (mounted) Navigator.of(context).pop();
   }
 
+  bool _waitingForPipSettingsReturn = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!kIsWeb && Platform.isAndroid && state == AppLifecycleState.inactive) {
-      if (_player.state.playing && _alwaysFloatOnAndroid) {
-        _enterAndroidPip();
+    if (!kIsWeb && Platform.isAndroid) {
+      if (state == AppLifecycleState.inactive) {
+        if (_player.state.playing && _alwaysFloatOnAndroid && !_waitingForPipSettingsReturn) {
+          _enterAndroidPip();
+        }
+      } else if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
+        _waitingForPipSettingsReturn = false;
+        _checkAndEnterPipOnReturn();
       }
     }
+  }
+
+  Future<void> _checkAndEnterPipOnReturn() async {
+    try {
+      final allowed = await _pipChannel.invokeMethod<bool>('checkPipPermission') ?? false;
+      if (allowed) {
+        if (mounted) {
+          setState(() => _alwaysFloatOnAndroid = true);
+          AppToast.show(context, 'Picture-in-Picture enabled!', type: ToastType.success);
+        }
+        await _pipChannel.invokeMethod('enterPip');
+      } else if (mounted) {
+        AppToast.show(context, 'Picture-in-Picture permission is still off', type: ToastType.warning);
+      }
+    } catch (_) {}
   }
 
   Future<void> _enterAndroidPip() async {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
+      final allowed = await _pipChannel.invokeMethod<bool>('checkPipPermission') ?? true;
+      if (!allowed && mounted) {
+        final goSettings = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: const Color(0xFF16151A),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.picture_in_picture_alt_rounded, color: AppColors.accent, size: 22),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('Allow Floating Video?', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            content: const Text(
+              'Enable Picture-in-Picture in Android Settings so Watch2Gether can float over other apps. When you return, it will activate automatically.',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Not Now', style: TextStyle(color: Colors.white54)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+        if (goSettings == true) {
+          _waitingForPipSettingsReturn = true;
+          await _pipChannel.invokeMethod('openPipSettings');
+        }
+        return;
+      }
       await _pipChannel.invokeMethod('enterPip');
     } catch (_) {}
   }

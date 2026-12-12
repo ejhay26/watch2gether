@@ -1,5 +1,10 @@
-﻿import "package:flutter/material.dart";
+﻿import "dart:io" show Platform;
+import "package:flutter/foundation.dart" show kIsWeb;
+import "package:flutter/material.dart";
+import "package:flutter/services.dart";
 import "package:provider/provider.dart";
+import "package:window_manager/window_manager.dart";
+import "../constants/theme.dart";
 import "../services/playback_service.dart";
 import "components/floating_mini_player.dart";
 import "components/floating_nav_bar.dart";
@@ -15,19 +20,94 @@ class MainNavigationShell extends StatefulWidget {
   State<MainNavigationShell> createState() => _MainNavigationShellState();
 }
 
-class _MainNavigationShellState extends State<MainNavigationShell> {
+class _MainNavigationShellState extends State<MainNavigationShell> with WindowListener {
   int _currentIndex = 0;
   final FocusNode _exploreSearchFocus = FocusNode();
+  bool _isExitPromptOpen = false;
+
+  bool get _isDesktop => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isDesktop) {
+      windowManager.addListener(this);
+      windowManager.setPreventClose(true);
+    }
+  }
 
   @override
   void dispose() {
+    if (_isDesktop) {
+      windowManager.removeListener(this);
+    }
     _exploreSearchFocus.dispose();
     super.dispose();
   }
 
   @override
+  void onWindowClose() async {
+    final shouldQuit = await _confirmExit();
+    if (shouldQuit) {
+      await windowManager.destroy();
+    }
+  }
+
+  Future<bool> _confirmExit() async {
+    if (_isExitPromptOpen || !mounted) return false;
+    _isExitPromptOpen = true;
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF16151A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.exit_to_app_rounded, color: AppColors.accent, size: 22),
+            SizedBox(width: 10),
+            Text('Quit Watch2Gether?', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: const Text(
+          'Are you sure you want to close the app?',
+          style: TextStyle(color: Colors.white70, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Stay', style: TextStyle(color: Colors.white60)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Quit'),
+          ),
+        ],
+      ),
+    );
+    _isExitPromptOpen = false;
+    return res ?? false;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_currentIndex != 0) {
+          setState(() => _currentIndex = 0);
+          return;
+        }
+        final quit = await _confirmExit();
+        if (quit) {
+          await SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
@@ -69,6 +149,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             },
           ),
         ],
+      ),
       ),
     );
   }
