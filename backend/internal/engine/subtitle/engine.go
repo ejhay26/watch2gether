@@ -185,7 +185,8 @@ func (e *SubtitleEngine) resolveImdbID(ctx context.Context, mediaID string, titl
 }
 
 func (e *SubtitleEngine) fetchStremioSubtitles(ctx context.Context, imdbID string, title string) []model.Subtitle {
-	urlEndpoint := fmt.Sprintf("https://opensubtitles-v3.strem.io/subtitles/movie/%s.json", imdbID)
+	stremioBase := strings.TrimRight(model.GetProviderURL("opensubtitles_stremio", "https://opensubtitles-v3.strem.io"), "/")
+	urlEndpoint := fmt.Sprintf("%s/subtitles/movie/%s.json", stremioBase, imdbID)
 	req, err := http.NewRequestWithContext(ctx, "GET", urlEndpoint, nil)
 	if err != nil {
 		return nil
@@ -335,7 +336,8 @@ func (e *SubtitleEngine) SearchSubtitles(ctx context.Context, query string, imdb
 
 	// 2. Query open subtitles fallback indexer or Wyzie if available
 	if len(results) == 0 && imdbID != "" {
-		wyzieURL := fmt.Sprintf("https://sub.wyzie.ru/search?id=%s", imdbID)
+		wyzieBase := strings.TrimRight(model.GetProviderURL("wyzie_subtitles", "https://sub.wyzie.ru"), "/")
+		wyzieURL := fmt.Sprintf("%s/search?id=%s", wyzieBase, imdbID)
 		req, err := http.NewRequestWithContext(ctx, "GET", wyzieURL, nil)
 		if err == nil {
 			req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")

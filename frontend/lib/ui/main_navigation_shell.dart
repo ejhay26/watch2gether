@@ -3,6 +3,7 @@ import "package:provider/provider.dart";
 import "../services/playback_service.dart";
 import "components/floating_mini_player.dart";
 import "components/floating_nav_bar.dart";
+import "explore/explore_screen.dart";
 import "history/history_screen.dart";
 import "home_screen.dart";
 import "settings/settings_screen.dart";
@@ -16,6 +17,13 @@ class MainNavigationShell extends StatefulWidget {
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
   int _currentIndex = 0;
+  final FocusNode _exploreSearchFocus = FocusNode();
+
+  @override
+  void dispose() {
+    _exploreSearchFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +36,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             index: _currentIndex,
             children: [
               const HomeScreen(),
+              ExploreScreen(searchFocusNode: _exploreSearchFocus),
               HistoryScreen(onNavigateHome: () => setState(() => _currentIndex = 0)),
               const SettingsScreen(),
             ],
@@ -42,7 +51,13 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               top: false,
               child: FloatingNavBar(
                 currentIndex: _currentIndex,
-                onTap: (idx) => setState(() => _currentIndex = idx),
+                onTap: (idx) {
+                  if (idx == 1 && _currentIndex == 1) {
+                    _exploreSearchFocus.requestFocus();
+                  } else {
+                    setState(() => _currentIndex = idx);
+                  }
+                },
               ),
             ),
           ),

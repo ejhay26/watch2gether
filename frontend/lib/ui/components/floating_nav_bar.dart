@@ -56,6 +56,17 @@ class FloatingNavBar extends StatelessWidget {
               _buildNavItem(
                 context: context,
                 index: 1,
+                icon: Icons.search_rounded,
+                label: 'Explore',
+                iconSize: iconSize,
+                fontSize: fontSize,
+                itemSpacing: itemSpacing,
+                pillRadius: pillRadius,
+                itemMargin: itemMargin,
+              ),
+              _buildNavItem(
+                context: context,
+                index: 2,
                 icon: Icons.history_rounded,
                 label: 'History',
                 iconSize: iconSize,
@@ -66,7 +77,7 @@ class FloatingNavBar extends StatelessWidget {
               ),
               _buildNavItem(
                 context: context,
-                index: 2,
+                index: 3,
                 icon: Icons.tune_rounded,
                 label: 'Settings',
                 iconSize: iconSize,

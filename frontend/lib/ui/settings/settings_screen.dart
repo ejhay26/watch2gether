@@ -23,8 +23,8 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String _appVersion = '1.1.41';
-  String _buildNumber = '41';
+  String _appVersion = '1.1.48';
+  String _buildNumber = '48';
   String? _pingResult;
   bool _isTestingPing = false;
   bool _isUpdatingSources = false;

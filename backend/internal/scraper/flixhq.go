@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/ejhay26/watch2gether/backend/internal/model"
 )
 
 type FlixHQScraper struct {
@@ -20,7 +21,7 @@ type FlixHQScraper struct {
 
 func NewFlixHQScraper(baseURL string) *FlixHQScraper {
 	if baseURL == "" {
-		baseURL = "https://flixhq.to"
+		baseURL = model.GetProviderURL("flixhq_to_domain", "https://flixhq.to")
 	}
 	return &FlixHQScraper{
 		BaseURL: baseURL,
