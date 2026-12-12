@@ -33,7 +33,7 @@ jobs:
         with:
           flutter-version: "3.44.2"
           channel: "stable"
-          cache: true
+          cache: false
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -106,7 +106,7 @@ jobs:
         with:
           flutter-version: "3.44.2"
           channel: "stable"
-          cache: true
+          cache: false
 
       - name: Set up Go
         uses: actions/setup-go@v5

@@ -88,7 +88,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       return _results.where((e) => e.type == 'tv').toList();
     }
     if (_activeFilter == 'Anime') {
-      return _results.where((e) => e.id.startsWith('anime-') || e.genres.any((g) => g.toLowerCase().contains('anime'))).toList();
+      return _results.where((e) => e.id.startsWith('anime-') || (e.genres ?? []).any((g) => g.toLowerCase().contains('anime'))).toList();
     }
     return _results;
   }

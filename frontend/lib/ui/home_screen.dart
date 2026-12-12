@@ -2551,7 +2551,10 @@ class _PopularCarouselState extends State<_PopularCarousel> {
             onPageChanged: (idx) => setState(() => _currentPage = idx),
             itemBuilder: (ctx, idx) {
               final item = widget.items[idx];
-              final imgUrl = item.banner.isNotEmpty ? item.banner : item.poster;
+              final banner = item.banner ?? '';
+              final imgUrl = banner.isNotEmpty ? banner : item.poster;
+              final rating = item.rating ?? '';
+              final year = item.year ?? '';
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 child: GestureDetector(
@@ -2605,7 +2608,7 @@ class _PopularCarouselState extends State<_PopularCarousel> {
                                 const SizedBox(height: 5),
                                 Row(
                                   children: [
-                                    if (item.rating.isNotEmpty)
+                                    if (rating.isNotEmpty)
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                         decoration: BoxDecoration(
@@ -2614,13 +2617,13 @@ class _PopularCarouselState extends State<_PopularCarousel> {
                                           border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
                                         ),
                                         child: Text(
-                                          '★ ${item.rating}',
+                                          '★ $rating',
                                           style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.w700),
                                         ),
                                       ),
-                                    if (item.year.isNotEmpty) ...[
+                                    if (year.isNotEmpty) ...[
                                       const SizedBox(width: 8),
-                                      Text(item.year, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                                      Text(year, style: const TextStyle(color: Colors.white70, fontSize: 12)),
                                     ],
                                     const SizedBox(width: 8),
                                     Container(
