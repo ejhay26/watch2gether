@@ -29,11 +29,11 @@ jobs:
           java-version: "17"
 
       - name: Set up Flutter SDK
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.44.2"
-          channel: "stable"
-          cache: false
+        shell: pwsh
+        run: |
+          git clone https://github.com/flutter/flutter.git --depth 1 -b 3.44.2 C:\flutter
+          "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          C:\flutter\bin\flutter.bat --version
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -102,11 +102,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Flutter SDK
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.44.2"
-          channel: "stable"
-          cache: false
+        shell: pwsh
+        run: |
+          git clone https://github.com/flutter/flutter.git --depth 1 -b 3.44.2 C:\flutter
+          "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          C:\flutter\bin\flutter.bat --version
 
       - name: Set up Go
         uses: actions/setup-go@v5
