@@ -38,6 +38,7 @@ class PlayerSettingsModal extends StatefulWidget {
   final VoidCallback onClose;
   final PlayerSettingsTab initialTab;
   final bool isBottomSheet;
+  final bool isDrawer;
 
   const PlayerSettingsModal({
     super.key,
@@ -64,6 +65,7 @@ class PlayerSettingsModal extends StatefulWidget {
     required this.onClose,
     this.initialTab = PlayerSettingsTab.subs,
     this.isBottomSheet = false,
+    this.isDrawer = false,
   });
 
   @override
@@ -141,16 +143,19 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
 
   @override
   Widget build(BuildContext context) {
-    final radius = widget.isBottomSheet
+    final BorderRadius radius = widget.isBottomSheet
         ? const BorderRadius.vertical(top: Radius.circular(24))
-        : BorderRadius.circular(20);
+        : widget.isDrawer
+            ? const BorderRadius.horizontal(left: Radius.circular(20))
+            : BorderRadius.circular(20);
     return Container(
-      width: widget.isBottomSheet ? double.infinity : 410,
-      constraints: widget.isBottomSheet ? null : const BoxConstraints(maxHeight: 560),
+      width: (widget.isBottomSheet || widget.isDrawer) ? double.infinity : 410,
+      height: widget.isDrawer ? double.infinity : null,
+      constraints: (widget.isBottomSheet || widget.isDrawer) ? null : const BoxConstraints(maxHeight: 560),
       decoration: BoxDecoration(
-        color: const Color(0xFF14161F),
+        color: AppColors.surface.withValues(alpha: widget.isDrawer ? 0.94 : 0.98),
         borderRadius: radius,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.11)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.7),
@@ -160,12 +165,14 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
         ],
       ),
       child: SafeArea(
-        top: false,
-        bottom: widget.isBottomSheet,
+        top: widget.isDrawer,
+        left: false,
+        right: widget.isDrawer,
+        bottom: widget.isBottomSheet || widget.isDrawer,
         child: ClipRRect(
           borderRadius: radius,
           child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: widget.isDrawer ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Header (Player Settings • Customize your viewing experience)
@@ -177,7 +184,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF332008),
+                      color: AppColors.accent.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
                     ),
@@ -386,7 +393,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: isSelected ? const Color(0xFF281D0B) : Colors.white.withValues(alpha: 0.04),
+              color: isSelected ? AppColors.accent.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.04),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isSelected ? AppColors.accent : Colors.white10,
@@ -679,25 +686,42 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
         final status = widget.serverStatuses[srv.id] ?? (isSelected ? ServerStateStatus.active : ServerStateStatus.idle);
         final isFav = widget.favoriteServers.contains(srv.id);
 
-        final flag = srv.flag ?? '🇺🇸';
+        final rawFlag = (srv.flag ?? 'HD').trim();
+        final asciiCode = rawFlag.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
+        final codeBadge = asciiCode.isNotEmpty ? asciiCode : 'HD';
         final audioDesc = srv.audio ?? 'Original audio';
 
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF281D0B) : const Color(0xFF1F1E24),
+            color: isSelected ? AppColors.accent.withValues(alpha: 0.16) : AppColors.surfaceElevated,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isSelected ? AppColors.accent : Colors.white.withValues(alpha: 0.07),
+              color: isSelected ? AppColors.accent : Colors.white.withValues(alpha: 0.08),
               width: isSelected ? 1.5 : 1,
             ),
           ),
           child: ListTile(
             dense: true,
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-            leading: Text(
-              flag,
-              style: const TextStyle(fontSize: 22),
+            leading: Container(
+              width: 36,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.accent.withValues(alpha: 0.24) : Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: isSelected ? AppColors.accent.withValues(alpha: 0.5) : Colors.white12),
+              ),
+              child: Text(
+                codeBadge,
+                style: TextStyle(
+                  color: isSelected ? Colors.white : AppColors.textSecondary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.4,
+                ),
+              ),
             ),
             title: Text(
               srv.name,

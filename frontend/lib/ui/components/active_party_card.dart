@@ -75,7 +75,7 @@ class ActivePartyCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF131726).withValues(alpha: 0.95),
+        color: AppColors.surface.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: hasStream ? AppColors.accent.withValues(alpha: 0.6) : Colors.white12,
@@ -166,7 +166,7 @@ class ActivePartyCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0C0E1A),
+                    color: AppColors.background,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: Colors.white10),
                   ),
@@ -350,7 +350,7 @@ class ActivePartyCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0A0C16),
+                      color: AppColors.background,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
@@ -412,7 +412,7 @@ class ActivePartyCard extends StatelessWidget {
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0E111E),
+                          color: AppColors.surfaceElevated,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: isMe ? AppColors.accent.withValues(alpha: 0.3) : Colors.white10,

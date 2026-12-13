@@ -29,11 +29,11 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
   late final TextEditingController _nameController;
   final List<Color> _avatarColors = [
     AppColors.accent,
-    Colors.tealAccent,
+    AppColors.accentBright,
     Colors.amberAccent,
+    Colors.tealAccent,
+    AppColors.accentDim,
     Colors.pinkAccent,
-    Colors.purpleAccent,
-    Colors.blueAccent,
   ];
 
   @override
@@ -84,7 +84,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
         child: Container(
           padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomInset),
           decoration: BoxDecoration(
-            color: const Color(0xFF131625).withValues(alpha: 0.95),
+            color: AppColors.surfaceElevated.withValues(alpha: 0.96),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             border: Border.all(color: Colors.white12),
           ),
@@ -118,7 +118,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        widget.isFirstBoot ? 'Welcome to Watch2gether! 👋' : 'Your Profile',
+                        widget.isFirstBoot ? 'Welcome to Tomo' : 'Your Profile',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 18,
@@ -200,7 +200,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
                   hintText: 'Enter your name (e.g. Ejhay, Alex)',
                   hintStyle: const TextStyle(color: Colors.white30),
                   filled: true,
-                  fillColor: const Color(0xFF0D0F1A),
+                  fillColor: AppColors.background,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: const BorderSide(color: Colors.white12),
@@ -216,7 +216,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0A0C16),
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.white10),
                 ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:provider/provider.dart';
 import '../../services/room_service.dart';
 import '../../services/playback_service.dart';
@@ -56,15 +57,23 @@ class MediaOverviewModal extends StatefulWidget {
 }
 
 class _MediaOverviewModalState extends State<MediaOverviewModal> {
+  static final Server _autoServer = Server(
+    id: '__auto__',
+    name: 'Auto',
+    flag: 'AUTO',
+    badge: 'Best',
+  );
+
   final _api = ApiService();
   MediaItem? _details;
   int _selectedSeason = 1;
   List<Episode> _episodes = [];
   List<Server> _servers = [];
-  Server? _selectedServer;
+  Server? _selectedServer = _autoServer;
   bool _isLoadingEpisodes = false;
   bool _isLoadingServers = false;
   bool _isLaunchingPlayer = false;
+  String? _launchStatusText;
 
   @override
   void initState() {
@@ -80,11 +89,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       setState(() {
         _servers = srvs;
         _isLoadingServers = false;
-        if (srvs.isNotEmpty) {
-          final currentId = _selectedServer?.id;
-          _selectedServer = currentId != null
-              ? srvs.firstWhere((s) => s.id == currentId, orElse: () => srvs.first)
-              : srvs.first;
+        if (_selectedServer != null && _selectedServer!.id != _autoServer.id && srvs.isNotEmpty) {
+          final currentId = _selectedServer!.id;
+          _selectedServer = srvs.firstWhere((s) => s.id == currentId, orElse: () => _autoServer);
+        } else {
+          _selectedServer = _autoServer;
         }
       });
     }
@@ -139,8 +148,139 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     return year.toLowerCase().contains('anime');
   }
 
+  int _scoreStreamResult(StreamResult res, int serverIndex) {
+    int score = (16 - serverIndex * 2).clamp(0, 16);
+    final top = res.sources.first;
+    final q = top.quality.toLowerCase();
+    if (q.contains('2160') || q.contains('4k')) {
+      score += 55;
+    } else if (q.contains('1080')) {
+      score += 38;
+    } else if (q.contains('720')) {
+      score += 22;
+    } else {
+      score += 12;
+    }
+    final urlLower = top.url.toLowerCase();
+    if (top.isM3U8 || urlLower.contains('.mp4') || urlLower.contains('.m3u8')) {
+      score += 16;
+    }
+    if (res.subtitles.isNotEmpty) {
+      score += 8;
+    }
+    return score;
+  }
+
+  Future<({Server? server, StreamResult? result, String? error})> _resolveBestServerParallel(
+    List<Server> allServers,
+    String title,
+  ) async {
+    final primaryPool = allServers.where((s) => !s.id.contains('-srv-dub-')).toList();
+    final candidates = (primaryPool.isNotEmpty ? primaryPool : allServers).take(6).toList();
+    if (candidates.isEmpty) {
+      return (server: null, result: null, error: 'No streaming sources available.');
+    }
+
+    final completer = Completer<({Server? server, StreamResult? result, String? error})>();
+    Timer? graceTimer;
+    int pending = candidates.length;
+    Server? bestServer;
+    StreamResult? bestResult;
+    int bestScore = -1;
+    final errors = <String>[];
+
+    void finish() {
+      graceTimer?.cancel();
+      if (!completer.isCompleted) {
+        completer.complete((
+          server: bestServer,
+          result: bestResult,
+          error: bestResult == null
+              ? (errors.isNotEmpty ? errors.join(' | ') : 'No playable stream found for "$title".')
+              : null,
+        ));
+      }
+    }
+
+    for (int i = 0; i < candidates.length; i++) {
+      final srv = candidates[i];
+      final idx = i;
+      _api.getSourcesDetailed(srv.id, title: title).then((detailed) {
+        pending--;
+        final res = detailed.result;
+        if (res != null && res.sources.isNotEmpty) {
+          final sc = _scoreStreamResult(res, idx);
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestServer = srv;
+            bestResult = res;
+          }
+          if (sc >= 58) {
+            finish();
+            return;
+          }
+          graceTimer ??= Timer(const Duration(milliseconds: 700), finish);
+        } else if (detailed.error != null && detailed.error!.isNotEmpty) {
+          errors.add('${srv.name}: ${detailed.error}');
+        }
+
+        if (pending <= 0) {
+          finish();
+        }
+      }).catchError((e) {
+        pending--;
+        errors.add('${srv.name}: $e');
+        if (pending <= 0) finish();
+      });
+    }
+
+    return completer.future;
+  }
+
   Future<void> _playMedia({Episode? episode, bool createRoom = false}) async {
-    setState(() => _isLaunchingPlayer = true);
+    final existingPlayback = Provider.of<PlaybackService>(context, listen: false);
+    if (existingPlayback.isFloating &&
+        existingPlayback.mediaId != null &&
+        existingPlayback.mediaId!.isNotEmpty &&
+        existingPlayback.mediaId != widget.item.id) {
+      final confirmSwitch = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: AppColors.surfaceBorder),
+          ),
+          title: const Text('Switch video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+          content: Text(
+            'You are currently playing "${existingPlayback.title ?? 'another video'}". Stop it and switch to "${widget.item.title}"?',
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep Playing', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Switch Video', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+      if (confirmSwitch != true || !mounted) return;
+    }
+
+    final isAutoMode = _selectedServer == null || _selectedServer!.id == _autoServer.id;
+    setState(() {
+      _isLaunchingPlayer = true;
+      _launchStatusText = isAutoMode ? 'Finding best source...' : null;
+    });
 
     try {
       if (episode == null && _episodes.isEmpty && (widget.item.type == 'tv' || _isAnime)) {
@@ -152,39 +292,51 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       final epId = episode?.id ?? (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id);
 
       List<Server> srvs = _servers;
-      if (srvs.isEmpty || (episode != null && (_selectedServer == null || !_selectedServer!.id.startsWith(epId)))) {
+      if (srvs.isEmpty || (episode != null && !isAutoMode && !_selectedServer!.id.startsWith(epId))) {
         srvs = await _api.getServers(epId, title: widget.item.title);
         if (mounted && srvs.isNotEmpty) {
-          setState(() {
-            _servers = srvs;
-            _selectedServer ??= srvs.first;
-          });
+          setState(() => _servers = srvs);
         }
       }
 
       Server? activeServer = _selectedServer;
-      if (activeServer != null && episode != null && !activeServer.id.startsWith(epId)) {
-        // Re-map previously selected server suffix onto this specific episode
-        final idx = activeServer.id.indexOf('-srv-');
-        if (idx != -1) {
-          final suffix = activeServer.id.substring(idx);
-          activeServer = srvs.firstWhere(
-            (s) => s.id.endsWith(suffix),
-            orElse: () => srvs.isNotEmpty ? srvs.first : Server(id: '$epId$suffix', name: activeServer!.name),
-          );
+      StreamResult? streamRes;
+      String? resolveError;
+
+      if (isAutoMode && srvs.isNotEmpty) {
+        final best = await _resolveBestServerParallel(srvs, widget.item.title);
+        activeServer = best.server ?? srvs.first;
+        streamRes = best.result;
+        resolveError = best.error;
+      } else {
+        if (activeServer != null && episode != null && !activeServer.id.startsWith(epId)) {
+          final idx = activeServer.id.indexOf('-srv-');
+          if (idx != -1) {
+            final suffix = activeServer.id.substring(idx);
+            activeServer = srvs.firstWhere(
+              (s) => s.id.endsWith(suffix),
+              orElse: () => srvs.isNotEmpty ? srvs.first : Server(id: '$epId$suffix', name: activeServer!.name),
+            );
+          }
+        } else if (activeServer == null && srvs.isNotEmpty) {
+          activeServer = srvs.first;
         }
-      } else if (activeServer == null && srvs.isNotEmpty) {
-        activeServer = srvs.first;
+
+        final srvId = activeServer?.id ?? epId;
+        final detailed = await _api.getSourcesDetailed(srvId, title: widget.item.title);
+        streamRes = detailed.result;
+        resolveError = detailed.error;
       }
 
       final srvId = activeServer?.id ?? epId;
-      final detailed = await _api.getSourcesDetailed(srvId, title: widget.item.title);
-      final streamRes = detailed.result;
       if (streamRes == null || streamRes.sources.isEmpty) {
         if (mounted) {
-          setState(() => _isLaunchingPlayer = false);
+          setState(() {
+            _isLaunchingPlayer = false;
+            _launchStatusText = null;
+          });
           Server? nextSrv;
-          if (srvs.isNotEmpty) {
+          if (!isAutoMode && srvs.isNotEmpty) {
             final curIdx = srvs.indexWhere((s) => s.id == srvId);
             if (curIdx != -1 && curIdx + 1 < srvs.length) {
               nextSrv = srvs[curIdx + 1];
@@ -192,7 +344,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               nextSrv = srvs.firstWhere((s) => s.id != srvId, orElse: () => srvs.first);
             }
           }
-          final reason = detailed.error ?? 'No playable stream found for "${widget.item.title}".';
+          final reason = resolveError ?? 'No playable stream found for "${widget.item.title}".';
           AppToast.show(
             context,
             reason,
@@ -236,8 +388,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           final shouldSync = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              backgroundColor: const Color(0xFF161928),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
+              backgroundColor: AppColors.surfaceElevated,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
               title: const Text("Party Watching Live", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
               content: Text(
                 'Your party is currently watching "${widget.item.title}" at $timeStr. Would you like to synchronize with them, or watch from the beginning independently?',
@@ -275,8 +427,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           final shouldSwitch = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              backgroundColor: const Color(0xFF161928),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
+              backgroundColor: AppColors.surfaceElevated,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
               title: const Text("Party Active", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
               content: Text(
                 'Your party is currently watching "${partyState.title}". Would you like to switch the party to "${widget.item.title}", or watch independently?',
@@ -362,7 +514,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       );
     } catch (e) {
       if (mounted) {
-        setState(() => _isLaunchingPlayer = false);
+        setState(() {
+          _isLaunchingPlayer = false;
+          _launchStatusText = null;
+        });
         AppToast.show(
           context,
           'Failed to load video stream: $e',
@@ -544,10 +699,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                           elevation: 0,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                        icon: const Icon(Icons.play_arrow_rounded, size: 22),
-                        label: const Text(
-                          'Play Solo',
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                        icon: _isLaunchingPlayer
+                            ? const SizedBox(
+                                width: 17,
+                                height: 17,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+                              )
+                            : const Icon(Icons.play_arrow_rounded, size: 22),
+                        label: Text(
+                          _launchStatusText ?? 'Play Solo',
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -582,105 +743,113 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                               },
                       ),
                     ),
-                    if (_isLaunchingPlayer) ...[
-                      const SizedBox(width: 10),
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
-                      ),
-                    ],
                   ],
                 ),
 
-                if (_servers.isNotEmpty || _isLoadingServers) ...[
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 34,
-                    child: _isLoadingServers && _servers.isEmpty
-                        ? const Row(
-                            children: [
-                              SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 34,
+                  child: _isLoadingServers && _servers.isEmpty
+                      ? const Row(
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
+                            ),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Checking available sources...',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                               ),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Checking available sources...',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          )
-                        : ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _servers.length,
-                            separatorBuilder: (_, __) => const SizedBox(width: 8),
-                            itemBuilder: (ctx, idx) {
-                              final srv = _servers[idx];
-                              final selected = _selectedServer?.id == srv.id;
-                              return AnimatedPressable(
-                                onTap: () => setState(() => _selectedServer = srv),
-                                child: AnimatedContainer(
-                                  duration: AppMotion.fast,
-                                  curve: AppMotion.easeOut,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  decoration: BoxDecoration(
+                            ),
+                          ],
+                        )
+                      : ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _servers.length + 1,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (ctx, idx) {
+                            final srv = idx == 0 ? _autoServer : _servers[idx - 1];
+                            final selected = _selectedServer?.id == srv.id ||
+                                (_selectedServer == null && srv.id == _autoServer.id);
+                            final rawFlag = (srv.flag ?? '').trim();
+                            final asciiCode = rawFlag.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
+                            return AnimatedPressable(
+                              onTap: () => setState(() => _selectedServer = srv),
+                              child: AnimatedContainer(
+                                duration: AppMotion.fast,
+                                curve: AppMotion.easeOut,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? AppColors.accent.withValues(alpha: 0.22)
+                                      : AppColors.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                                  border: Border.all(
                                     color: selected
-                                        ? AppColors.accent.withValues(alpha: 0.22)
-                                        : AppColors.surfaceElevated,
-                                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                                    border: Border.all(
-                                      color: selected
-                                          ? AppColors.accent
-                                          : Colors.white.withValues(alpha: 0.10),
-                                    ),
+                                        ? AppColors.accent
+                                        : Colors.white.withValues(alpha: 0.10),
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (srv.flag != null && srv.flag!.isNotEmpty) ...[
-                                        Text(srv.flag!, style: const TextStyle(fontSize: 12)),
-                                        const SizedBox(width: 5),
-                                      ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (srv.id == _autoServer.id) ...[
+                                      Icon(
+                                        Icons.bolt_rounded,
+                                        size: 14,
+                                        color: selected ? AppColors.accentBright : AppColors.textSecondary,
+                                      ),
+                                      const SizedBox(width: 5),
+                                    ] else if (asciiCode.isNotEmpty) ...[
                                       Text(
-                                        srv.name,
+                                        asciiCode,
                                         style: TextStyle(
-                                          color: selected ? Colors.white : AppColors.textSecondary,
-                                          fontSize: 11.5,
-                                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                          color: selected ? AppColors.accentBright : AppColors.textMuted,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.3,
                                         ),
                                       ),
-                                      if (srv.badge != null && srv.badge!.isNotEmpty) ...[
-                                        const SizedBox(width: 5),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.accent.withValues(alpha: 0.20),
-                                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                                          ),
-                                          child: Text(
-                                            srv.badge!,
-                                            style: const TextStyle(
-                                              color: AppColors.accentBright,
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                      const SizedBox(width: 5),
+                                    ],
+                                    Text(
+                                      srv.name,
+                                      style: TextStyle(
+                                        color: selected ? Colors.white : AppColors.textSecondary,
+                                        fontSize: 11.5,
+                                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                      ),
+                                    ),
+                                    if (srv.badge != null && srv.badge!.isNotEmpty) ...[
+                                      const SizedBox(width: 5),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.accent.withValues(alpha: 0.20),
+                                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                                        ),
+                                        child: Text(
+                                          srv.badge!,
+                                          style: const TextStyle(
+                                            color: AppColors.accentBright,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
                                           ),
                                         ),
-                                      ],
+                                      ),
                                     ],
-                                  ),
+                                  ],
                                 ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
               ],
             ),
           ),

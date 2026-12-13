@@ -60,7 +60,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
     final res = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF16151A),
+        backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
@@ -69,7 +69,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
           children: [
             Icon(Icons.exit_to_app_rounded, color: AppColors.accent, size: 22),
             SizedBox(width: 10),
-            Text('Quit Watch2Gether?', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            Text('Quit Tomo?', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
           ],
         ),
         content: const Text(

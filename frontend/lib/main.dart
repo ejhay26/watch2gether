@@ -26,7 +26,7 @@ void main() async {
         size: Size(1280, 720),
         minimumSize: Size(800, 500),
         center: true,
-        title: 'Watch2Gether',
+        title: 'Tomo',
       ),
       () async {
         await windowManager.show();
@@ -56,7 +56,7 @@ class Watch2GetherApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Watch2Gether',
+      title: 'Tomo',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme(),
       home: const SplashLoadingScreen(),

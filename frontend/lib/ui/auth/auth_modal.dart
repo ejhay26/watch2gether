@@ -160,7 +160,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
         prefixIcon: Icon(prefixIcon, size: 19, color: AppColors.textSecondary),
         suffixIcon: suffixIcon,
         filled: true,
-        fillColor: const Color(0xFF0C0E16),
+        fillColor: AppColors.background,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -196,7 +196,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
             maxHeight: MediaQuery.of(context).size.height * 0.9,
           ),
           decoration: BoxDecoration(
-            color: const Color(0xFF13151F),
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: Colors.white.withOpacity(0.1)),
             boxShadow: [
@@ -239,7 +239,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                               Icon(Icons.movie_filter_rounded, size: 15, color: AppColors.accent),
                               SizedBox(width: 6),
                               Text(
-                                'WATCHHUB',
+                                'TOMO',
                                 style: TextStyle(
                                   color: AppColors.accent,
                                   fontSize: 12,
@@ -297,7 +297,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                       height: 44,
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF090A10),
+                        color: AppColors.background,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.white.withOpacity(0.06)),
                       ),

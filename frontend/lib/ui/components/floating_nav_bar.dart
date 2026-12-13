@@ -39,6 +39,7 @@ class FloatingNavBar extends StatelessWidget {
         height: navHeight,
         child: LiquidGlassCard(
           borderRadius: borderRadius,
+          blurSigma: 20.0,
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           child: Row(
             children: [
@@ -120,16 +121,16 @@ class FloatingNavBar extends StatelessWidget {
             curve: Curves.easeOutCubic,
             margin: itemMargin,
             decoration: BoxDecoration(
-              // Symmetrical selected pill bubble matching current theme
+              // Symmetrical selected pill bubble matching 60-30-10 magenta theme
               color: isSelected
-                  ? AppColors.accent.withValues(alpha: 0.22)
+                  ? AppColors.accent.withValues(alpha: 0.24)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(pillRadius),
               border: Border.all(
                 color: isSelected
-                    ? AppColors.accent.withValues(alpha: 0.45)
+                    ? AppColors.accent.withValues(alpha: 0.55)
                     : Colors.transparent,
-                width: 0.8,
+                width: 0.9,
               ),
             ),
             child: Center(
@@ -144,7 +145,8 @@ class FloatingNavBar extends StatelessWidget {
                       size: iconSize,
                       color: isSelected
                           ? Colors.white
-                          : Colors.white.withValues(alpha: 0.55),
+                          : Colors.white.withValues(alpha: 0.80),
+                      shadows: AppColors.frostedTextShadows,
                     ),
                     SizedBox(height: itemSpacing),
                     Text(
@@ -157,7 +159,8 @@ class FloatingNavBar extends StatelessWidget {
                         fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                         color: isSelected
                             ? Colors.white
-                            : Colors.white.withValues(alpha: 0.55),
+                            : Colors.white.withValues(alpha: 0.80),
+                        shadows: AppColors.frostedTextShadows,
                         letterSpacing: 0.2,
                       ),
                     ),

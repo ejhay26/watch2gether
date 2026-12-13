@@ -39,8 +39,8 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.51';
-  static const int currentBuildNumber = 51;
+  static const String currentVersion = '1.1.52';
+  static const int currentBuildNumber = 52;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
   static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');
@@ -78,7 +78,7 @@ class AppUpdateService {
         receiveTimeout: const Duration(seconds: 12),
         headers: {
           'Accept': 'application/vnd.github+json',
-          'User-Agent': 'Watch2Gether/$baselineVersion',
+          'User-Agent': 'Tomo/$baselineVersion',
         },
       ),
     );
@@ -210,7 +210,7 @@ class AppUpdateService {
             receiveTimeout: const Duration(minutes: 10),
             followRedirects: true,
             maxRedirects: 8,
-            headers: {'User-Agent': 'Watch2Gether/$currentVersion'},
+            headers: {'User-Agent': 'Tomo/$currentVersion'},
           ),
         );
 

@@ -2,25 +2,34 @@
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
-  // Abyssal Obsidian & Sapphire Palette
-  static const Color background = Color(0xFF090B10);
-  static const Color surface = Color(0xFF0F131C);
-  static const Color surfaceElevated = Color(0xFF161B26);
-  static const Color surfaceBorder = Color(0xFF232B3C);
+  // 60-30-10 Magenta Cinema Palette
+  // 60% Dominant: Deep obsidian-plum canvas
+  static const Color background = Color(0xFF09070C);
+  static const Color surface = Color(0xFF110D17);
 
-  static const Color accent = Color(0xFF6366F1); // Electric Indigo / Sapphire
-  static const Color accentBright = Color(0xFF818CF8);
-  static const Color accentDim = Color(0xFF4F46E5);
-  static const Color accentGlow = Color(0x336366F1);
+  // 30% Secondary: Elevated plum-slate chrome & muted text hierarchy
+  static const Color surfaceElevated = Color(0xFF1A1424);
+  static const Color surfaceBorder = Color(0xFF2C213A);
 
-  static const Color textPrimary = Color(0xFFF8FAFC);
-  static const Color textSecondary = Color(0xFF94A3B8);
-  static const Color textMuted = Color(0xFF64748B);
+  // 10% Accent: Vivid magenta highlight
+  static const Color accent = Color(0xFFE11D84);
+  static const Color accentBright = Color(0xFFF472B6);
+  static const Color accentDim = Color(0xFFBE185D);
+  static const Color accentGlow = Color(0x33E11D84);
+
+  static const Color textPrimary = Color(0xFFF8F4FC);
+  static const Color textSecondary = Color(0xFFA99DB8);
+  static const Color textMuted = Color(0xFF726682);
 
   static const Color ratingAmber = Color(0xFFF59E0B);
   static const Color liveIndicator = Color(0xFF10B981);
   static const Color warning = Color(0xFFF59E0B);
   static const Color danger = Color(0xFFEF4444);
+
+  // Subtle shadow keeping foreground icons & typography solid on bright frosted glass
+  static const List<Shadow> frostedTextShadows = [
+    Shadow(color: Color(0x8A000000), blurRadius: 5, offset: Offset(0, 1)),
+  ];
 }
 
 class AppRadii {

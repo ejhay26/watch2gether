@@ -136,7 +136,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
   void _showMobileSettingsSheet(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF13151F),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -206,7 +206,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
     if (widget.streamResult == null || widget.streamResult!.sources.isEmpty) return;
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF13151F),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -246,7 +246,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
         : ['Audio 1: English (Stereo)', 'Audio 2: Multi-Audio'];
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF13151F),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -288,7 +288,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
         : ['Off', 'English [CC]', 'Spanish', 'French', 'German'];
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF13151F),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),

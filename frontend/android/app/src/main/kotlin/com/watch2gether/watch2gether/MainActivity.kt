@@ -1,12 +1,19 @@
 package com.watch2gether.watch2gether
 
 import android.app.AppOpsManager
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.util.Rational
@@ -18,6 +25,8 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
+        private const val ACTION_PIP_PLAY_PAUSE = "com.watch2gether.watch2gether.ACTION_PIP_PLAY_PAUSE"
+
         init {
             try {
                 System.loadLibrary("go_backend")
@@ -29,6 +38,42 @@ class MainActivity : FlutterActivity() {
 
     private var pipChannel: MethodChannel? = null
     private var autoPipEnabled: Boolean = false
+    private var isPlayingState: Boolean = true
+    private var sourceRectHint: Rect? = null
+    private var pipReceiverRegistered: Boolean = false
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_PIP_PLAY_PAUSE) {
+                pipChannel?.invokeMethod("onPipPlayPause", null)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val filter = IntentFilter(ACTION_PIP_PLAY_PAUSE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(pipActionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(pipActionReceiver, filter)
+            }
+            pipReceiverRegistered = true
+        }
+    }
+
+    override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            try {
+                unregisterReceiver(pipActionReceiver)
+            } catch (_: Exception) {
+            }
+            pipReceiverRegistered = false
+        }
+        super.onDestroy()
+    }
 
     private fun hasPipPermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
@@ -52,8 +97,36 @@ class MainActivity : FlutterActivity() {
 
     private fun buildPipParams(enableAutoEnter: Boolean): PictureInPictureParams? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val iconRes = if (isPlayingState) {
+            android.R.drawable.ic_media_pause
+        } else {
+            android.R.drawable.ic_media_play
+        }
+        val label = if (isPlayingState) "Pause" else "Play"
+        val toggleIntent = Intent(ACTION_PIP_PLAY_PAUSE).setPackage(packageName)
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            1001,
+            toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val playPauseAction = RemoteAction(
+            Icon.createWithResource(this, iconRes),
+            label,
+            label,
+            pendingIntent
+        )
+
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
+            .setActions(listOf(playPauseAction))
+
+        sourceRectHint?.let { rect ->
+            if (rect.width() > 0 && rect.height() > 0) {
+                builder.setSourceRectHint(rect)
+            }
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(enableAutoEnter && hasPipPermission())
             builder.setSeamlessResizeEnabled(true)
@@ -61,8 +134,8 @@ class MainActivity : FlutterActivity() {
         return builder.build()
     }
 
-    private fun syncPlatformAutoPip() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun syncPlatformPipParams() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 val params = buildPipParams(autoPipEnabled) ?: return
                 setPictureInPictureParams(params)
@@ -101,7 +174,28 @@ class MainActivity : FlutterActivity() {
                 }
                 "setAutoPipEnabled" -> {
                     autoPipEnabled = call.argument<Boolean>("enabled") ?: false
-                    syncPlatformAutoPip()
+                    syncPlatformPipParams()
+                    result.success(true)
+                }
+                "setPlaybackState" -> {
+                    isPlayingState = call.argument<Boolean>("isPlaying") ?: false
+                    syncPlatformPipParams()
+                    result.success(true)
+                }
+                "setPipSourceRect" -> {
+                    val left = call.argument<Int>("left")
+                    val top = call.argument<Int>("top")
+                    val right = call.argument<Int>("right")
+                    val bottom = call.argument<Int>("bottom")
+                    sourceRectHint = if (
+                        left != null && top != null && right != null && bottom != null &&
+                        right > left && bottom > top
+                    ) {
+                        Rect(left, top, right, bottom)
+                    } else {
+                        null
+                    }
+                    syncPlatformPipParams()
                     result.success(true)
                 }
                 "enterPip" -> {

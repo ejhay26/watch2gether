@@ -173,10 +173,10 @@ class PlaybackSettingsScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: Colors.cyanAccent.withValues(alpha: 0.15),
+                              color: AppColors.accent.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(Icons.timer_outlined, color: Colors.cyanAccent, size: 20),
+                            child: const Icon(Icons.timer_outlined, color: AppColors.accentBright, size: 20),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -199,13 +199,13 @@ class PlaybackSettingsScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: Colors.cyanAccent.withValues(alpha: 0.15),
+                              color: AppColors.accent.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.3)),
+                              border: Border.all(color: AppColors.accent.withValues(alpha: 0.35)),
                             ),
                             child: Text(
                               settings.autoHideControlsSeconds > 0 ? '${settings.autoHideControlsSeconds}s' : 'Never',
-                              style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold, fontSize: 12),
+                              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 12),
                             ),
                           ),
                         ],
@@ -344,17 +344,17 @@ class PlaybackSettingsScreen extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
-              color: isSelected ? Colors.cyanAccent.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.06),
+              color: isSelected ? AppColors.accent.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isSelected ? Colors.cyanAccent : Colors.white12,
+                color: isSelected ? AppColors.accentBright : Colors.white12,
               ),
             ),
             alignment: Alignment.center,
             child: Text(
               label,
               style: TextStyle(
-                color: isSelected ? Colors.cyanAccent : Colors.white70,
+                color: isSelected ? AppColors.accentBright : Colors.white70,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 fontSize: 13,
               ),

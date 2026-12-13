@@ -3,7 +3,10 @@ import "package:media_kit_video/media_kit_video.dart";
 import "../../constants/theme.dart";
 import "../../services/playback_service.dart";
 import "../player/player_screen.dart";
+import "liquid_glass.dart";
 
+/// Sleek frosted mini-player bar floating cleanly above [FloatingNavBar],
+/// with flush bezel-aligned 16:9 video preview, unified controls, and live progress indicator.
 class FloatingMiniPlayer extends StatelessWidget {
   final PlaybackService playbackService;
 
@@ -54,149 +57,192 @@ class FloatingMiniPlayer extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final isNarrow = MediaQuery.of(context).size.width < 600;
-    final double playerWidth = isNarrow ? 260.0 : 330.0;
-    final double playerHeight = isNarrow ? 146.0 : 185.0;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isNarrow = screenWidth < 600;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final double bottomOffset = bottomPadding + (isNarrow ? 84.0 : 76.0);
+    final double bottomOffset = bottomPadding + (isNarrow ? 84.0 : 82.0);
+    final double barHeight = isNarrow ? 66.0 : 70.0;
+    final double thumbWidth = isNarrow ? 108.0 : 116.0;
 
-    return Positioned(
-      bottom: bottomOffset,
-      right: isNarrow ? 14 : 20,
-      child: Dismissible(
-        key: const ValueKey('floating_mini_player_dismiss'),
-        direction: DismissDirection.horizontal,
-        onDismissed: (_) => playbackService.stopFloating(),
-        child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-        width: playerWidth,
-        height: playerHeight,
-        decoration: BoxDecoration(
-          color: Colors.black,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.accent.withValues(alpha: 0.6), width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.8),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
+    final cardContent = Dismissible(
+      key: const ValueKey('floating_mini_player_dismiss'),
+      direction: DismissDirection.horizontal,
+      onDismissed: (_) => playbackService.stopFloating(),
+      child: LiquidGlassCard(
+        borderRadius: 18,
+        blurSigma: 20,
+        height: barHeight,
+        child: Column(
           children: [
-            // Video surface - tap to restore full screen player
-            GestureDetector(
-              onTap: () => FloatingMiniPlayer.restoreToPlayer(context, playbackService),
-              child: Video(
-                controller: playbackService.controller!,
-                controls: NoVideoControls,
-              ),
-            ),
-
-            // Top Header overlay (title & action buttons)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.black87, Colors.transparent],
-                  ),
-                ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 6, 3),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        playbackService.title ?? "Playing",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                    // Bezel-matched flush 16:9 video preview (tap to restore)
+                    GestureDetector(
+                      onTap: () => restoreToPlayer(context, playbackService),
+                      child: Container(
+                        width: thumbWidth,
+                        height: double.infinity,
+                        decoration: BoxDecoration(
+                          color: Colors.black,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Video(
+                          controller: playbackService.controller!,
+                          controls: NoVideoControls,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    // Expand / Restore button
-                    InkWell(
-                      onTap: () => FloatingMiniPlayer.restoreToPlayer(
+                    const SizedBox(width: 10),
+
+                    // Title & secondary status
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => restoreToPlayer(context, playbackService),
+                        child: StreamBuilder<bool>(
+                          stream: playbackService.player?.stream.playing,
+                          initialData: playbackService.player?.state.playing ?? true,
+                          builder: (context, playingSnap) {
+                            final isPlaying = playingSnap.data ?? true;
+                            final subText = (playbackService.subtitle != null &&
+                                    playbackService.subtitle!.trim().isNotEmpty)
+                                ? playbackService.subtitle!
+                                : (isPlaying ? 'Playing' : 'Paused');
+                            return Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  playbackService.title ?? "Now Playing",
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    shadows: AppColors.frostedTextShadows,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  subText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isPlaying ? AppColors.accentBright : AppColors.textSecondary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    shadows: AppColors.frostedTextShadows,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+
+                    // Play / Pause control
+                    StreamBuilder<bool>(
+                      stream: playbackService.player?.stream.playing,
+                      initialData: playbackService.player?.state.playing ?? true,
+                      builder: (context, snapshot) {
+                        final isPlaying = snapshot.data ?? true;
+                        return IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(6),
+                          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                          icon: Icon(
+                            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 22,
+                            shadows: AppColors.frostedTextShadows,
+                          ),
+                          tooltip: isPlaying ? 'Pause' : 'Play',
+                          onPressed: () => playbackService.player?.playOrPause(),
+                        );
+                      },
+                    ),
+
+                    // Expand to Fullscreen
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      icon: const Icon(
+                        Icons.open_in_full_rounded,
+                        color: Colors.white,
+                        size: 17,
+                        shadows: AppColors.frostedTextShadows,
+                      ),
+                      tooltip: 'Expand',
+                      onPressed: () => restoreToPlayer(
                         context,
                         playbackService,
                         startInFullscreen: true,
                       ),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Colors.black38,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.fullscreen_rounded, color: Colors.white, size: 18),
-                      ),
                     ),
-                    const SizedBox(width: 4),
-                    // Close button
-                    InkWell(
-                      onTap: () => playbackService.stopFloating(),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Colors.black38,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+
+                    // Close mini-player
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: Colors.white.withValues(alpha: 0.78),
+                        size: 19,
+                        shadows: AppColors.frostedTextShadows,
                       ),
+                      tooltip: 'Close',
+                      onPressed: playbackService.stopFloating,
                     ),
                   ],
                 ),
               ),
             ),
 
-            // Play/Pause quick button (bottom-right)
-            Positioned(
-              bottom: 8,
-              right: 8,
-              child: StreamBuilder<bool>(
-                stream: playbackService.player?.stream.playing,
-                initialData: playbackService.player?.state.playing ?? true,
-                builder: (context, snapshot) {
-                  final isPlaying = snapshot.data ?? true;
-                  return InkWell(
-                    onTap: () {
-                      playbackService.player?.playOrPause();
-                    },
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white24),
-                      ),
-                      child: Icon(
-                        isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                  );
-                },
-              ),
+            // Bottom subtle playback progress indicator
+            StreamBuilder<Duration>(
+              stream: playbackService.player?.stream.position,
+              initialData: playbackService.player?.state.position ?? Duration.zero,
+              builder: (context, posSnap) {
+                final pos = posSnap.data?.inMilliseconds ?? 0;
+                final dur = playbackService.player?.state.duration.inMilliseconds ?? 0;
+                final ratio = dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0.0;
+                return SizedBox(
+                  height: 2,
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    backgroundColor: Colors.white.withValues(alpha: 0.08),
+                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.accent),
+                  ),
+                );
+              },
             ),
           ],
         ),
       ),
-      ),
+    );
+
+    if (isNarrow) {
+      return Positioned(
+        left: 14,
+        right: 14,
+        bottom: bottomOffset,
+        child: cardContent,
+      );
+    }
+
+    return Positioned(
+      right: 20,
+      bottom: bottomOffset,
+      width: 390,
+      child: cardContent,
     );
   }
 }

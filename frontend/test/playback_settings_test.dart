@@ -61,9 +61,9 @@ void main() {
   });
 
   test('AppUpdateService semver comparison handles v prefixes and builds', () {
-    expect(AppUpdateService.compareVersions('v1.1.52', '1.1.51'), greaterThan(0));
-    expect(AppUpdateService.compareVersions('1.1.51+51', '1.1.51'), 0);
-    expect(AppUpdateService.compareVersions('v1.1.50', '1.1.51'), lessThan(0));
+    expect(AppUpdateService.compareVersions('v1.1.53', AppUpdateService.currentVersion), greaterThan(0));
+    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+52', AppUpdateService.currentVersion), 0);
+    expect(AppUpdateService.compareVersions('v1.1.51', AppUpdateService.currentVersion), lessThan(0));
   });
 
   test('Server model with flag, audio, badge deserialization test', () {

@@ -808,9 +808,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: _buildToggleTile(
                     icon: Icons.blur_on_rounded,
-                    iconColor: Colors.cyanAccent,
-                    title: 'Convx Liquid Glass UI',
-                    subtitle: 'Optical frosted blur, 1.7x backdrop vibrancy, and directional specular glass rims.',
+                    iconColor: AppColors.accentBright,
+                    title: 'Frosted Glass UI',
+                    subtitle: 'Translucent frosted blur surfaces with crisp, readable foreground contrast.',
                     value: settings.liquidGlass,
                     onChanged: (val) => settings.setLiquidGlass(val),
                   ),
@@ -949,7 +949,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 } else {
                                   AppToast.show(
                                     context,
-                                    'Watch2Gether is up to date (v$_appVersion).',
+                                    'Tomo is up to date (v$_appVersion).',
                                     type: ToastType.success,
                                   );
                                 }
@@ -1040,7 +1040,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     children: [
                       Text(
-                        'Watch2Gether Mesh Edition v$_appVersion (Build $_buildNumber)',
+                        'Tomo v$_appVersion (Build $_buildNumber)',
                         style: const TextStyle(color: Colors.white38, fontSize: 12),
                       ),
                       const SizedBox(height: 4),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:dlna_dart/dlna.dart';
 import 'package:flutter/foundation.dart';
@@ -66,17 +67,22 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   static const _pipChannel = MethodChannel('watch2gether/pip');
   late final Player _player;
   late final VideoController _controller;
   late final AnimationController _fullscreenAnimController;
+  late final AnimationController _settingsDrawerController;
+  final GlobalKey _videoWidgetKey = GlobalKey();
+  final GlobalKey _videoBoundsKey = GlobalKey();
   SettingsService? _settingsService;
   PlaybackService? _playbackService;
   double _lastAppliedSubDelay = 0.0;
   bool _wasInAndroidPip = false;
   bool _isFullscreenTransition = false;
   bool _enteringFullscreen = true;
+  bool _settingsDrawerMounted = false;
+  Rect? _preDetachWindowBounds;
 
   // Per-film transient playback session state (preserved on server switches, reset on film change)
   double _playbackSpeed = 1.0;
@@ -152,8 +158,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _fullscreenAnimController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: const Duration(milliseconds: 340),
       value: 1.0,
+    );
+    _settingsDrawerController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
     );
     _currentStreamUrl = widget.streamUrl;
     _currentTitle = widget.title;
@@ -182,8 +192,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     _wasInAndroidPip = _playbackService!.isInAndroidPip;
     _settingsService!.addListener(_onSettingsChanged);
     _playbackService!.addListener(_onPlaybackPipChanged);
+    _playbackService!.onPipPlayPauseRequested = _togglePlayPause;
     _syncAutoPip();
+    _playbackService!.syncAndroidPipPlaybackState(_player.state.playing);
     _applySubtitleDelay(_lastAppliedSubDelay);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
 
     if (widget.startInFullscreen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -243,6 +256,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     _player.stream.playing.listen((playing) {
       if (mounted) {
         _syncAutoPip();
+        _playbackService?.syncAndroidPipPlaybackState(playing);
+        _reportPipSourceRect();
         if (playing) {
           if (_controlsVisible) {
             _startHideControlsTimer();
@@ -374,6 +389,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     _playbackService?.syncAndroidAutoPip(autoOn && active);
   }
 
+  void _reportPipSourceRect() {
+    if (!mounted || kIsWeb || !Platform.isAndroid) return;
+    if (_playbackService?.isInAndroidPip ?? false) return;
+    final ctx = _videoBoundsKey.currentContext;
+    if (ctx == null) return;
+    final renderObj = ctx.findRenderObject();
+    if (renderObj is! RenderBox || !renderObj.hasSize) return;
+    final dpr = MediaQuery.of(context).devicePixelRatio;
+    final topLeft = renderObj.localToGlobal(Offset.zero);
+    final size = renderObj.size;
+    if (size.width <= 0 || size.height <= 0) return;
+    final physical = Rect.fromLTWH(
+      topLeft.dx * dpr,
+      topLeft.dy * dpr,
+      size.width * dpr,
+      size.height * dpr,
+    );
+    _playbackService?.syncAndroidPipSourceRect(physical);
+  }
+
   Future<void> _applySubtitleDelay(double delaySec) async {
     if (_player.platform is NativePlayer) {
       try {
@@ -499,6 +534,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Widget _buildPlayerSettingsModalWidget({
     required PlayerSettingsTab tab,
     required bool isBottomSheet,
+    bool isDrawer = false,
     required VoidCallback onClose,
     ValueChanged<Server>? onSelectServer,
   }) {
@@ -517,6 +553,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       favoriteServers: _favoriteServers,
       initialTab: tab,
       isBottomSheet: isBottomSheet,
+      isDrawer: isDrawer,
       onSelectServer: onSelectServer ?? (srv) => _loadServerAndStream(srv),
       onSelectQuality: _switchSource,
       onSelectSubtitle: _switchSubtitle,
@@ -537,6 +574,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() {
         _playerSettingsTab = tab;
         _isPlayerSettingsOpen = false;
+        _settingsDrawerMounted = false;
         _isChatOpen = false;
         _isEpisodesOpen = false;
       });
@@ -563,9 +601,34 @@ class _PlayerScreenState extends State<PlayerScreen>
     setState(() {
       _playerSettingsTab = tab;
       _isPlayerSettingsOpen = true;
+      _settingsDrawerMounted = true;
       _isChatOpen = false;
       _isEpisodesOpen = false;
     });
+    _settingsDrawerController.forward();
+  }
+
+  Future<void> _closePlayerSettings() async {
+    if (!_settingsDrawerMounted) return;
+    await _settingsDrawerController.reverse();
+    if (mounted) {
+      setState(() {
+        _settingsDrawerMounted = false;
+        _isPlayerSettingsOpen = false;
+      });
+    }
+  }
+
+  Future<void> _animateWindowBounds(Rect from, Rect to) async {
+    const steps = 14;
+    for (int i = 1; i <= steps; i++) {
+      final t = Curves.easeOutCubic.transform(i / steps);
+      final frame = Rect.lerp(from, to, t);
+      if (frame != null) {
+        await windowManager.setBounds(frame, animate: false);
+      }
+      await Future.delayed(const Duration(milliseconds: 12));
+    }
   }
 
   Future<void> _togglePinOnTop() async {
@@ -573,8 +636,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     final next = !_isPinnedOnTop;
     if (next) {
       await windowManager.setFullScreen(false);
+      final wasMax = await windowManager.isMaximized();
+      if (wasMax) {
+        await windowManager.unmaximize();
+        await Future.delayed(const Duration(milliseconds: 40));
+      }
+      final currentBounds = await windowManager.getBounds();
+      _preDetachWindowBounds = currentBounds;
+      const miniSize = Size(480, 270);
+      final targetRect = Rect.fromLTWH(
+        currentBounds.right - miniSize.width,
+        currentBounds.top,
+        miniSize.width,
+        miniSize.height,
+      );
       await windowManager.setAlwaysOnTop(true);
-      await windowManager.setSize(const Size(480, 270));
+      await _animateWindowBounds(currentBounds, targetRect);
       if (mounted) {
         setState(() {
           _isPinnedOnTop = true;
@@ -583,8 +660,15 @@ class _PlayerScreenState extends State<PlayerScreen>
         AppToast.show(context, 'Player detached & pinned on top', type: ToastType.success);
       }
     } else {
+      final currentBounds = await windowManager.getBounds();
+      final restoreBounds = _preDetachWindowBounds ??
+          Rect.fromCenter(
+            center: currentBounds.center,
+            width: 1280,
+            height: 720,
+          );
       await windowManager.setAlwaysOnTop(false);
-      await windowManager.setSize(const Size(1280, 720));
+      await _animateWindowBounds(currentBounds, restoreBounds);
       if (mounted) {
         setState(() => _isPinnedOnTop = false);
         AppToast.show(context, 'Restored normal window', type: ToastType.info);
@@ -1358,6 +1442,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _fullscreenAnimController.forward(from: 0.0).whenComplete(() {
       if (mounted) {
         setState(() => _isFullscreenTransition = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
       }
     });
 
@@ -1392,6 +1477,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       } else {
         await _restoreMobileOrientation();
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
     }
   }
 
@@ -1591,7 +1677,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
-    // Minimize cleanly inside Watch2Gether floating mini-player while keeping Android auto-PiP armed.
+    // Minimize cleanly inside Tomo floating mini-player while keeping Android auto-PiP armed.
     final playbackService = Provider.of<PlaybackService>(context, listen: false);
     _disposedForPiP = true;
     playbackService.startFloating(
@@ -1651,7 +1737,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     _settingsService?.removeListener(_onSettingsChanged);
     _playbackService?.removeListener(_onPlaybackPipChanged);
+    if (_playbackService?.onPipPlayPauseRequested == _togglePlayPause) {
+      _playbackService?.onPipPlayPauseRequested = null;
+    }
     _fullscreenAnimController.dispose();
+    _settingsDrawerController.dispose();
     _bufferingWatchdog?.cancel();
     _hideControlsTimer?.cancel();
     _historyTimer?.cancel();
@@ -1688,7 +1778,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF13151F),
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -1707,7 +1797,106 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // --- UI Building Blocks ---
 
-  Widget _buildVideoPlayerWithHUD(RoomService roomService, bool isRoomActive) {
+  Widget _buildVideoPlayerWithHUD(
+    RoomService roomService,
+    bool isRoomActive, {
+    bool isAndroidPip = false,
+  }) {
+    final videoSurface = Consumer<SettingsService>(
+      builder: (context, settings, _) {
+        final videoWidget = Container(
+          key: _videoBoundsKey,
+          color: Colors.black,
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _fullscreenAnimController,
+              builder: (context, videoChild) {
+                if (!_isFullscreenTransition || _fullscreenAnimController.isCompleted) {
+                  return videoChild!;
+                }
+                final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(_fullscreenAnimController.value);
+                final startScale = _enteringFullscreen ? 0.84 : 1.12;
+                final scale = startScale + (1.0 - startScale) * t;
+                final angle = _isDesktop
+                    ? 0.0
+                    : (_enteringFullscreen ? -math.pi * 0.28 : math.pi * 0.28) * (1.0 - t);
+                return Transform.rotate(
+                  angle: angle,
+                  child: Transform.scale(
+                    scale: scale,
+                    child: Opacity(
+                      opacity: (0.78 + 0.22 * t).clamp(0.0, 1.0),
+                      child: videoChild,
+                    ),
+                  ),
+                );
+              },
+              child: Video(
+                key: _videoWidgetKey,
+                controller: _controller,
+                controls: NoVideoControls,
+                subtitleViewConfiguration: SubtitleViewConfiguration(
+                  style: TextStyle(
+                    height: 1.4,
+                    fontSize: settings.subtitleFontSize + (_isDesktop ? 4 : 0),
+                    letterSpacing: 0.2,
+                    wordSpacing: 1.0,
+                    color: Color(settings.subtitleTextColor),
+                    fontWeight: FontWeight.bold,
+                    backgroundColor: Colors.black.withValues(alpha: settings.subtitleBackgroundOpacity),
+                  ),
+                  textAlign: TextAlign.center,
+                  padding: EdgeInsets.fromLTRB(24, 16, 24, settings.subtitleBottomPadding),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        if (isAndroidPip) {
+          return videoWidget;
+        }
+
+        return MobileGesturesOverlay(
+          seekDurationSeconds: settings.seekDurationSeconds,
+          onTap: _handleBackgroundTap,
+          onDoubleTapLeft: () {
+            _seek(_player.state.position - Duration(seconds: settings.seekDurationSeconds));
+          },
+          onDoubleTapRight: () {
+            _seek(_player.state.position + Duration(seconds: settings.seekDurationSeconds));
+          },
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              videoWidget,
+              if (_isBuffering && !_controlsVisible)
+                Center(
+                  child: Container(
+                    width: 64,
+                    height: 64,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                    ),
+                    child: const CircularProgressIndicator(
+                      color: AppColors.accent,
+                      strokeWidth: 3.5,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (isAndroidPip) {
+      return videoSurface;
+    }
+
     return MouseRegion(
       onHover: (event) {
         if (_lastPointerPosition == null) {
@@ -1723,85 +1912,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Consumer<SettingsService>(
-            builder: (context, settings, _) {
-              return MobileGesturesOverlay(
-                seekDurationSeconds: settings.seekDurationSeconds,
-                onTap: _handleBackgroundTap,
-                onDoubleTapLeft: () {
-                  _seek(_player.state.position - Duration(seconds: settings.seekDurationSeconds));
-                },
-                onDoubleTapRight: () {
-                  _seek(_player.state.position + Duration(seconds: settings.seekDurationSeconds));
-                },
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Center(
-                      child: AnimatedBuilder(
-                        animation: _fullscreenAnimController,
-                        builder: (context, videoChild) {
-                          if (!_isFullscreenTransition || _fullscreenAnimController.isCompleted) {
-                            return videoChild!;
-                          }
-                          final t = AppMotion.easeOut.transform(_fullscreenAnimController.value);
-                          final startScale = _enteringFullscreen ? 0.92 : 1.04;
-                          final scale = startScale + (1.0 - startScale) * t;
-                          final angle = _isDesktop
-                              ? 0.0
-                              : (_enteringFullscreen ? -0.055 : 0.055) * (1.0 - t);
-                          return Transform.rotate(
-                            angle: angle,
-                            child: Transform.scale(
-                              scale: scale,
-                              child: Opacity(
-                                opacity: (0.72 + 0.28 * t).clamp(0.0, 1.0),
-                                child: videoChild,
-                              ),
-                            ),
-                          );
-                        },
-                        child: Video(
-                          controller: _controller,
-                          controls: NoVideoControls,
-                          subtitleViewConfiguration: SubtitleViewConfiguration(
-                            style: TextStyle(
-                              height: 1.4,
-                              fontSize: settings.subtitleFontSize + (_isDesktop ? 4 : 0),
-                              letterSpacing: 0.2,
-                              wordSpacing: 1.0,
-                              color: Color(settings.subtitleTextColor),
-                              fontWeight: FontWeight.bold,
-                              backgroundColor: Colors.black.withValues(alpha: settings.subtitleBackgroundOpacity),
-                            ),
-                            textAlign: TextAlign.center,
-                            padding: EdgeInsets.fromLTRB(24, 16, 24, settings.subtitleBottomPadding),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_isBuffering && !_controlsVisible)
-                      Center(
-                        child: Container(
-                          width: 64,
-                          height: 64,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
-                          ),
-                          child: const CircularProgressIndicator(
-                            color: AppColors.accent,
-                            strokeWidth: 3.5,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
-          ),
+          videoSurface,
 
           // HUD Overlay with Reactive Play/Pause stream
           StreamBuilder<bool>(
@@ -1896,29 +2007,55 @@ class _PlayerScreenState extends State<PlayerScreen>
               );
             },
           ),
-          if (_isPlayerSettingsOpen)
+          if (_settingsDrawerMounted)
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _isPlayerSettingsOpen = false),
-                child: Container(
-                  color: Colors.black45,
-                  alignment: Alignment.centerRight,
-                  padding: EdgeInsets.only(
-                    right: _isDesktop ? 32 : 12,
-                    top: 24,
-                    bottom: 24,
-                    left: _isDesktop ? 0 : 12,
-                  ),
-                  child: GestureDetector(
-                    onTap: () {}, // absorb inner tap
-                    child: _buildPlayerSettingsModalWidget(
-                      tab: _playerSettingsTab,
-                      isBottomSheet: false,
-                      onClose: () => setState(() => _isPlayerSettingsOpen = false),
+              child: Builder(
+                builder: (drawerCtx) {
+                  final screenWidth = MediaQuery.of(drawerCtx).size.width;
+                  final drawerWidth = (_isDesktop ? 360.0 : (screenWidth * 0.48)).clamp(280.0, 380.0);
+                  final slideAnim = Tween<Offset>(
+                    begin: const Offset(1.0, 0.0),
+                    end: Offset.zero,
+                  ).animate(
+                    CurvedAnimation(
+                      parent: _settingsDrawerController,
+                      curve: AppMotion.easeDrawer,
                     ),
-                  ),
-                ),
+                  );
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _closePlayerSettings,
+                          child: FadeTransition(
+                            opacity: _settingsDrawerController,
+                            child: Container(color: Colors.black.withValues(alpha: 0.50)),
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: SlideTransition(
+                          position: slideAnim,
+                          child: GestureDetector(
+                            onTap: () {},
+                            child: SizedBox(
+                              width: drawerWidth,
+                              height: double.infinity,
+                              child: _buildPlayerSettingsModalWidget(
+                                tab: _playerSettingsTab,
+                                isBottomSheet: false,
+                                isDrawer: true,
+                                onClose: _closePlayerSettings,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
         ],
@@ -1952,14 +2089,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       final shouldParty = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF161928),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
-          title: Text('Watch "${item.title}"', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-          content: const Text(
-            'Would you like to play this for the entire party, or watch it independently?',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
+          backgroundColor: AppColors.surfaceElevated,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
+          title: Text('Switch to "${item.title}"?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+          content: Text(
+            'You are currently watching "$_currentTitle". Switch for the whole party or watch alone?',
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
           ),
           actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('Keep Watching', style: TextStyle(color: Colors.white54)),
+            ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: const Text('Watch Alone', style: TextStyle(color: Colors.white70)),
@@ -1978,6 +2119,35 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
       if (shouldParty == null) return;
       playForParty = shouldParty;
+    } else {
+      final confirmSwitch = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
+          title: const Text('Switch video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+          content: Text(
+            'You are currently watching "$_currentTitle". Switch to "${item.title}"?',
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep Watching', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Switch Video', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+      if (confirmSwitch != true) return;
     }
 
     AppToast.show(
@@ -2152,11 +2322,11 @@ class _PlayerScreenState extends State<PlayerScreen>
               width: (screenWidth * 0.82).clamp(260.0, 320.0),
               child: Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF13151F).withOpacity(0.96),
+                  color: AppColors.surface.withValues(alpha: 0.96),
                   border: const Border(left: BorderSide(color: AppColors.surfaceBorder)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.6),
+                      color: Colors.black.withValues(alpha: 0.6),
                       blurRadius: 20,
                     ),
                   ],
@@ -2664,12 +2834,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!kIsWeb && Platform.isAndroid && playbackService.isInAndroidPip) {
       return Scaffold(
         backgroundColor: Colors.black,
-        body: Center(
-          child: Video(
-            controller: _controller,
-            controls: NoVideoControls,
-          ),
-        ),
+        body: _buildVideoPlayerWithHUD(roomService, isRoomActive, isAndroidPip: true),
       );
     }
 
@@ -2776,10 +2941,10 @@ class _CastTvDialogState extends State<_CastTvDialog> {
   Widget build(BuildContext context) {
     final entries = _devices.entries.toList();
     return AlertDialog(
-      backgroundColor: const Color(0xFF16151A),
+      backgroundColor: AppColors.surfaceElevated,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        side: const BorderSide(color: AppColors.surfaceBorder),
       ),
       title: Row(
         children: [

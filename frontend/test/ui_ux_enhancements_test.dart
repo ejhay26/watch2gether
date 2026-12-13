@@ -211,6 +211,7 @@ void main() {
       expect(find.text('Interstellar'), findsOneWidget);
       expect(find.text('Play Solo'), findsOneWidget);
       expect(find.text('Watch Together'), findsOneWidget);
+      expect(find.text('Auto'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

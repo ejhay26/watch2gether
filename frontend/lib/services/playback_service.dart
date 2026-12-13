@@ -1,4 +1,5 @@
-﻿import 'dart:io' show Platform;
+﻿import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,11 @@ class PlaybackService extends ChangeNotifier {
   bool isInAndroidPip = false;
   bool _listenerAttached = false;
   bool _pipExpandedRequested = false;
+  StreamSubscription<bool>? _floatingPlayingSub;
+
+  /// Registered by [PlayerScreen] when active so Android PiP play/pause
+  /// remote actions trigger party-synced play/pause seamlessly.
+  VoidCallback? onPipPlayPauseRequested;
 
   bool get pipExpandedRequested => _pipExpandedRequested;
 
@@ -43,6 +49,13 @@ class PlaybackService extends ChangeNotifier {
           }
           notifyListeners();
         }
+      } else if (call.method == 'onPipPlayPause') {
+        if (onPipPlayPauseRequested != null) {
+          onPipPlayPauseRequested!();
+        } else if (player != null) {
+          await player!.playOrPause();
+          await syncAndroidPipPlaybackState(player!.state.playing);
+        }
       }
     });
   }
@@ -55,6 +68,26 @@ class PlaybackService extends ChangeNotifier {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
       await _pipChannel.invokeMethod('setAutoPipEnabled', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  Future<void> syncAndroidPipPlaybackState(bool isPlaying) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _pipChannel.invokeMethod('setPlaybackState', {'isPlaying': isPlaying});
+    } catch (_) {}
+  }
+
+  Future<void> syncAndroidPipSourceRect(Rect physicalRect) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    if (physicalRect.width <= 0 || physicalRect.height <= 0) return;
+    try {
+      await _pipChannel.invokeMethod('setPipSourceRect', {
+        'left': physicalRect.left.round(),
+        'top': physicalRect.top.round(),
+        'right': physicalRect.right.round(),
+        'bottom': physicalRect.bottom.round(),
+      });
     } catch (_) {}
   }
 
@@ -89,12 +122,20 @@ class PlaybackService extends ChangeNotifier {
     audioTrack = activeAudioTrack;
     isFloating = true;
     _pipExpandedRequested = false;
+
+    _floatingPlayingSub?.cancel();
+    _floatingPlayingSub = activePlayer.stream.playing.listen((playing) {
+      syncAndroidPipPlaybackState(playing);
+    });
+    syncAndroidPipPlaybackState(activePlayer.state.playing);
     notifyListeners();
   }
 
   void stopFloating() {
     isFloating = false;
     _pipExpandedRequested = false;
+    _floatingPlayingSub?.cancel();
+    _floatingPlayingSub = null;
     syncAndroidAutoPip(false);
     player?.stop();
     player?.dispose();
@@ -113,6 +154,8 @@ class PlaybackService extends ChangeNotifier {
   void restore() {
     isFloating = false;
     _pipExpandedRequested = false;
+    _floatingPlayingSub?.cancel();
+    _floatingPlayingSub = null;
     notifyListeners();
   }
 }

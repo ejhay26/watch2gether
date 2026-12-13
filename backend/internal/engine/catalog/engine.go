@@ -125,7 +125,7 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 
 		overview := item.Overview
 		if overview == "" {
-			overview = fmt.Sprintf("Stream %s on Watch2Gether.", title)
+			overview = fmt.Sprintf("Stream %s on Tomo.", title)
 		}
 
 		items = append(items, model.MediaItem{
@@ -171,38 +171,45 @@ func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string
 		page = 1
 	}
 
+	now := time.Now().UTC()
+	today := now.Format("2006-01-02")
+	recentMovieCutoff := now.AddDate(-1, -6, 0).Format("2006-01-02")
+	recentTVCutoff := now.AddDate(-4, 0, 0).Format("2006-01-02")
+	recentAnimeCutoff := now.AddDate(-3, 0, 0).Format("2006-01-02")
+	recentAirCutoff := now.AddDate(0, -8, 0).Format("2006-01-02")
+
 	path := ""
 	fallbackType := model.MediaTypeMovie
 	switch strings.ToLower(strings.TrimSpace(category)) {
 	case "popular_movies":
-		path = "/discover/movie?sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentMovieCutoff, today)
 	case "top_rated_movies":
-		path = "/discover/movie?sort_by=vote_average.desc&vote_count.gte=400"
+		path = fmt.Sprintf("/discover/movie?primary_release_date.lte=%s&vote_count.gte=500&sort_by=vote_average.desc", today)
 	case "action_thrillers":
-		path = "/discover/movie?with_genres=28,53&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=28,53&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
 	case "scifi_fantasy":
-		path = "/discover/movie?with_genres=878,14&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=878,14&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
 	case "comedy_hits":
-		path = "/discover/movie?with_genres=35&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=35&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
 	case "horror_nights":
-		path = "/discover/movie?with_genres=27&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=27&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, today)
 	case "animation_picks":
-		path = "/discover/movie?with_genres=16&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=16&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
 	case "family_favorites":
-		path = "/discover/movie?with_genres=10751&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=10751&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, today)
 	case "documentaries":
-		path = "/discover/movie?with_genres=99&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/movie?with_genres=99&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=30&sort_by=popularity.desc", recentTVCutoff, today)
 	case "popular_tv":
-		path = "/discover/tv?sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/tv?air_date.gte=%s&first_air_date.gte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=50&sort_by=popularity.desc", recentAirCutoff, recentTVCutoff)
 		fallbackType = model.MediaTypeTV
 	case "top_rated_tv":
-		path = "/discover/tv?sort_by=vote_average.desc&vote_count.gte=250"
+		path = fmt.Sprintf("/discover/tv?first_air_date.lte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=300&sort_by=vote_average.desc", today)
 		fallbackType = model.MediaTypeTV
 	case "drama_series":
-		path = "/discover/tv?with_genres=18&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/tv?with_genres=18&first_air_date.gte=%s&air_date.gte=%s&without_genres=10762,10763,10764,10766,10767&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, recentAirCutoff)
 		fallbackType = model.MediaTypeTV
 	case "anime_series":
-		path = "/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc"
+		path = fmt.Sprintf("/discover/tv?with_genres=16&with_original_language=ja&without_genres=10762&first_air_date.gte=%s&air_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", recentAnimeCutoff, today)
 		fallbackType = model.MediaTypeTV
 	default:
 		path = "/trending/all/week"

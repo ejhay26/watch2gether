@@ -85,9 +85,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
           SnackBar(
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.only(bottom: 84, left: 16, right: 16),
-            backgroundColor: const Color(0xFF1E2235),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF334155))),
-            content: Text(newWatched ? 'Marked "${item.title}" as Watched ✓' : 'Marked "${item.title}" as Unwatched'),
+            backgroundColor: AppColors.surfaceElevated,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.surfaceBorder)),
+            content: Text(newWatched ? 'Marked "${item.title}" as watched' : 'Marked "${item.title}" as unwatched'),
             duration: const Duration(seconds: 2),
           ),
         );

@@ -1,14 +1,12 @@
-﻿import 'dart:math' as math;
-import 'dart:ui';
+﻿import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../constants/theme.dart';
 import '../../services/settings_service.dart';
 
-/// Port of Convx's optical liquid-glass recipe (`GlassEffect.kt` + `GlassTintTokens.kt`):
-/// - Backdrop vibrancy saturation boost (1.70x) composed beneath Gaussian blur
-/// - White-lift translucent surface tint blended over dark obsidian backing
-/// - Directional 45-degree specular rim ("pluck" edge highlight) + outer dark rim
-/// Responds live to [SettingsService.liquidGlass]; falls back to flat matte surface when disabled.
+/// Clean frosted glass container with uniform backdrop blur and neutral dark scrim
+/// so foreground text & icons remain crisp even over bright poster art.
+/// Falls back to a solid matte elevated surface when frosted UI is disabled.
 class LiquidGlassCard extends StatelessWidget {
   final Widget child;
   final double borderRadius;
@@ -27,28 +25,11 @@ class LiquidGlassCard extends StatelessWidget {
     this.margin,
     this.width,
     this.height,
-    this.blurSigma = 12.0,
+    this.blurSigma = 18.0,
     this.forceLiquidGlass,
   });
 
-  // Convx GlassTintTokens.NavBarSaturationDark = 1.70f luminance-preserving Rec.709 saturation matrix.
-  static List<double> _saturationMatrix(double sat) {
-    final invSat = 1.0 - sat;
-    const rLum = 0.2126;
-    const gLum = 0.7152;
-    const bLum = 0.0722;
-    final r = invSat * rLum;
-    final g = invSat * gLum;
-    final b = invSat * bLum;
-    return <double>[
-      r + sat, g, b, 0, 0,
-      r, g + sat, b, 0, 0,
-      r, g, b + sat, 0, 0,
-      0, 0, 0, 1, 0,
-    ];
-  }
-
-  bool _resolveLiquidGlass(BuildContext context) {
+  bool _resolveFrosted(BuildContext context) {
     if (forceLiquidGlass != null) {
       return forceLiquidGlass!;
     }
@@ -61,31 +42,26 @@ class LiquidGlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useLiquidGlass = _resolveLiquidGlass(context);
+    final useFrosted = _resolveFrosted(context);
     final radius = BorderRadius.circular(borderRadius);
 
-    if (!useLiquidGlass) {
+    if (!useFrosted) {
       return Container(
         width: width,
         height: height,
         margin: margin,
         padding: padding,
         decoration: BoxDecoration(
-          color: const Color(0xFF131722),
+          color: AppColors.surfaceElevated,
           borderRadius: radius,
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.08),
+            color: AppColors.surfaceBorder,
             width: 1.0,
           ),
         ),
         child: child,
       );
     }
-
-    final filter = ImageFilter.compose(
-      outer: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-      inner: ColorFilter.matrix(_saturationMatrix(1.70)),
-    );
 
     return Container(
       width: width,
@@ -95,86 +71,31 @@ class LiquidGlassCard extends StatelessWidget {
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.34),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: 0.36),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
-          filter: filter,
-          child: CustomPaint(
-            foregroundPainter: _ConvxSpecularRimPainter(borderRadius: borderRadius),
-            child: Container(
-              padding: padding,
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.15),
-                    const Color(0xFF10131E).withValues(alpha: 0.62),
-                    const Color(0xFF0B0E17).withValues(alpha: 0.72),
-                  ],
-                  stops: const [0.0, 0.38, 1.0],
-                ),
-                border: Border.all(
-                  color: Colors.black.withValues(alpha: 0.32),
-                  width: 1.4,
-                ),
+          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              // Uniform translucent dark plum scrim keeps labels solid even over white posters
+              color: const Color(0xFF140F1C).withValues(alpha: 0.56),
+              borderRadius: radius,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.11),
+                width: 0.85,
               ),
-              child: child,
             ),
+            child: child,
           ),
         ),
       ),
     );
-  }
-}
-
-class _ConvxSpecularRimPainter extends CustomPainter {
-  final double borderRadius;
-
-  const _ConvxSpecularRimPainter({required this.borderRadius});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-
-    final outerRect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      outerRect.deflate(0.8),
-      Radius.circular(math.max(0.0, borderRadius - 0.8)),
-    );
-
-    // Convx HighlightAngleFrozen = 45 degrees directional specular catch
-    const angleRad = math.pi / 4.0;
-    final dx = math.cos(angleRad);
-    final dy = math.sin(angleRad);
-
-    final highlightPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..shader = LinearGradient(
-        begin: Alignment(-dx, -dy),
-        end: Alignment(dx, dy),
-        colors: [
-          Colors.white.withValues(alpha: 0.44),
-          Colors.white.withValues(alpha: 0.06),
-          Colors.white.withValues(alpha: 0.04),
-          Colors.white.withValues(alpha: 0.24),
-        ],
-        stops: const [0.0, 0.32, 0.70, 1.0],
-      ).createShader(outerRect);
-
-    canvas.drawRRect(rrect, highlightPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ConvxSpecularRimPainter oldDelegate) {
-    return oldDelegate.borderRadius != borderRadius;
   }
 }

@@ -60,7 +60,7 @@ class AppToast {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xF5141722),
+              color: const Color(0xF5140F1C),
               borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(color: borderColor, width: 1.2),
               boxShadow: [
