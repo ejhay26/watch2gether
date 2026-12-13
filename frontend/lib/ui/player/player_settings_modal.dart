@@ -8,6 +8,7 @@ import '../../models/media_item.dart';
 import '../../services/api_service.dart';
 import '../../services/settings_service.dart';
 import '../components/app_toast.dart';
+import '../components/subtitle_adjustment_controls.dart';
 
 enum PlayerSettingsTab { quality, subs, servers, speed }
 
@@ -33,8 +34,10 @@ class PlayerSettingsModal extends StatefulWidget {
   final ValueChanged<String> onToggleFavoriteServer;
   final Future<void> Function(String fileName, String content) onUploadSubtitle;
   final Future<void> Function(SubtitleTrack item)? onSelectOnlineSubtitle;
+  final ValueChanged<double>? onSelectSpeed;
   final VoidCallback onClose;
   final PlayerSettingsTab initialTab;
+  final bool isBottomSheet;
 
   const PlayerSettingsModal({
     super.key,
@@ -57,8 +60,10 @@ class PlayerSettingsModal extends StatefulWidget {
     required this.onToggleFavoriteServer,
     required this.onUploadSubtitle,
     this.onSelectOnlineSubtitle,
+    this.onSelectSpeed,
     required this.onClose,
     this.initialTab = PlayerSettingsTab.subs,
+    this.isBottomSheet = false,
   });
 
   @override
@@ -136,12 +141,15 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
 
   @override
   Widget build(BuildContext context) {
+    final radius = widget.isBottomSheet
+        ? const BorderRadius.vertical(top: Radius.circular(24))
+        : BorderRadius.circular(20);
     return Container(
-      width: 410,
-      constraints: const BoxConstraints(maxHeight: 560),
+      width: widget.isBottomSheet ? double.infinity : 410,
+      constraints: widget.isBottomSheet ? null : const BoxConstraints(maxHeight: 560),
       decoration: BoxDecoration(
-        color: const Color(0xFF16151A),
-        borderRadius: BorderRadius.circular(20),
+        color: const Color(0xFF14161F),
+        borderRadius: radius,
         border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
         boxShadow: [
           BoxShadow(
@@ -151,9 +159,12 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Column(
+      child: SafeArea(
+        top: false,
+        bottom: widget.isBottomSheet,
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -239,6 +250,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -643,36 +655,10 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Font Size', style: TextStyle(color: Colors.white, fontSize: 13)),
-                  Text('${settings.subtitleFontSize.round()}px', style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold)),
-                ],
-              ),
-              Slider(
-                value: settings.subtitleFontSize.clamp(14.0, 32.0),
-                min: 14,
-                max: 32,
-                divisions: 9,
-                activeColor: AppColors.accent,
-                onChanged: (val) => settings.setSubtitleFontSize(val),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Background Opacity', style: TextStyle(color: Colors.white, fontSize: 13)),
-                  Text('${(settings.subtitleBackgroundOpacity * 100).round()}%', style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold)),
-                ],
-              ),
-              Slider(
-                value: settings.subtitleBackgroundOpacity.clamp(0.0, 1.0),
-                min: 0.0,
-                max: 1.0,
-                divisions: 10,
-                activeColor: AppColors.accent,
-                onChanged: (val) => settings.setSubtitleBackgroundOpacity(val),
+              SubtitleAdjustmentControls(
+                settings: settings,
+                accentColor: AppColors.accent,
+                showPreview: true,
               ),
             ],
           ),
@@ -814,7 +800,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
               onTap: () {
                 HapticFeedback.selectionClick();
-                widget.player.setRate(speed);
+                if (widget.onSelectSpeed != null) {
+                  widget.onSelectSpeed!(speed);
+                } else {
+                  widget.player.setRate(speed);
+                }
                 setState(() {});
               },
             ),

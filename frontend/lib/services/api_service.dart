@@ -156,6 +156,22 @@ class ApiService {
     }
   }
 
+  Future<List<MediaItem>> getDiscoverCategory(
+    String category, {
+    int page = 1,
+  }) async {
+    try {
+      final res = await _dio.get(
+        '/api/v1/discover',
+        queryParameters: {'category': category, 'page': page},
+      );
+      final items = (res.data['items'] as List<dynamic>?) ?? [];
+      return items.map((e) => MediaItem.fromJson(e)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<List<MediaItem>> getRecommendations(String id) async {
     try {
       final res = await _dio.get('/api/v1/recommendations', queryParameters: {'id': id});

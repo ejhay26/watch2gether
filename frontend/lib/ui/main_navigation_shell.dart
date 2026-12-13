@@ -2,6 +2,7 @@
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
+import "package:media_kit_video/media_kit_video.dart";
 import "package:provider/provider.dart";
 import "package:window_manager/window_manager.dart";
 import "../constants/theme.dart";
@@ -94,6 +95,40 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
 
   @override
   Widget build(BuildContext context) {
+    final playbackService = Provider.of<PlaybackService>(context);
+
+    // If Android shrunk into system PiP while the mini-player was active,
+    // display the video surface edge-to-edge inside the PiP window.
+    if (!kIsWeb &&
+        Platform.isAndroid &&
+        playbackService.isInAndroidPip &&
+        playbackService.isFloating &&
+        playbackService.controller != null) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: Video(
+            controller: playbackService.controller!,
+            controls: NoVideoControls,
+          ),
+        ),
+      );
+    }
+
+    // When user expands system PiP back into the app, restore straight into landscape fullscreen.
+    if (playbackService.pipExpandedRequested && playbackService.isFloating) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && playbackService.pipExpandedRequested && playbackService.isFloating) {
+          playbackService.clearPipExpandedRequest();
+          FloatingMiniPlayer.restoreToPlayer(
+            context,
+            playbackService,
+            startInFullscreen: true,
+          );
+        }
+      });
+    }
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -115,7 +150,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
           IndexedStack(
             index: _currentIndex,
             children: [
-              const HomeScreen(),
+              HomeScreen(onNavigateHistory: () => setState(() => _currentIndex = 2)),
               ExploreScreen(searchFocusNode: _exploreSearchFocus),
               HistoryScreen(onNavigateHome: () => setState(() => _currentIndex = 0)),
               const SettingsScreen(),

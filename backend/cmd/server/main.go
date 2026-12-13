@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.0.6",
-			"build_number":   6,
-			"release_notes":  "Multiplatform release with Linux AppImage, macOS Universal DMG, Windows Portable (.exe & .zip), and Android Universal APK. Direct English DUB & Japanese SUB stream switching, multi-language subtitles, and elevated floating miniplayer.",
+			"version":        "1.1.51",
+			"build_number":   51,
+			"release_notes":  "Convx cold-start animated splash, optical Liquid Glass UI toggle, true in-app self-updater, Android auto-PiP, subtitle sync & positioning settings, infinite lazy home shelves, and seamless player transitions.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

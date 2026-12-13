@@ -446,6 +446,12 @@ func (m *Manager) GetRecommendations(id string) ([]MediaItem, error) {
 	return m.catalogEngine.GetRecommendations(ctx, id)
 }
 
+func (m *Manager) GetDiscoverCategory(category string, page int) ([]MediaItem, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return m.catalogEngine.GetDiscoverCategory(ctx, category, page)
+}
+
 func (m *Manager) GetServers(episodeId string) ([]Server, error) {
 	return m.GetServersWithTitle(episodeId, "")
 }

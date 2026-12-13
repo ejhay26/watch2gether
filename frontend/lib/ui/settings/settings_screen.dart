@@ -7,11 +7,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/api_service.dart';
+import '../../services/app_update_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/local_store_service.dart';
 import '../../services/p2p_mesh_service.dart';
+import '../../services/playback_service.dart';
 import '../../services/settings_service.dart';
 import '../components/app_toast.dart';
+import '../components/in_app_update_dialog.dart';
 import '../components/liquid_glass.dart';
 import 'playback_settings_screen.dart';
 
@@ -23,12 +26,13 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String _appVersion = '1.1.50';
-  String _buildNumber = '50';
+  String _appVersion = AppUpdateService.currentVersion;
+  String _buildNumber = '${AppUpdateService.currentBuildNumber}';
   String? _pingResult;
   bool _isTestingPing = false;
   bool _isUpdatingSources = false;
-  String _sourceVersion = '1.1.50';
+  bool _isCheckingAppUpdate = false;
+  String _sourceVersion = AppUpdateService.currentVersion;
   String _sourceStatusLabel = 'Auto-patches mirrors without restarting';
 
   String _getPlatformLabel() {
@@ -735,7 +739,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
 
                 if (isMobile) ...[
-                  _buildSectionHeader('Mobile Playback Controls'),
+                  _buildSectionHeader('Mobile & Picture-in-Picture'),
                   const SizedBox(height: 10),
                   LiquidGlassCard(
                     borderRadius: 18,
@@ -743,10 +747,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       children: [
                         _buildToggleTile(
+                          icon: Icons.picture_in_picture_alt_rounded,
+                          iconColor: AppColors.accent,
+                          title: 'Auto Picture-in-Picture',
+                          subtitle: 'Float into PiP automatically when swiping home during playback or while minimized.',
+                          value: settings.autoPipEnabled,
+                          onChanged: (val) {
+                            settings.setAutoPipEnabled(val);
+                            Provider.of<PlaybackService>(context, listen: false).syncAndroidAutoPip(val);
+                          },
+                        ),
+                        if (!kIsWeb && Platform.isAndroid) ...[
+                          const Divider(color: Colors.white10, height: 1, indent: 56),
+                          ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.amberAccent.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.admin_panel_settings_rounded, color: Colors.amberAccent, size: 20),
+                            ),
+                            title: const Text(
+                              'Android PiP System Permission',
+                              style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: const Text(
+                              'Grant system PiP permission if home swipe does not float automatically',
+                              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                            ),
+                            trailing: const Icon(Icons.open_in_new_rounded, color: Colors.white54, size: 19),
+                            onTap: () async {
+                              try {
+                                const channel = MethodChannel('watch2gether/pip');
+                                await channel.invokeMethod('openPipSettings');
+                              } catch (_) {}
+                            },
+                          ),
+                        ],
+                        const Divider(color: Colors.white10, height: 1, indent: 56),
+                        _buildToggleTile(
                           icon: Icons.touch_app_rounded,
                           iconColor: Colors.tealAccent,
                           title: 'Double-Tap Gesture Seek',
-                          subtitle: 'Double tap left or right halves of the screen to jump backwards or forwards ±5s.',
+                          subtitle: 'Double tap left or right halves of the screen to jump backwards or forwards.',
                           value: true,
                           onChanged: (_) {},
                         ),
@@ -755,6 +799,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 22),
                 ],
+
+                // 4.5 Section: Appearance & Visual Style
+                _buildSectionHeader('Appearance'),
+                const SizedBox(height: 10),
+                LiquidGlassCard(
+                  borderRadius: 18,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: _buildToggleTile(
+                    icon: Icons.blur_on_rounded,
+                    iconColor: Colors.cyanAccent,
+                    title: 'Convx Liquid Glass UI',
+                    subtitle: 'Optical frosted blur, 1.7x backdrop vibrancy, and directional specular glass rims.',
+                    value: settings.liquidGlass,
+                    onChanged: (val) => settings.setLiquidGlass(val),
+                  ),
+                ),
+                const SizedBox(height: 22),
 
                 // 5. Section: Playback Preferences
                 _buildSectionHeader('Playback'),
@@ -789,6 +850,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         },
                       ),
                       const Divider(color: Colors.white10, height: 1, indent: 56),
+                      ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.amberAccent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.subtitles_outlined, color: Colors.amberAccent, size: 20),
+                        ),
+                        title: const Text(
+                          'Subtitle Appearance & Timing',
+                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          '${settings.subtitleFontSize.round()}px • Bottom ${settings.subtitleBottomPadding.round()}px • Sync ${settings.subtitleDelaySeconds >= 0 ? "+" : ""}${settings.subtitleDelaySeconds.toStringAsFixed(1)}s',
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 22),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const PlaybackSettingsScreen()),
+                          );
+                        },
+                      ),
+                      const Divider(color: Colors.white10, height: 1, indent: 56),
                       _buildToggleTile(
                         icon: Icons.sync_rounded,
                         iconColor: AppColors.accent,
@@ -811,14 +897,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Sources & Live Patches (No Restart Needed)
-                _buildSectionHeader('Sources & Live Patches'),
+                // App Updates & Live Source Patches
+                _buildSectionHeader('App Updates & Live Sources'),
                 const SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: AppRadii.lg,
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
                     children: [
+                      ListTile(
+                        leading: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.greenAccent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
+                          ),
+                          child: const Icon(Icons.system_update_rounded, color: Colors.greenAccent, size: 20),
+                        ),
+                        title: const Text(
+                          'Check for App Update',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
+                        ),
+                        subtitle: Text(
+                          'Installed: v$_appVersion (Build $_buildNumber) • In-app installer',
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                        ),
+                        trailing: _isCheckingAppUpdate
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.greenAccent),
+                              )
+                            : const Icon(Icons.download_for_offline_rounded, color: Colors.greenAccent, size: 20),
+                        onTap: _isCheckingAppUpdate
+                            ? null
+                            : () async {
+                                setState(() => _isCheckingAppUpdate = true);
+                                final release = await AppUpdateService().checkForUpdate(
+                                  baselineVersion: _appVersion,
+                                );
+                                if (!mounted) return;
+                                setState(() => _isCheckingAppUpdate = false);
+                                if (release == null) {
+                                  AppToast.show(
+                                    context,
+                                    'Could not reach release server. Check your internet connection.',
+                                    type: ToastType.error,
+                                  );
+                                } else if (release.hasUpdate) {
+                                  await InAppUpdateDialog.show(context, release);
+                                } else {
+                                  AppToast.show(
+                                    context,
+                                    'Watch2Gether is up to date (v$_appVersion).',
+                                    type: ToastType.success,
+                                  );
+                                }
+                              },
+                      ),
+                      const Divider(color: Colors.white10, height: 1, indent: 56),
                       ListTile(
                         leading: Container(
                           padding: const EdgeInsets.all(8),

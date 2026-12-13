@@ -4,24 +4,28 @@ import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/ui/splash/splash_loading_screen.dart';
 
 void main() {
-  testWidgets('SplashLoadingScreen renders brand glyph, title, and telemetry', (WidgetTester tester) async {
+  testWidgets('Convx SplashLoadingScreen renders animated canvas and reveals home', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme(),
-        home: const SplashLoadingScreen(),
+        home: const SplashLoadingScreen(
+          homeOverride: Scaffold(
+            body: Center(child: Text('Home Revealed')),
+          ),
+        ),
       ),
     );
 
-    // Verify initial branding and title
-    expect(find.text('Watch2Gether'), findsOneWidget);
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    expect(find.text('STARTING COMPANION'), findsOneWidget);
-
-    // Initial milestone status
-    expect(find.text('Bootstrapping companion node...'), findsOneWidget);
-
-    // Advance frame for animation controllers
-    await tester.pump(const Duration(milliseconds: 350));
+    // Home layer mounted underneath while Convx intro painter plays on top
     expect(find.byType(SplashLoadingScreen), findsOneWidget);
+    expect(find.byType(CustomPaint), findsWidgets);
+
+    // Advance animation timeline through disc entry, beat ripples, zoom, and circular reveal
+    for (int i = 0; i < 65; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+
+    expect(find.text('Home Revealed'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

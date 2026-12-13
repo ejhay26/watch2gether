@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
+import 'package:watch2gether/ui/components/app_toast.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
 import 'package:watch2gether/ui/media/media_overview_modal.dart';
@@ -83,22 +84,75 @@ void main() {
       expect(tapped, isTrue);
     });
 
-    testWidgets('LiquidGlassCard translucent material rendering test', (WidgetTester tester) async {
+    testWidgets('LiquidGlassCard optical and matte modes render without errors', (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme(),
           home: const Scaffold(
-            body: Center(
-              child: LiquidGlassCard(
-                borderRadius: 20,
-                child: Text('Glass Content'),
+            body: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                LiquidGlassCard(
+                  borderRadius: 20,
+                  forceLiquidGlass: true,
+                  child: Text('Glass On'),
+                ),
+                SizedBox(height: 12),
+                LiquidGlassCard(
+                  borderRadius: 20,
+                  forceLiquidGlass: false,
+                  child: Text('Glass Off'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Glass On'), findsOneWidget);
+      expect(find.text('Glass Off'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AppToast displays full multi-line error messages without truncation', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      const longMsg =
+          'no playable stream found for Permafrost: FlixHQ returned no stream and Direct 1080p reported missing source manifest after checking all mirrors.';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () {
+                  AppToast.show(
+                    ctx,
+                    longMsg,
+                    type: ToastType.error,
+                    actionLabel: 'Try Direct 1080p',
+                    onAction: () {},
+                  );
+                },
+                child: const Text('Trigger Toast'),
               ),
             ),
           ),
         ),
       );
 
-      expect(find.text('Glass Content'), findsOneWidget);
+      await tester.tap(find.text('Trigger Toast'));
+      await tester.pump();
+
+      expect(find.text(longMsg), findsOneWidget);
+      expect(find.text('Try Direct 1080p'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Flush AppToast auto-dismiss timer cleanly
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('FloatingNavBar responsive width clamping test on mobile', (WidgetTester tester) async {

@@ -30,6 +30,7 @@ func (h *MediaHandler) RegisterRoutes(router fiber.Router) {
 
 	api.Get("/health", h.Health)
 	api.Get("/trending", h.GetTrending)
+	api.Get("/discover", h.GetDiscover)
 	api.Get("/recommendations", h.GetRecommendations)
 	api.Get("/search", h.Search)
 	api.Get("/details", h.GetDetails)
@@ -95,6 +96,42 @@ func (h *MediaHandler) GetRecommendations(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{
 		"items": items,
+	})
+}
+
+func (h *MediaHandler) GetDiscover(c *fiber.Ctx) error {
+	category := c.Query("category", "popular_movies")
+	page, err := strconv.Atoi(c.Query("page", "1"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+
+	if mgr, ok := h.scraper.(*scraper.Manager); ok {
+		items, err := mgr.GetDiscoverCategory(category, page)
+		if err != nil {
+			return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
+				"error":    err.Error(),
+				"category": category,
+				"page":     page,
+			})
+		}
+		return c.JSON(fiber.Map{
+			"category": category,
+			"page":     page,
+			"items":    items,
+		})
+	}
+
+	items, err := h.scraper.GetTrending()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": err.Error(),
+		})
+	}
+	return c.JSON(fiber.Map{
+		"category": category,
+		"page":     page,
+		"items":    items,
 	})
 }
 

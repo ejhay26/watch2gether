@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../models/history_model.dart';
 import '../models/room_models.dart';
+import '../services/app_update_service.dart';
 import '../services/room_service.dart';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -19,15 +19,19 @@ import '../services/p2p_mesh_service.dart';
 import '../services/playback_service.dart';
 import 'components/active_party_card.dart';
 import 'components/app_toast.dart';
+import 'components/in_app_update_dialog.dart';
 import 'components/liquid_glass.dart';
 import 'components/profile_name_modal.dart';
 import 'auth/auth_modal.dart';
 import 'auth/profile_dialog.dart';
 import 'media/media_overview_modal.dart';
 import 'player/player_screen.dart';
+import 'splash/splash_loading_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final VoidCallback? onNavigateHistory;
+
+  const HomeScreen({super.key, this.onNavigateHistory});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -38,13 +42,35 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final FocusNode _keyboardFocusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
 
   List<MediaItem> _items = [];
+  List<WatchHistoryItem> _recentHistory = [];
+  final List<({String title, String category, int page, List<MediaItem> items})> _discoveryShelves = [];
+  int _nextShelfCursor = 0;
+  bool _isLoadingNextShelf = false;
+  int _consecutiveEmptyShelves = 0;
   bool _isLoading = true;
   String? _error;
   int _selectedFilter = 0; // 0: All / Trending, 1: Anime & Animation, 2: Movies, 3: TV Series
   String _selectedGenre = "All";
   String _selectedYear = "All Years";
+
+  static const List<({String category, String title})> _categoryCatalog = [
+    (category: 'popular_movies', title: 'Popular Movies'),
+    (category: 'popular_tv', title: 'Trending Series'),
+    (category: 'action_thrillers', title: 'Action & Thrillers'),
+    (category: 'scifi_fantasy', title: 'Sci-Fi & Fantasy'),
+    (category: 'anime_series', title: 'Anime Series'),
+    (category: 'top_rated_movies', title: 'Critically Acclaimed Films'),
+    (category: 'comedy_hits', title: 'Comedy Favorites'),
+    (category: 'drama_series', title: 'Prestige Drama Series'),
+    (category: 'animation_picks', title: 'Animation Spotlight'),
+    (category: 'horror_nights', title: 'Horror & Suspense'),
+    (category: 'top_rated_tv', title: 'Top Rated TV'),
+    (category: 'family_favorites', title: 'Family Movie Night'),
+    (category: 'documentaries', title: 'Documentaries'),
+  ];
 
   final List<String> _genres = const [
     "All",
@@ -108,27 +134,121 @@ class _HomeScreenState extends State<HomeScreen> {
       ]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+    _scrollController.addListener(_onHomeScroll);
     _loadTrending();
+    _loadRecentHistory();
+    _seedInitialDiscoveryShelves();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final roomService = Provider.of<RoomService>(context, listen: false);
       roomService.onPartyPlayPrompt = (mediaId, title, streamUrl, episodeId, headers) {
         if (!mounted) return;
         _showPartyPromptBanner(mediaId, title, streamUrl, episodeId, headers);
       };
-      _checkForAppUpdate();
-      final localStore = Provider.of<LocalStoreService>(context, listen: false);
-      if (!localStore.hasCustomUsername) {
-        Future.delayed(const Duration(milliseconds: 400), () {
-          if (mounted && !localStore.hasCustomUsername) {
-            ProfileNameModal.show(context, isFirstBoot: true);
-          }
-        });
+      _runAfterIntro(_handleStartupPrompts);
+    });
+  }
+
+  void _runAfterIntro(VoidCallback action) {
+    if (SplashLoadingScreen.introCompleted.value) {
+      action();
+      return;
+    }
+    bool executed = false;
+    late VoidCallback listener;
+    listener = () {
+      if (SplashLoadingScreen.introCompleted.value && !executed) {
+        executed = true;
+        SplashLoadingScreen.introCompleted.removeListener(listener);
+        if (mounted) action();
+      }
+    };
+    SplashLoadingScreen.introCompleted.addListener(listener);
+    Future.delayed(const Duration(milliseconds: 2400), () {
+      if (!executed) {
+        executed = true;
+        SplashLoadingScreen.introCompleted.removeListener(listener);
+        if (mounted) action();
       }
     });
   }
 
+  void _handleStartupPrompts() {
+    if (!mounted) return;
+    _checkForAppUpdate();
+    final localStore = Provider.of<LocalStoreService>(context, listen: false);
+    if (!localStore.hasCustomUsername) {
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (mounted && !localStore.hasCustomUsername) {
+          ProfileNameModal.show(context, isFirstBoot: true);
+        }
+      });
+    }
+  }
+
+  void _onHomeScroll() {
+    if (_isLoadingNextShelf || !_scrollController.hasClients) return;
+    if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) {
+      return;
+    }
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 550) {
+      _loadNextDiscoveryShelf();
+    }
+  }
+
+  Future<void> _loadRecentHistory() async {
+    try {
+      final list = await _api.getWatchHistory();
+      if (mounted) {
+        setState(() => _recentHistory = list);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _seedInitialDiscoveryShelves() async {
+    _discoveryShelves.clear();
+    _nextShelfCursor = 0;
+    _consecutiveEmptyShelves = 0;
+    await _loadNextDiscoveryShelf();
+    if (mounted) {
+      await _loadNextDiscoveryShelf();
+    }
+  }
+
+  Future<void> _loadNextDiscoveryShelf() async {
+    if (_isLoadingNextShelf || _consecutiveEmptyShelves >= 3) return;
+    setState(() => _isLoadingNextShelf = true);
+
+    final desc = _categoryCatalog[_nextShelfCursor % _categoryCatalog.length];
+    final page = (_nextShelfCursor ~/ _categoryCatalog.length) + 1;
+    _nextShelfCursor++;
+
+    try {
+      final batch = await _api.getDiscoverCategory(desc.category, page: page);
+      if (!mounted) return;
+      if (batch.isEmpty) {
+        _consecutiveEmptyShelves++;
+        setState(() => _isLoadingNextShelf = false);
+        return;
+      }
+      _consecutiveEmptyShelves = 0;
+      setState(() {
+        _discoveryShelves.add((
+          title: page > 1 ? '${desc.title} • More' : desc.title,
+          category: desc.category,
+          page: page,
+          items: batch,
+        ));
+        _isLoadingNextShelf = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingNextShelf = false);
+    }
+  }
+
   @override
   void dispose() {
+    _scrollController.dispose();
     _searchFocusNode.dispose();
     _keyboardFocusNode.dispose();
     _searchController.dispose();
@@ -959,123 +1079,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  bool _isNewerVersion(String latest, String current) {
-    try {
-      final lParts = latest.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-      final cParts = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-      while (lParts.length < 3) lParts.add(0);
-      while (cParts.length < 3) cParts.add(0);
-      for (int i = 0; i < 3; i++) {
-        if (lParts[i] > cParts[i]) return true;
-        if (lParts[i] < cParts[i]) return false;
-      }
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<void> _checkForAppUpdate() async {
     try {
-      final info = await _api.checkAppVersion();
-      if (info == null || !mounted) return;
-      final latestVersion = info['version'] as String? ?? '';
-      
-      String currentVersion = "1.0.6";
-      try {
-        final pkgInfo = await PackageInfo.fromPlatform();
-        if (pkgInfo.version.isNotEmpty) {
-          currentVersion = pkgInfo.version;
-        }
-      } catch (_) {}
-
-      if (latestVersion.isNotEmpty && _isNewerVersion(latestVersion, currentVersion)) {
-        String downloadUrl = '';
-        if (Platform.isWindows) {
-          downloadUrl = (info['windows_exe'] as String?)?.isNotEmpty == true
-              ? (info['windows_exe'] as String)
-              : (info['windows_setup'] as String? ?? '');
-        } else if (Platform.isMacOS) {
-          downloadUrl = info['macos_dmg'] as String? ?? '';
-        } else if (Platform.isLinux) {
-          downloadUrl = info['linux_appimage'] as String? ?? '';
-        } else {
-          downloadUrl = info['android_apk'] as String? ?? '';
-        }
-        if (downloadUrl.isEmpty) {
-          downloadUrl = 'https://github.com/ejhay26/watch2gether/releases/latest';
-        }
-        final releaseNotes = info['release_notes'] as String? ?? 'A new version of WatchTogether is available.';
-        if (mounted) {
-          _showUpdateDialog(latestVersion, releaseNotes, downloadUrl);
-        }
+      final release = await AppUpdateService().checkForUpdate();
+      if (release != null && release.hasUpdate && mounted) {
+        await InAppUpdateDialog.show(context, release);
       }
     } catch (_) {}
-  }
-
-  void _showUpdateDialog(String version, String releaseNotes, String downloadUrl) {
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF161928),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFF334155)),
-        ),
-        title: Row(
-          children: [
-            const Icon(Icons.system_update_rounded, color: AppColors.accent, size: 24),
-            const SizedBox(width: 10),
-            Text("Update v$version Available", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text("Release Notes:", style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0F111D),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.white10),
-              ),
-              child: Text(
-                releaseNotes,
-                style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.4),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            child: const Text("Later", style: TextStyle(color: AppColors.textSecondary)),
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: Colors.black,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            icon: const Icon(Icons.download_rounded, size: 16),
-            label: const Text("Download Update", style: TextStyle(fontWeight: FontWeight.bold)),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              if (downloadUrl.isNotEmpty) {
-                final uri = Uri.parse(downloadUrl);
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              }
-            },
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _handleJoinPartyCode(String code) async {
@@ -1922,344 +1932,510 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         body: Stack(
           children: [
-            Column(
-              children: [
-                // Top Popular Today Auto-Cycling Carousel (Row 1)
-                if (_items.isNotEmpty)
-                  _PopularCarousel(
-                    items: _items.take(6).toList(),
-                    height: isMobile ? 185 : 230,
-                  ),
-
-                // Active Party Stream Card & Live Members
-                Consumer<RoomService>(
-                  builder: (context, rs, _) {
-                    if (!rs.isInParty) return const SizedBox.shrink();
-                    return const ActivePartyCard();
-                  },
-                ),
-
-                // Category & Genre Filters (Desktop vs Mobile Heuristic)
-                if (isMobile)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 4.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _searchController.text.trim().isNotEmpty
-                                ? 'Results for "${_searchController.text.trim()}"'
-                                : _selectedGenre != "All"
-                                    ? "$_selectedGenre Titles"
-                                    : _selectedFilter == 1
-                                        ? "Anime & Animation"
-                                        : _selectedFilter == 2
-                                            ? "Movies"
-                                            : _selectedFilter == 3
-                                                ? "TV Series"
-                                                : "Featured & Trending",
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              letterSpacing: -0.2,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                ? AppColors.accent.withValues(alpha: 0.15)
-                                : AppColors.surfaceElevated,
-                            foregroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                ? AppColors.accent
-                                : Colors.white,
-                            side: BorderSide(
-                              color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                  ? AppColors.accent
-                                  : Colors.white12,
-                            ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          ),
-                          icon: Icon(
-                            Icons.tune_rounded,
-                            size: 15,
-                            color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                ? AppColors.accent
-                                : AppColors.textSecondary,
-                          ),
-                          label: Text(
-                            (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                ? "Filters • Active"
-                                : "Filters",
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                          ),
-                          onPressed: _showMobileFiltersSheet,
-                        ),
-                      ],
+            RefreshIndicator(
+              color: AppColors.accent,
+              backgroundColor: AppColors.surfaceElevated,
+              onRefresh: () async {
+                await _loadTrending();
+                await _loadRecentHistory();
+                await _seedInitialDiscoveryShelves();
+              },
+              child: CustomScrollView(
+                controller: _scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  // Row 1: Top Popular Today Auto-Cycling Carousel
+                  if (_items.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _PopularCarousel(
+                        items: _items.take(6).toList(),
+                        height: isMobile ? 185 : 230,
+                      ),
                     ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 2.0),
-                    child: Row(
-                      children: [
-                        // Categories
-                        _buildCategoryChip(0, "All"),
-                        const SizedBox(width: 8),
-                        _buildCategoryChip(1, "Anime"),
-                        const SizedBox(width: 8),
-                        _buildCategoryChip(2, "Movies"),
-                        const SizedBox(width: 8),
-                        _buildCategoryChip(3, "TV Series"),
-                        const SizedBox(width: 12),
-                        Container(height: 20, width: 1, color: Colors.white12),
-                        const SizedBox(width: 12),
 
-                        // Genre Dropdown / Chips
-                        Expanded(
-                          child: SizedBox(
-                            height: 34,
-                            child: ListView(
-                              scrollDirection: Axis.horizontal,
-                              children: _genres.map((g) {
-                                final isSel = _selectedGenre == g;
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: FilterChip(
-                                    showCheckmark: false,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                                    ),
-                                    side: BorderSide(
-                                      color: isSel ? AppColors.accent : Colors.white.withValues(alpha: 0.10),
-                                    ),
-                                    label: Text(g),
-                                    selected: isSel,
-                                    selectedColor: AppColors.accent,
-                                    backgroundColor: AppColors.surfaceElevated,
-                                    labelStyle: TextStyle(
-                                      color: isSel ? Colors.black : Colors.white,
-                                      fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                                      fontSize: 11.5,
-                                    ),
-                                    onSelected: (val) {
-                                      setState(() => _selectedGenre = val ? g : "All");
-                                      if (val && g != "All") {
-                                        _api.search(g).then((res) {
-                                          if (mounted) setState(() => _items = res);
-                                        });
-                                      }
-                                    },
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ),
+                  // Row 2: Recently Watched >
+                  if (_recentHistory.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _buildRecentlyWatchedRow(isMobile),
+                    ),
 
-                        // Year Dropdown
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceElevated,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _selectedYear,
-                              dropdownColor: AppColors.surfaceElevated,
-                              icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
-                              items: _years.map((y) {
-                                return DropdownMenuItem(value: y, child: Text(y));
-                              }).toList(),
-                              onChanged: (val) {
-                                if (val != null) setState(() => _selectedYear = val);
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
+                  // Active Party Stream Card & Live Members
+                  SliverToBoxAdapter(
+                    child: Consumer<RoomService>(
+                      builder: (context, rs, _) {
+                        if (!rs.isInParty) return const SizedBox.shrink();
+                        return const ActivePartyCard();
+                      },
                     ),
                   ),
-                const SizedBox(height: 8),
 
-                // Content Area: Grid view with responsive columns
-                Expanded(
-                  child: _isLoading
-                      ? const Center(child: CircularProgressIndicator(color: AppColors.accent))
-                      : _error != null
-                          ? Center(
-                              child: Container(
-                                constraints: const BoxConstraints(maxWidth: 420),
-                                margin: const EdgeInsets.all(24),
-                                child: LiquidGlassCard(
-                                  borderRadius: 20,
-                                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(14),
-                                        decoration: BoxDecoration(
-                                          color: Colors.redAccent.withValues(alpha: 0.15),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(Icons.cloud_off_rounded, color: Colors.redAccent, size: 36),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      const Text(
-                                        "Connection Interrupted",
-                                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        _error!,
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                                      ),
-                                      const SizedBox(height: 20),
-                                      AnimatedPressable(
-                                        pressedScale: 0.94,
-                                        onTap: _loadTrending,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.accent,
-                                            borderRadius: BorderRadius.circular(10),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.refresh_rounded, size: 18, color: Colors.black),
-                                              SizedBox(width: 8),
-                                              Text(
-                                                "Retry Connection",
-                                                style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                  // Category & Genre Filters
+                  SliverToBoxAdapter(
+                    child: isMobile
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _searchController.text.trim().isNotEmpty
+                                        ? 'Results for "${_searchController.text.trim()}"'
+                                        : _selectedGenre != "All"
+                                            ? "$_selectedGenre Titles"
+                                            : _selectedFilter == 1
+                                                ? "Anime & Animation"
+                                                : _selectedFilter == 2
+                                                    ? "Movies"
+                                                    : _selectedFilter == 3
+                                                        ? "TV Series"
+                                                        : "Discover Categories",
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                      letterSpacing: -0.2,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                              ),
-                            )
-                          : _filteredItems.isEmpty
-                              ? Center(
-                                  child: Container(
-                                    constraints: const BoxConstraints(maxWidth: 440),
-                                    margin: const EdgeInsets.all(24),
-                                    child: LiquidGlassCard(
-                                      borderRadius: 20,
-                                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(14),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.accent.withValues(alpha: 0.15),
-                                              shape: BoxShape.circle,
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
+                                        ? AppColors.accent.withValues(alpha: 0.15)
+                                        : AppColors.surfaceElevated,
+                                    foregroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
+                                        ? AppColors.accent
+                                        : Colors.white,
+                                    side: BorderSide(
+                                      color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
+                                          ? AppColors.accent
+                                          : Colors.white12,
+                                    ),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  ),
+                                  icon: Icon(
+                                    Icons.tune_rounded,
+                                    size: 15,
+                                    color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
+                                        ? AppColors.accent
+                                        : AppColors.textSecondary,
+                                  ),
+                                  label: Text(
+                                    (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
+                                        ? "Filters • Active"
+                                        : "Filters",
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                  ),
+                                  onPressed: _showMobileFiltersSheet,
+                                ),
+                              ],
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 6.0),
+                            child: Row(
+                              children: [
+                                _buildCategoryChip(0, "All"),
+                                const SizedBox(width: 8),
+                                _buildCategoryChip(1, "Anime"),
+                                const SizedBox(width: 8),
+                                _buildCategoryChip(2, "Movies"),
+                                const SizedBox(width: 8),
+                                _buildCategoryChip(3, "TV Series"),
+                                const SizedBox(width: 12),
+                                Container(height: 20, width: 1, color: Colors.white12),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 34,
+                                    child: ListView(
+                                      scrollDirection: Axis.horizontal,
+                                      children: _genres.map((g) {
+                                        final isSel = _selectedGenre == g;
+                                        return Padding(
+                                          padding: const EdgeInsets.only(right: 6),
+                                          child: FilterChip(
+                                            showCheckmark: false,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(AppRadii.pill),
                                             ),
-                                            child: const Icon(Icons.search_off_rounded, color: AppColors.accent, size: 36),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          Text(
-                                            _searchController.text.isNotEmpty
-                                                ? "No matches for \"${_searchController.text}\""
-                                                : "No titles match filters",
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          const Text(
-                                            "Try searching for popular genres or explore trending cinema:",
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          Wrap(
-                                            spacing: 8,
-                                            runSpacing: 8,
-                                            alignment: WrapAlignment.center,
-                                            children: ["Anime", "Action", "Horror", "Sci-Fi", "2024"].map((tag) {
-                                              return InkWell(
-                                                borderRadius: BorderRadius.circular(16),
-                                                onTap: () {
-                                                  _searchController.text = tag;
-                                                  _performSearch(tag);
-                                                },
-                                                child: Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(0xFF0F111D),
-                                                    borderRadius: BorderRadius.circular(16),
-                                                    border: Border.all(color: Colors.white12),
-                                                  ),
-                                                  child: Text(
-                                                    tag,
-                                                    style: const TextStyle(color: AppColors.accent, fontSize: 11.5, fontWeight: FontWeight.bold),
-                                                  ),
-                                                ),
-                                              );
-                                            }).toList(),
-                                          ),
-                                          const SizedBox(height: 18),
-                                          TextButton.icon(
-                                            icon: const Icon(Icons.refresh_rounded, size: 16, color: Colors.white70),
-                                            label: const Text("Reset All Filters", style: TextStyle(color: Colors.white70, fontSize: 12)),
-                                            onPressed: () {
-                                              _searchController.clear();
-                                              setState(() {
-                                                _selectedFilter = 0;
-                                                _selectedGenre = "All";
-                                                _selectedYear = "All Years";
-                                              });
-                                              _loadTrending();
+                                            side: BorderSide(
+                                              color: isSel ? AppColors.accent : Colors.white.withValues(alpha: 0.10),
+                                            ),
+                                            label: Text(g),
+                                            selected: isSel,
+                                            selectedColor: AppColors.accent,
+                                            backgroundColor: AppColors.surfaceElevated,
+                                            labelStyle: TextStyle(
+                                              color: isSel ? Colors.black : Colors.white,
+                                              fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                                              fontSize: 11.5,
+                                            ),
+                                            onSelected: (val) {
+                                              setState(() => _selectedGenre = val ? g : "All");
+                                              if (val && g != "All") {
+                                                _api.search(g).then((res) {
+                                                  if (mounted) setState(() => _items = res);
+                                                });
+                                              }
                                             },
                                           ),
-                                        ],
-                                      ),
+                                        );
+                                      }).toList(),
                                     ),
                                   ),
-                                )
-                              : GridView.builder(
-                                  padding: EdgeInsets.fromLTRB(
-                                    isMobile ? 12 : 20,
-                                    10,
-                                    isMobile ? 12 : 20,
-                                    playbackService.isFloating ? 240 : 96,
-                                  ),
-                                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                                    maxCrossAxisExtent: isMobile ? 180 : 220,
-                                    childAspectRatio: 0.65,
-                                    crossAxisSpacing: isMobile ? 10 : 16,
-                                    mainAxisSpacing: isMobile ? 10 : 16,
-                                  ),
-                                  itemCount: _filteredItems.length,
-                                  itemBuilder: (context, index) {
-                                    final item = _filteredItems[index];
-                                    return _buildMediaCard(item);
-                                  },
                                 ),
-                ),
-              ],
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: Colors.white12),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      value: _selectedYear,
+                                      dropdownColor: AppColors.surfaceElevated,
+                                      icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                                      items: _years.map((y) => DropdownMenuItem(value: y, child: Text(y))).toList(),
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _selectedYear = val);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+
+                  // Filtered/Error/Loading or Infinite Lazy Category Shelves
+                  if (_isLoading && _items.isEmpty && _discoveryShelves.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
+                    )
+                  else if (_error != null && _items.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          margin: const EdgeInsets.all(24),
+                          child: LiquidGlassCard(
+                            borderRadius: 20,
+                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.redAccent.withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.cloud_off_rounded, color: Colors.redAccent, size: 36),
+                                ),
+                                const SizedBox(height: 16),
+                                const Text(
+                                  "Connection Interrupted",
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                ),
+                                const SizedBox(height: 20),
+                                AnimatedPressable(
+                                  pressedScale: 0.94,
+                                  onTap: () {
+                                    _loadTrending();
+                                    _seedInitialDiscoveryShelves();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.accent,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.refresh_rounded, size: 18, color: Colors.black),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          "Retry Connection",
+                                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) ...[
+                    if (_filteredItems.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            margin: const EdgeInsets.all(24),
+                            child: LiquidGlassCard(
+                              borderRadius: 20,
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.search_off_rounded, color: AppColors.accent, size: 36),
+                                  const SizedBox(height: 12),
+                                  const Text(
+                                    "No titles match filters",
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.refresh_rounded, size: 16, color: Colors.white70),
+                                    label: const Text("Reset All Filters", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() {
+                                        _selectedFilter = 0;
+                                        _selectedGenre = "All";
+                                        _selectedYear = "All Years";
+                                      });
+                                      _loadTrending();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(isMobile ? 12 : 20, 8, isMobile ? 12 : 20, 20),
+                        sliver: SliverGrid(
+                          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: isMobile ? 180 : 220,
+                            childAspectRatio: 0.65,
+                            crossAxisSpacing: isMobile ? 10 : 16,
+                            mainAxisSpacing: isMobile ? 10 : 16,
+                          ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => _buildMediaCard(_filteredItems[index]),
+                            childCount: _filteredItems.length,
+                          ),
+                        ),
+                      ),
+                  ] else ...[
+                    // Infinite Lazy Category Shelves
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, idx) {
+                          final shelf = _discoveryShelves[idx];
+                          return _buildCategoryShelf(shelf.title, shelf.items, isMobile);
+                        },
+                        childCount: _discoveryShelves.length,
+                      ),
+                    ),
+                    // Trending Spotlight tail when backend discover yields nothing yet
+                    if (_discoveryShelves.isEmpty && _filteredItems.isNotEmpty)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(isMobile ? 12 : 20, 8, isMobile ? 12 : 20, 20),
+                        sliver: SliverGrid(
+                          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: isMobile ? 180 : 220,
+                            childAspectRatio: 0.65,
+                            crossAxisSpacing: isMobile ? 10 : 16,
+                            mainAxisSpacing: isMobile ? 10 : 16,
+                          ),
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => _buildMediaCard(_filteredItems[index]),
+                            childCount: _filteredItems.length,
+                          ),
+                        ),
+                      ),
+                    if (_isLoadingNextShelf)
+                      const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: playbackService.isFloating ? 250 : 110),
+                  ),
+                ],
+              ),
             ),
 
-            // Floating Mini-Player (PiP on Explore screen)
+            // Floating Mini-Player (PiP on Home screen)
             _buildFloatingMiniPlayer(playbackService),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildRecentlyWatchedRow(bool isMobile) {
+    final visible = _recentHistory.take(12).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(isMobile ? 14 : 20, 14, isMobile ? 14 : 20, 8),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: widget.onNavigateHistory,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  Text(
+                    'Recently Watched',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, color: AppColors.accentBright, size: 20),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: isMobile ? 146 : 162,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20),
+            itemCount: visible.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (ctx, idx) {
+              final hist = visible[idx];
+              final item = MediaItem(
+                id: hist.mediaId,
+                title: hist.title,
+                type: hist.mediaId.contains('tv') || hist.mediaId.startsWith('anime-') ? 'tv' : 'movie',
+                poster: hist.poster,
+              );
+              return GestureDetector(
+                onTap: () => MediaOverviewModal.show(context, item),
+                child: SizedBox(
+                  width: isMobile ? 114 : 132,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                      border: Border.all(color: AppColors.surfaceBorder),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              hist.poster.isNotEmpty
+                                  ? Image.network(
+                                      hist.poster,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => _buildPlaceholderPoster(item),
+                                    )
+                                  : _buildPlaceholderPoster(item),
+                              Positioned(
+                                bottom: 0,
+                                left: 0,
+                                right: 0,
+                                child: LinearProgressIndicator(
+                                  value: hist.progressPercent,
+                                  minHeight: 3,
+                                  backgroundColor: Colors.black54,
+                                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.accent),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          child: Text(
+                            hist.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryShelf(String title, List<MediaItem> items, bool isMobile) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(isMobile ? 14 : 20, 14, isMobile ? 14 : 20, 8),
+          child: Text(
+            title,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
+            ),
+          ),
+        ),
+        SizedBox(
+          height: isMobile ? 216 : 246,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (ctx, idx) => SizedBox(
+              width: isMobile ? 132 : 154,
+              child: _buildMediaCard(items[idx]),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

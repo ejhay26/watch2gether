@@ -1,188 +1,142 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui';
-import 'package:flutter/foundation.dart';
+import 'dart:io' show File, Platform, Process, ProcessStartMode, Socket;
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/api_service.dart';
 import '../../services/local_store_service.dart';
 import '../../services/p2p_mesh_service.dart';
+import '../../services/settings_service.dart';
 import '../main_navigation_shell.dart';
 
+/// Faithful Flutter port of Convx's cold-start intro animation (`ConvxIntro.kt`):
+/// pure black canvas -> white disc springs in (`outBack`) -> black geometric monogram
+/// spins in + double-beats with expanding ripples (`600ms`, `850ms`) -> zooms 17x past
+/// the camera (`1000..1480ms`) -> circular center cutout reveals the live [MainNavigationShell].
 class SplashLoadingScreen extends StatefulWidget {
-  const SplashLoadingScreen({super.key});
+  final Widget? homeOverride;
+
+  /// Broadcasts once the cold-start Convx reveal finishes so startup prompts
+  /// on [HomeScreen] never overlap the animation.
+  static final ValueNotifier<bool> introCompleted = ValueNotifier<bool>(false);
+
+  const SplashLoadingScreen({super.key, this.homeOverride});
 
   @override
   State<SplashLoadingScreen> createState() => _SplashLoadingScreenState();
 }
 
 class _SplashLoadingScreenState extends State<SplashLoadingScreen>
-    with TickerProviderStateMixin {
-  late AnimationController _breathingController;
-  late Animation<double> _breathingAnimation;
+    with SingleTickerProviderStateMixin {
+  // ConvxIntro.kt timing constants
+  static const double _totalMs = 1700.0;
+  static const double _zoomStart = 1000.0;
+  static const double _zoomEnd = 1480.0;
+  static const double _revealStart = 1400.0;
+  static const double _rippleMs = 600.0;
+  static const double _pulseMs = 220.0;
+  static const List<double> _beatsMs = [600.0, 850.0];
+  static const double _maxStepMs = 34.0;
+  static const double _softBootWaitMs = 2400.0;
 
-  late AnimationController _exitController;
-  late Animation<double> _exitScaleAnimation;
-  late Animation<double> _exitOpacityAnimation;
+  late final Ticker _ticker;
+  Duration? _lastTickElapsed;
+  double _timelineMs = 0.0;
+  double _wallMs = 0.0;
+  int _beatsFired = 0;
 
-  double _progress = 0.08;
-  String _statusMessage = 'Bootstrapping companion node...';
-  String _stepDetail = 'Verifying local runtime environment';
+  bool _bootCompleted = false;
+  bool _introFinished = false;
 
   @override
   void initState() {
     super.initState();
-
-    // 1. Subtle, organic logo breathing motion (Emil Kowalski / Apple design principles)
-    _breathingController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-
-    _breathingAnimation = Tween<double>(begin: 0.98, end: 1.04).animate(
-      CurvedAnimation(
-        parent: _breathingController,
-        curve: Curves.easeInOutSine,
-      ),
-    );
-
-    // 2. Fluid exit hand-off animation
-    _exitController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 380),
-    );
-
-    _exitScaleAnimation = Tween<double>(begin: 1.0, end: 1.05).animate(
-      CurvedAnimation(
-        parent: _exitController,
-        curve: AppMotion.easeOut,
-      ),
-    );
-
-    _exitOpacityAnimation = Tween<double>(begin: 1.0, end: 0.0).animate(
-      CurvedAnimation(
-        parent: _exitController,
-        curve: Curves.easeInQuad,
-      ),
-    );
-
-    // 3. Initiate real lifecycle boot sequence
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _startServerSequence();
-    });
+    SplashLoadingScreen.introCompleted.value = false;
+    _ticker = createTicker(_onTick)..start();
+    _startServerSequence();
   }
 
-  @override
-  void dispose() {
-    _breathingController.dispose();
-    _exitController.dispose();
-    super.dispose();
-  }
+  void _onTick(Duration elapsed) {
+    if (!mounted || _introFinished) return;
 
-  Future<void> _updateMilestone({
-    required double progress,
-    required String status,
-    required String detail,
-    int holdMs = 280,
-  }) async {
-    if (!mounted) return;
+    final prev = _lastTickElapsed;
+    _lastTickElapsed = elapsed;
+    if (prev == null) return;
+
+    final rawStep = (elapsed - prev).inMicroseconds / 1000.0;
+    final dt = rawStep.clamp(0.0, _maxStepMs);
+    if (dt <= 0) return;
+
+    _wallMs += dt;
+
+    // Hold cleanly before the final camera zoom until local store/companion probe finishes
+    // (capped at _softBootWaitMs so slow network never traps cold start).
+    final readyForZoom = _bootCompleted || _wallMs >= _softBootWaitMs;
+    if (!readyForZoom && _timelineMs >= 960.0) {
+      return;
+    }
+
+    final nextMs = (_timelineMs + dt).clamp(0.0, _totalMs);
+
+    // Fire haptic ticks on Convx's double heartbeat at 600ms & 850ms
+    while (_beatsFired < _beatsMs.length && nextMs >= _beatsMs[_beatsFired]) {
+      _beatsFired++;
+      _triggerBeatHaptic();
+    }
+
     setState(() {
-      _progress = progress;
-      _statusMessage = status;
-      _stepDetail = detail;
+      _timelineMs = nextMs;
+      if (_timelineMs >= _totalMs) {
+        _introFinished = true;
+        SplashLoadingScreen.introCompleted.value = true;
+        _ticker.stop();
+      }
     });
-    await Future.delayed(Duration(milliseconds: holdMs));
+  }
+
+  void _triggerBeatHaptic() {
+    if (kIsWeb) return;
+    try {
+      if (Platform.isAndroid || Platform.isIOS) {
+        HapticFeedback.lightImpact();
+      }
+    } catch (_) {}
   }
 
   Future<void> _startServerSequence() async {
-    // Stage 1: Runtime & Local Persistence Check
-    await _updateMilestone(
-      progress: 0.22,
-      status: 'Mounting sovereign local store...',
-      detail: 'Initializing high-speed SQLite and Hive memory cache',
-      holdMs: 320,
-    );
-    await LocalStoreService().init();
+    try {
+      await LocalStoreService().init();
+    } catch (_) {}
 
-    // Stage 2: Companion Server Initialization
-    await _updateMilestone(
-      progress: 0.48,
-      status: 'Booting Go Fiber companion node...',
-      detail: 'Starting video scrapers & media engine on 127.0.0.1:8080',
-      holdMs: 360,
-    );
-
-    // Verify or launch companion server
     await _ensureCompanionServer();
     await ApiService().autoDetectBaseUrl();
 
-    // Stage 3: P2P Mesh Party Socket
-    await _updateMilestone(
-      progress: 0.74,
-      status: 'Binding peer-to-peer playback mesh...',
-      detail: 'Calibrating zero-latency LAN party listener on port 8888',
-      holdMs: 300,
-    );
     try {
       P2PMeshService();
     } catch (_) {}
 
-    // Stage 4: Database / Cloud Mesh Handshake
-    await _updateMilestone(
-      progress: 0.92,
-      status: 'Synchronizing hybrid cloud state...',
-      detail: 'Checking Supabase PostgreSQL pooler connectivity',
-      holdMs: 260,
-    );
-
-    // Final Ready Stage
-    await _updateMilestone(
-      progress: 1.0,
-      status: 'Companion Engine Ready',
-      detail: 'Launching fluid media workspace',
-      holdMs: 220,
-    );
-
-    // Fluid hand-off transition into the Main Navigation Shell
-    if (!mounted) return;
-    await _exitController.forward();
-    if (!mounted) return;
-
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const MainNavigationShell(),
-        transitionDuration: const Duration(milliseconds: 400),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          final curveAnimation = CurvedAnimation(
-            parent: animation,
-            curve: AppMotion.easeOut,
-          );
-          return FadeTransition(
-            opacity: curveAnimation,
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.97, end: 1.0).animate(curveAnimation),
-              child: child,
-            ),
-          );
-        },
-      ),
-    );
+    if (mounted) {
+      setState(() => _bootCompleted = true);
+    }
   }
 
   Future<void> _ensureCompanionServer() async {
     if (kIsWeb) return;
 
-    // 1. Probe if port 8080 is already active
     try {
-      final socket = await Socket.connect('127.0.0.1', 8080,
-          timeout: const Duration(milliseconds: 200));
+      final socket = await Socket.connect(
+        '127.0.0.1',
+        8080,
+        timeout: const Duration(milliseconds: 200),
+      );
       socket.destroy();
       return;
     } catch (_) {}
 
-    // 2. On Desktop, automatically spawn server sidecar if present
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final serverName = Platform.isWindows ? 'server.exe' : 'server';
@@ -195,12 +149,14 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
         if (File(path).existsSync()) {
           try {
             await Process.start(path, [], mode: ProcessStartMode.detached);
-            // Brief wait for socket bind
             for (int i = 0; i < 4; i++) {
               await Future.delayed(const Duration(milliseconds: 100));
               try {
-                final s = await Socket.connect('127.0.0.1', 8080,
-                    timeout: const Duration(milliseconds: 150));
+                final s = await Socket.connect(
+                  '127.0.0.1',
+                  8080,
+                  timeout: const Duration(milliseconds: 150),
+                );
                 s.destroy();
                 return;
               } catch (_) {}
@@ -212,295 +168,213 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
     }
   }
 
+  Widget _buildShellOrFallback(BuildContext context) {
+    if (widget.homeOverride != null) {
+      return widget.homeOverride!;
+    }
+    try {
+      Provider.of<SettingsService>(context, listen: false);
+      return const MainNavigationShell();
+    } catch (_) {
+      return const ColoredBox(color: AppColors.background);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (!_introFinished) {
+      SplashLoadingScreen.introCompleted.value = true;
+    }
+    _ticker.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _exitController,
-      builder: (context, child) {
-        return Opacity(
-          opacity: _exitOpacityAnimation.value.clamp(0.0, 1.0),
-          child: Transform.scale(
-            scale: _exitScaleAnimation.value,
-            child: Scaffold(
-              backgroundColor: AppColors.background,
-              body: Stack(
-                children: [
-                  // Atmospheric Radial Ambient Glow behind the card
-                  Positioned.fill(
-                    child: Center(
-                      child: Container(
-                        width: 500,
-                        height: 500,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [
-                              AppColors.accent.withValues(alpha: 0.12),
-                              const Color(0xFF06B6D4).withValues(alpha: 0.05),
-                              Colors.transparent,
-                            ],
-                            stops: const [0.0, 0.45, 0.85],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+    final shell = _buildShellOrFallback(context);
 
-                  // Center Stage: Liquid-Glass Loading Window
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(28),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 36,
-                                vertical: 40,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0F131E).withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(28),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  width: 1.0,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.50),
-                                    blurRadius: 36,
-                                    spreadRadius: -4,
-                                    offset: const Offset(0, 16),
-                                  ),
-                                  BoxShadow(
-                                    color: AppColors.accent.withValues(alpha: 0.08),
-                                    blurRadius: 24,
-                                    spreadRadius: -2,
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  // Breathing Brand Identity Glyph
-                                  ScaleTransition(
-                                    scale: _breathingAnimation,
-                                    child: Container(
-                                      width: 80,
-                                      height: 80,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: const LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            Color(0xFF6366F1),
-                                            Color(0xFF06B6D4),
-                                          ],
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: const Color(0xFF6366F1)
-                                                .withValues(alpha: 0.35),
-                                            blurRadius: 22,
-                                            spreadRadius: 2,
-                                            offset: const Offset(0, 6),
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.play_arrow_rounded,
-                                          color: Colors.white,
-                                          size: 46,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+    if (_introFinished) {
+      return shell;
+    }
 
-                                  const SizedBox(height: 24),
-
-                                  // Application Title with Optical Tracking
-                                  const Text(
-                                    'Watch2Gether',
-                                    style: TextStyle(
-                                      color: AppColors.textPrimary,
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.6,
-                                    ),
-                                  ),
-
-                                  const SizedBox(height: 6),
-
-                                  // Status Badge Pill
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.06),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.08),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(
-                                          width: 6,
-                                          height: 6,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: _progress >= 1.0
-                                                ? AppColors.liveIndicator
-                                                : AppColors.accentBright,
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: (_progress >= 1.0
-                                                        ? AppColors.liveIndicator
-                                                        : AppColors.accentBright)
-                                                    .withValues(alpha: 0.6),
-                                                blurRadius: 6,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          _progress >= 1.0
-                                              ? 'ONLINE & SYNCED'
-                                              : 'STARTING COMPANION',
-                                          style: const TextStyle(
-                                            color: AppColors.textSecondary,
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
-                                            letterSpacing: 0.8,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  const SizedBox(height: 32),
-
-                                  // Fluid Segmented Progress Filament
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Stack(
-                                      children: [
-                                        // Track
-                                        Container(
-                                          height: 3.5,
-                                          width: double.infinity,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.08),
-                                        ),
-                                        // Active Animated Filament
-                                        AnimatedFractionallySizedBox(
-                                          duration: const Duration(
-                                              milliseconds: 320),
-                                          curve: AppMotion.easeOut,
-                                          alignment: Alignment.centerLeft,
-                                          widthFactor: _progress.clamp(0.0, 1.0),
-                                          child: Container(
-                                            height: 3.5,
-                                            decoration: BoxDecoration(
-                                              gradient: const LinearGradient(
-                                                colors: [
-                                                  Color(0xFF6366F1),
-                                                  Color(0xFF06B6D4),
-                                                ],
-                                              ),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: const Color(0xFF6366F1)
-                                                      .withValues(alpha: 0.6),
-                                                  blurRadius: 8,
-                                                  spreadRadius: 1,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  const SizedBox(height: 18),
-
-                                  // Micro-spring Telemetry Text Transitions
-                                  AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 220),
-                                    switchInCurve: AppMotion.easeOut,
-                                    switchOutCurve: Curves.easeIn,
-                                    transitionBuilder: (child, animation) {
-                                      return FadeTransition(
-                                        opacity: animation,
-                                        child: SlideTransition(
-                                          position: Tween<Offset>(
-                                            begin: const Offset(0.0, 0.35),
-                                            end: Offset.zero,
-                                          ).animate(animation),
-                                          child: child,
-                                        ),
-                                      );
-                                    },
-                                    child: Text(
-                                      _statusMessage,
-                                      key: ValueKey<String>(_statusMessage),
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: AppColors.textPrimary,
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        letterSpacing: -0.2,
-                                      ),
-                                    ),
-                                  ),
-
-                                  const SizedBox(height: 4),
-
-                                  // Secondary Subtext Detail
-                                  AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 220),
-                                    transitionBuilder: (child, animation) {
-                                      return FadeTransition(
-                                        opacity: animation,
-                                        child: child,
-                                      );
-                                    },
-                                    child: Text(
-                                      _stepDetail,
-                                      key: ValueKey<String>(_stepDetail),
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        color: AppColors.textMuted,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w400,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        shell,
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: _timelineMs >= _revealStart,
+            child: CustomPaint(
+              painter: _ConvxIntroPainter(timelineMs: _timelineMs),
             ),
           ),
-        );
-      },
+        ),
+      ],
     );
+  }
+}
+
+class _ConvxIntroPainter extends CustomPainter {
+  final double timelineMs;
+
+  const _ConvxIntroPainter({required this.timelineMs});
+
+  static double _phase(double ms, double start, double end) {
+    if (end <= start) return ms >= end ? 1.0 : 0.0;
+    return ((ms - start) / (end - start)).clamp(0.0, 1.0);
+  }
+
+  static double _outCubic(double t) {
+    final inv = 1.0 - t;
+    return 1.0 - inv * inv * inv;
+  }
+
+  static double _inCubic(double t) => t * t * t;
+
+  static double _outBack(double t, [double overshoot = 1.4]) {
+    final u = t - 1.0;
+    return 1.0 + u * u * ((overshoot + 1.0) * u + overshoot);
+  }
+
+  static double _pulse(double localT) {
+    if (localT <= 0.0 || localT >= 1.0) return 0.0;
+    return math.sin(localT * math.pi);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    final cx = size.width / 2.0;
+    final cy = size.height / 2.0;
+    final center = Offset(cx, cy);
+    final shortSide = math.min(size.width, size.height);
+    final diagHalf = math.sqrt(cx * cx + cy * cy);
+
+    // Reveal hole cuts out from center outward during 1400..1700ms
+    final revealT = _outCubic(_phase(timelineMs, _SplashLoadingScreenState._revealStart, _SplashLoadingScreenState._totalMs));
+
+    if (revealT > 0.0) {
+      final holeRadius = diagHalf * 1.05 * revealT;
+      final clipPath = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(Offset.zero & size)
+        ..addOval(Rect.fromCircle(center: center, radius: holeRadius));
+      canvas.save();
+      canvas.clipPath(clipPath);
+    }
+
+    // Pure black Convx cold-start backdrop
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xFF000000),
+    );
+
+    final discEnter = _outBack(_phase(timelineMs, 0.0, 450.0));
+    final glyphEnter = _outBack(_phase(timelineMs, 100.0, 550.0));
+    final zoomT = _inCubic(_phase(timelineMs, _SplashLoadingScreenState._zoomStart, _SplashLoadingScreenState._zoomEnd));
+
+    // Double heartbeat pulses at 600ms & 850ms
+    double discPulse = 0.0;
+    double glyphPulse = 0.0;
+    for (final beatMs in _SplashLoadingScreenState._beatsMs) {
+      final pT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._pulseMs);
+      final pVal = _pulse(pT);
+      discPulse += pVal * 0.045;
+      glyphPulse += pVal * 0.095;
+
+      // Concentric Convx beat ripple expanding outward
+      final rT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._rippleMs);
+      if (rT > 0.0 && rT < 1.0 && zoomT < 0.35) {
+        final eased = _outCubic(rT);
+        final rippleRadius = (shortSide * 0.145) * (1.0 + eased * 1.45);
+        final rippleAlpha = ((1.0 - eased) * 0.42 * (1.0 - zoomT * 2.5)).clamp(0.0, 1.0);
+        if (rippleAlpha > 0.0) {
+          canvas.drawCircle(
+            center,
+            rippleRadius,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = (2.2 * (1.0 - eased)).clamp(0.6, 2.2)
+              ..color = Colors.white.withValues(alpha: rippleAlpha),
+          );
+        }
+      }
+    }
+
+    // White disc (shrinks/fades subtly under engulfing zoom, scales with discEnter + beat)
+    final baseDiscRadius = (shortSide * 0.145).clamp(44.0, 86.0);
+    final discRadius = baseDiscRadius * math.max(0.0, discEnter) * (1.0 + discPulse) * (1.0 + zoomT * 0.65);
+    final discFade = zoomT > 0.7 ? ((1.0 - zoomT) / 0.3).clamp(0.0, 1.0) : 1.0;
+
+    if (discRadius > 0.5 && discFade > 0.01) {
+      canvas.drawCircle(
+        center,
+        discRadius + 6.0,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.08 * (1.0 - zoomT))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12.0),
+      );
+      canvas.drawCircle(
+        center,
+        discRadius,
+        Paint()..color = Colors.white.withValues(alpha: discFade),
+      );
+    }
+
+    // Black monogram inside disc: spins -140 deg -> 0 on entry, twists +35 deg & zooms past screen corners
+    final zoomTarget = math.max(17.5, diagHalf / (baseDiscRadius * 0.22));
+    final glyphScale = math.max(0.0, glyphEnter) * (1.0 + glyphPulse) * (1.0 + zoomTarget * zoomT);
+    final enterAngleDeg = -140.0 * (1.0 - _outCubic(_phase(timelineMs, 100.0, 550.0)));
+    final zoomAngleDeg = 35.0 * zoomT;
+    final totalAngleRad = (enterAngleDeg + zoomAngleDeg) * math.pi / 180.0;
+
+    if (glyphScale > 0.01) {
+      canvas.save();
+      canvas.translate(cx, cy);
+      canvas.rotate(totalAngleRad);
+      canvas.scale(glyphScale);
+
+      final emblemSize = baseDiscRadius * 0.92;
+      final playPath = _buildWatchPlayMonogram(emblemSize);
+      canvas.drawPath(
+        playPath,
+        Paint()
+          ..color = const Color(0xFF000000)
+          ..style = PaintingStyle.fill
+          ..isAntiAlias = true,
+      );
+
+      canvas.restore();
+    }
+
+    if (revealT > 0.0) {
+      canvas.restore();
+    }
+  }
+
+  /// Geometric black emblem combining crisp rounded Play prism + twin sync chevrons.
+  static Path _buildWatchPlayMonogram(double r) {
+    final path = Path();
+    // Balanced studio play prism slightly right-weighted for optical center
+    final leftX = -r * 0.34;
+    final rightX = r * 0.50;
+    final topY = -r * 0.44;
+    final botY = r * 0.44;
+
+    path.moveTo(leftX + r * 0.06, topY);
+    path.quadraticBezierTo(leftX, topY - r * 0.03, leftX, topY + r * 0.08);
+    path.lineTo(leftX, botY - r * 0.08);
+    path.quadraticBezierTo(leftX, botY + r * 0.03, leftX + r * 0.06, botY);
+    path.lineTo(rightX - r * 0.06, r * 0.06);
+    path.quadraticBezierTo(rightX + r * 0.04, 0.0, rightX - r * 0.06, -r * 0.06);
+    path.close();
+
+    return path;
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConvxIntroPainter oldDelegate) {
+    return oldDelegate.timelineMs != timelineMs;
   }
 }

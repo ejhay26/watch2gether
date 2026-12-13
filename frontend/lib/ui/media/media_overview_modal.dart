@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
 import '../../services/api_service.dart';
+import '../../services/settings_service.dart';
 import '../components/app_toast.dart';
+import '../components/liquid_glass.dart';
 import '../auth/auth_guard.dart';
 import '../player/player_screen.dart';
 
@@ -370,6 +372,45 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     }
   }
 
+  List<Widget> _buildMinimalMetaSegments(MediaItem media, String ratingSrc, String rating) {
+    final segments = <Widget>[
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 15),
+          const SizedBox(width: 4),
+          Text(
+            '$rating $ratingSrc',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    ];
+
+    void addDotText(String value, {Color color = AppColors.textSecondary, FontWeight weight = FontWeight.w500}) {
+      segments.add(const Text('·', style: TextStyle(color: Colors.white38, fontSize: 13, fontWeight: FontWeight.bold)));
+      segments.add(Text(value, style: TextStyle(color: color, fontSize: 12, fontWeight: weight)));
+    }
+
+    if (media.year != null && media.year!.isNotEmpty) {
+      addDotText(media.year!);
+    }
+    if (!_isSeries && media.duration != null && media.duration!.isNotEmpty) {
+      addDotText(media.duration!);
+    } else if (_isSeries && _isAnime) {
+      addDotText('${media.seasons?.length ?? 1} Seasons', color: AppColors.accentBright, weight: FontWeight.w600);
+    }
+    if (media.ageRating != null && media.ageRating!.isNotEmpty) {
+      addDotText(media.ageRating!, color: Colors.white70, weight: FontWeight.w700);
+    }
+    addDotText(media.quality ?? '1080p', color: AppColors.textSecondary, weight: FontWeight.w600);
+    return segments;
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = _details ?? widget.item;
@@ -380,431 +421,308 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final isMobile = screenWidth < 550;
     final contentPadding = isMobile ? 16.0 : 28.0;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: isMobile
-          ? EdgeInsets.only(top: MediaQuery.of(context).padding.top + 20)
-          : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Center(
-        child: Container(
-          width: 820,
-          constraints: BoxConstraints(
-            maxHeight: isMobile
-                ? MediaQuery.of(context).size.height * 0.92
-                : MediaQuery.of(context).size.height * 0.9,
-          ),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: isMobile
-                ? const BorderRadius.vertical(top: Radius.circular(AppRadii.sheet))
-                : BorderRadius.circular(AppRadii.lg),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.85),
-                blurRadius: 40,
-                offset: const Offset(0, 15),
+    bool useGlass = false;
+    try {
+      useGlass = Provider.of<SettingsService>(context).liquidGlass;
+    } catch (_) {}
+
+    final cardRadius = isMobile ? 26.0 : 22.0;
+
+    final innerContent = SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Seamless Edge-to-Edge Backdrop + Editorial Dissolve + Close Action
+          Stack(
+            children: [
+              AspectRatio(
+                aspectRatio: isMobile ? 16 / 9.5 : 16 / 7,
+                child: bannerUrl.isNotEmpty
+                    ? Image.network(
+                        bannerUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(color: AppColors.surface),
+                      )
+                    : Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              AppColors.accent.withValues(alpha: 0.25),
+                              AppColors.surface,
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.28),
+                        Colors.transparent,
+                        AppColors.surface.withValues(alpha: 0.88),
+                        AppColors.surface,
+                      ],
+                      stops: const [0.0, 0.34, 0.80, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 12,
+                right: 12,
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                      ),
+                      child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: contentPadding,
+                right: contentPadding,
+                bottom: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      media.title,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: isMobile ? 21 : 26,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                        height: 1.15,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: _buildMinimalMetaSegments(media, ratingSrc, rating),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-          child: ClipRRect(
-            borderRadius: isMobile
-                ? const BorderRadius.vertical(top: Radius.circular(AppRadii.sheet))
-                : BorderRadius.circular(AppRadii.lg),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isMobile)
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4.5,
-                        margin: const EdgeInsets.only(top: 8, bottom: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(2.5),
+
+          // Action Buttons (Minimalist Solid Pill + Translucent Glass Action)
+          Padding(
+            padding: EdgeInsets.fromLTRB(contentPadding, 14, contentPadding, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                        label: const Text(
+                          'Play Solo',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onPressed: _isLaunchingPlayer ? null : () => _playMedia(createRoom: false),
                       ),
                     ),
-                  // Top Banner with Backdrop + Gradient + Close Button
-                  Stack(
-                    children: [
-                      AspectRatio(
-                        aspectRatio: isMobile ? 16 / 9 : 16 / 7,
-                        child: bannerUrl.isNotEmpty
-                            ? Image.network(
-                                bannerUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(color: AppColors.surface),
-                              )
-                            : Container(color: AppColors.surface),
-                      ),
-
-                      // Gradient overlays
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.black.withOpacity(0.4),
-                                Colors.transparent,
-                                AppColors.surface.withOpacity(0.8),
-                                AppColors.surface,
-                              ],
-                              stops: const [0.0, 0.3, 0.8, 1.0],
-                            ),
-                          ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: Colors.white.withValues(alpha: 0.06),
+                          side: BorderSide(color: Colors.white.withValues(alpha: 0.16), width: 1.0),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
-                      ),
-
-                      // Close Button
-                      Positioned(
-                        top: 14,
-                        right: 14,
-                        child: CircleAvatar(
-                          backgroundColor: Colors.black.withOpacity(0.65),
-                          radius: 17,
-                          child: IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white, size: 17),
-                            padding: EdgeInsets.zero,
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
+                        icon: const Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 18),
+                        label: const Text(
+                          'Watch Together',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
+                        onPressed: _isLaunchingPlayer
+                            ? null
+                            : () {
+                                AuthGuard.runGuarded(
+                                  context,
+                                  message: 'Sign in to host a synchronized Watch Party with friends.',
+                                  onAuthorized: () => _playMedia(createRoom: true),
+                                );
+                              },
                       ),
+                    ),
+                    if (_isLaunchingPlayer) ...[
+                      const SizedBox(width: 10),
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+                      ),
+                    ],
+                  ],
+                ),
 
-                      // Title & Badges overlaid at bottom of banner
-                      Positioned(
-                        left: contentPadding,
-                        right: contentPadding,
-                        bottom: 12,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              media.title,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: isMobile ? 20 : 26,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
+                if (_servers.isNotEmpty || _isLoadingServers) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 34,
+                    child: _isLoadingServers && _servers.isEmpty
+                        ? const Row(
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
                               ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 8),
-
-                            // Meta row: Rating + Source, Year, Duration/Seasons, Quality (unified pill geometry)
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                // Rating + Source badge
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Checking available sources...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _servers.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 8),
+                            itemBuilder: (ctx, idx) {
+                              final srv = _servers[idx];
+                              final selected = _selectedServer?.id == srv.id;
+                              return AnimatedPressable(
+                                onTap: () => setState(() => _selectedServer = srv),
+                                child: AnimatedContainer(
+                                  duration: AppMotion.fast,
+                                  curve: AppMotion.easeOut,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                   decoration: BoxDecoration(
-                                    color: Colors.amber.withValues(alpha: 0.16),
+                                    color: selected
+                                        ? AppColors.accent.withValues(alpha: 0.22)
+                                        : AppColors.surfaceElevated,
                                     borderRadius: BorderRadius.circular(AppRadii.pill),
-                                    border: Border.all(color: Colors.amber.withValues(alpha: 0.38)),
+                                    border: Border.all(
+                                      color: selected
+                                          ? AppColors.accent
+                                          : Colors.white.withValues(alpha: 0.10),
+                                    ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
-                                      const SizedBox(width: 4),
+                                      if (srv.flag != null && srv.flag!.isNotEmpty) ...[
+                                        Text(srv.flag!, style: const TextStyle(fontSize: 12)),
+                                        const SizedBox(width: 5),
+                                      ],
                                       Text(
-                                        '$ratingSrc $rating',
-                                        style: const TextStyle(
-                                          color: Colors.amber,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
+                                        srv.name,
+                                        style: TextStyle(
+                                          color: selected ? Colors.white : AppColors.textSecondary,
+                                          fontSize: 11.5,
+                                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
-
-                                if (media.year != null && media.year!.isNotEmpty)
-                                  Text(
-                                    media.year!,
-                                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
-                                  ),
-
-                                // Movie runtime OR Series season count
-                                if (!_isSeries && media.duration != null && media.duration!.isNotEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.08),
-                                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                                    ),
-                                    child: Text(
-                                      media.duration!,
-                                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-                                    ),
-                                  )
-                                else if (_isSeries && _isAnime)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.accent.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                                    ),
-                                    child: Text(
-                                      '${media.seasons?.length ?? 1} Seasons',
-                                      style: const TextStyle(color: AppColors.accent, fontSize: 11, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-
-                                // Age Rating badge (e.g. PG-13, R, 16+, TV-MA)
-                                if (media.ageRating != null && media.ageRating!.isNotEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.redAccent.withValues(alpha: 0.16),
-                                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                                      border: Border.all(color: Colors.redAccent.withValues(alpha: 0.45)),
-                                    ),
-                                    child: Text(
-                                      media.ageRating!,
-                                      style: const TextStyle(
-                                        color: Colors.redAccent,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.5,
-                                      ),
-                                    ),
-                                  ),
-
-                                // Quality badge
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.05),
-                                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                                    border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                                  ),
-                                  child: Text(
-                                    media.quality ?? '1080p HD',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // Action Buttons (Play Solo + Watch Together + Sub/Dub)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(contentPadding, 14, contentPadding, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Main Action Buttons Row (Responsive with Expanded to guarantee ZERO overflow)
-                        Row(
-                          children: [
-                            // Play Solo Button
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.white,
-                                  foregroundColor: Colors.black,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.md)),
-                                ),
-                                icon: const Icon(Icons.play_arrow_rounded, size: 22),
-                                label: const Text(
-                                  'Play Solo',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onPressed: _isLaunchingPlayer ? null : () => _playMedia(createRoom: false),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-
-                            // Watch Together Button
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.accent,
-                                  side: const BorderSide(color: AppColors.accent, width: 1.5),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.md)),
-                                ),
-                                icon: const Icon(Icons.group_add_rounded, size: 19),
-                                label: const Text(
-                                  'Watch Together',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onPressed: _isLaunchingPlayer
-                                    ? null
-                                    : () {
-                                        AuthGuard.runGuarded(
-                                          context,
-                                          message: 'Sign in to host a synchronized Watch Party with friends.',
-                                          onAuthorized: () => _playMedia(createRoom: true),
-                                        );
-                                      },
-                              ),
-                            ),
-
-                            if (_isLaunchingPlayer) ...[
-                              const SizedBox(width: 10),
-                              const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
-                              ),
-                            ],
-                          ],
-                        ),
-
-                        // Selectable Source / Dub Pill Strip
-                        if (_servers.isNotEmpty || _isLoadingServers) ...[
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            height: 34,
-                            child: _isLoadingServers && _servers.isEmpty
-                                ? Row(
-                                    children: [
-                                      const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Expanded(
-                                        child: Text(
-                                          'Checking available sources...',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : ListView.separated(
-                                    scrollDirection: Axis.horizontal,
-                                    itemCount: _servers.length,
-                                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                                    itemBuilder: (ctx, idx) {
-                                      final srv = _servers[idx];
-                                      final selected = _selectedServer?.id == srv.id;
-                                      return AnimatedPressable(
-                                        onTap: () => setState(() => _selectedServer = srv),
-                                        child: AnimatedContainer(
-                                          duration: AppMotion.fast,
-                                          curve: AppMotion.easeOut,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      if (srv.badge != null && srv.badge!.isNotEmpty) ...[
+                                        const SizedBox(width: 5),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                           decoration: BoxDecoration(
-                                            color: selected
-                                                ? AppColors.accent.withValues(alpha: 0.22)
-                                                : AppColors.surfaceElevated,
+                                            color: AppColors.accent.withValues(alpha: 0.20),
                                             borderRadius: BorderRadius.circular(AppRadii.pill),
-                                            border: Border.all(
-                                              color: selected
-                                                  ? AppColors.accent
-                                                  : Colors.white.withValues(alpha: 0.10),
+                                          ),
+                                          child: Text(
+                                            srv.badge!,
+                                            style: const TextStyle(
+                                              color: AppColors.accentBright,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (srv.flag != null && srv.flag!.isNotEmpty) ...[
-                                                Text(srv.flag!, style: const TextStyle(fontSize: 12)),
-                                                const SizedBox(width: 5),
-                                              ],
-                                              Text(
-                                                srv.name,
-                                                style: TextStyle(
-                                                  color: selected ? Colors.white : AppColors.textSecondary,
-                                                  fontSize: 11.5,
-                                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                                ),
-                                              ),
-                                              if (srv.badge != null && srv.badge!.isNotEmpty) ...[
-                                                const SizedBox(width: 5),
-                                                Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                                  decoration: BoxDecoration(
-                                                    color: AppColors.accent.withValues(alpha: 0.20),
-                                                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                                                  ),
-                                                  child: Text(
-                                                    srv.badge!,
-                                                    style: const TextStyle(
-                                                      color: AppColors.accentBright,
-                                                      fontSize: 9.5,
-                                                      fontWeight: FontWeight.w700,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
                                         ),
-                                      );
-                                    },
+                                      ],
+                                    ],
                                   ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  // Overview Description & Genres
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: contentPadding),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          media.overview ?? 'No description available for this title.',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Genres Badges (consistent capsule pills)
-                        if (media.genres != null && media.genres!.isNotEmpty)
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: media.genres!.map((genre) {
-                              return Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                                  border: Border.all(color: AppColors.surfaceBorder),
-                                ),
-                                child: Text(
-                                  genre,
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500),
                                 ),
                               );
-                            }).toList(),
+                            },
                           ),
-                      ],
-                    ),
                   ),
+                ],
+              ],
+            ),
+          ),
+
+          // Overview & Subtle Tags
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: contentPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  media.overview ?? 'No description available for this title.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.72),
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
+                ),
+                if (media.genres != null && media.genres!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: media.genres!.map((genre) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                        ),
+                        child: Text(
+                          genre,
+                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.w500),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ],
+            ),
+          ),
 
                   // TV Series: Season Dropdown + Episode Grid
                   if (_isSeries) ...[
@@ -940,10 +858,59 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                   SizedBox(height: isMobile ? MediaQuery.of(context).padding.bottom + 16 : 16),
                 ],
               ),
+    );
+
+    final Widget modalShell = useGlass
+        ? LiquidGlassCard(
+            width: 820,
+            borderRadius: cardRadius,
+            forceLiquidGlass: true,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: isMobile
+                    ? MediaQuery.of(context).size.height * 0.92
+                    : MediaQuery.of(context).size.height * 0.9,
+              ),
+              child: innerContent,
             ),
-          ),
-        ),
-      ),
+          )
+        : Container(
+            width: 820,
+            constraints: BoxConstraints(
+              maxHeight: isMobile
+                  ? MediaQuery.of(context).size.height * 0.92
+                  : MediaQuery.of(context).size.height * 0.9,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: isMobile
+                  ? BorderRadius.vertical(top: Radius.circular(cardRadius))
+                  : BorderRadius.circular(cardRadius),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.85),
+                  blurRadius: 40,
+                  offset: const Offset(0, 15),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: isMobile
+                  ? BorderRadius.vertical(top: Radius.circular(cardRadius))
+                  : BorderRadius.circular(cardRadius),
+              child: innerContent,
+            ),
+          );
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
+      insetPadding: isMobile
+          ? EdgeInsets.only(top: MediaQuery.of(context).padding.top + 20)
+          : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: Center(child: modalShell),
     );
   }
 }

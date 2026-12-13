@@ -8,7 +8,7 @@ class AppToast {
     BuildContext context,
     String message, {
     ToastType type = ToastType.info,
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 4),
     String? actionLabel,
     VoidCallback? onAction,
   }) {
@@ -27,7 +27,7 @@ class AppToast {
       case ToastType.error:
         iconColor = const Color(0xFFFF4757);
         iconData = Icons.error_rounded;
-        borderColor = const Color(0xFFFF4757).withValues(alpha: 0.4);
+        borderColor = const Color(0xFFFF4757).withValues(alpha: 0.45);
         break;
       case ToastType.warning:
         iconColor = const Color(0xFFFFA502);
@@ -46,7 +46,8 @@ class AppToast {
 
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth > 640;
-    final horizontalMargin = isDesktop ? (screenWidth - 480) / 2 : 16.0;
+    final isNarrow = screenWidth < 520;
+    final horizontalMargin = isDesktop ? (screenWidth - 520) / 2 : 14.0;
 
     late OverlayEntry entry;
     entry = OverlayEntry(
@@ -59,66 +60,97 @@ class AppToast {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xF516151A),
+              color: const Color(0xF5141722),
               borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(color: borderColor, width: 1.2),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  blurRadius: 20,
+                  color: Colors.black.withValues(alpha: 0.65),
+                  blurRadius: 22,
                   offset: const Offset(0, 8),
                 ),
               ],
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(iconData, color: iconColor, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    message,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.2,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: iconColor.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(iconData, color: iconColor, size: 19),
                     ),
-                  ),
-                ),
-                if (actionLabel != null && onAction != null) ...[
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      if (entry.mounted) entry.remove();
-                      onAction();
-                    },
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.accentBright,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        child: SingleChildScrollView(
+                          child: Text(
+                            message,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              height: 1.4,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.1,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                    child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  ),
-                ] else ...[
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: () {
-                      if (entry.mounted) entry.remove();
-                    },
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: Icon(Icons.close_rounded, color: Colors.white38, size: 16),
+                    if (!isNarrow && actionLabel != null && onAction != null) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          if (entry.mounted) entry.remove();
+                          onAction();
+                        },
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.accentBright,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                        ),
+                        child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      onTap: () {
+                        if (entry.mounted) entry.remove();
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.close_rounded, color: Colors.white38, size: 16),
+                      ),
+                    ),
+                  ],
+                ),
+                if (isNarrow && actionLabel != null && onAction != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () {
+                        if (entry.mounted) entry.remove();
+                        onAction();
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.accentBright,
+                        backgroundColor: AppColors.accent.withValues(alpha: 0.14),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                      ),
+                      child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
                     ),
                   ),
                 ],

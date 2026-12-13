@@ -67,6 +67,83 @@ type tmdbListResponse struct {
 	Results []tmdbItem `json:"results"`
 }
 
+func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.MediaType, seen map[string]bool) []model.MediaItem {
+	var items []model.MediaItem
+	bannerBase := strings.Replace(c.imageBase, "/w500", "/w780", 1)
+	if seen == nil {
+		seen = make(map[string]bool)
+	}
+	for _, item := range results {
+		if item.MediaType != "" && item.MediaType != "movie" && item.MediaType != "tv" {
+			continue
+		}
+		title := item.Title
+		if title == "" {
+			title = item.Name
+		}
+		if title == "" {
+			continue
+		}
+
+		mType := fallbackType
+		if item.MediaType == "tv" {
+			mType = model.MediaTypeTV
+		} else if item.MediaType == "movie" {
+			mType = model.MediaTypeMovie
+		} else if item.FirstAirDate != "" && item.ReleaseDate == "" {
+			mType = model.MediaTypeTV
+		}
+
+		id := fmt.Sprintf("tmdb-%s-%d", mType, item.ID)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+
+		poster := "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&q=80"
+		if item.PosterPath != "" {
+			poster = c.imageBase + item.PosterPath
+		}
+
+		banner := poster
+		if item.BackdropPath != "" {
+			banner = bannerBase + item.BackdropPath
+		}
+
+		year := item.ReleaseDate
+		if year == "" {
+			year = item.FirstAirDate
+		}
+		if len(year) >= 4 {
+			year = year[:4]
+		}
+
+		rating := "7.5"
+		if item.VoteAverage > 0 {
+			rating = fmt.Sprintf("%.1f", item.VoteAverage)
+		}
+
+		overview := item.Overview
+		if overview == "" {
+			overview = fmt.Sprintf("Stream %s on Watch2Gether.", title)
+		}
+
+		items = append(items, model.MediaItem{
+			ID:           id,
+			Title:        title,
+			Type:         mType,
+			Poster:       poster,
+			Banner:       banner,
+			Year:         year,
+			Rating:       rating,
+			RatingSource: "TMDB",
+			Quality:      "1080p HD",
+			Overview:     overview,
+		})
+	}
+	return items
+}
+
 func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error) {
 	var items []model.MediaItem
 	seen := make(map[string]bool)
@@ -80,77 +157,82 @@ func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, err
 			defer resp.Body.Close()
 			var res tmdbListResponse
 			if err := json.NewDecoder(resp.Body).Decode(&res); err == nil {
-				for _, item := range res.Results {
-					if item.MediaType != "" && item.MediaType != "movie" && item.MediaType != "tv" {
-						continue
-					}
-					title := item.Title
-					if title == "" {
-						title = item.Name
-					}
-					if title == "" {
-						continue
-					}
-
-					mType := model.MediaTypeMovie
-					if item.MediaType == "tv" {
-						mType = model.MediaTypeTV
-					}
-
-					id := fmt.Sprintf("tmdb-%s-%d", mType, item.ID)
-					if seen[id] {
-						continue
-					}
-					seen[id] = true
-
-					poster := ""
-					if item.PosterPath != "" {
-						poster = c.imageBase + item.PosterPath
-					} else {
-						poster = "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&q=80"
-					}
-
-					banner := poster
-					if item.BackdropPath != "" {
-						banner = c.imageBase + item.BackdropPath
-					}
-
-					year := item.ReleaseDate
-					if year == "" {
-						year = item.FirstAirDate
-					}
-					if len(year) >= 4 {
-						year = year[:4]
-					}
-
-					rating := "7.5"
-					if item.VoteAverage > 0 {
-						rating = fmt.Sprintf("%.1f", item.VoteAverage)
-					}
-
-					overview := item.Overview
-					if overview == "" {
-						overview = fmt.Sprintf("Stream %s on WatchHub.", title)
-					}
-
-					items = append(items, model.MediaItem{
-						ID:           id,
-						Title:        title,
-						Type:         mType,
-						Poster:       poster,
-						Banner:       banner,
-						Year:         year,
-						Rating:       rating,
-						RatingSource: "TMDB",
-						Quality:      "1080p HD",
-						Overview:     overview,
-					})
-				}
+				items = append(items, c.mapTMDBItems(res.Results, model.MediaTypeMovie, seen)...)
 			}
 		}
 	}
 
 	return items, nil
+}
+
+// GetDiscoverCategory fetches paginated TMDB discovery shelves for lazy infinite home scrolling.
+func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string, page int) ([]model.MediaItem, error) {
+	if page < 1 {
+		page = 1
+	}
+
+	path := ""
+	fallbackType := model.MediaTypeMovie
+	switch strings.ToLower(strings.TrimSpace(category)) {
+	case "popular_movies":
+		path = "/discover/movie?sort_by=popularity.desc"
+	case "top_rated_movies":
+		path = "/discover/movie?sort_by=vote_average.desc&vote_count.gte=400"
+	case "action_thrillers":
+		path = "/discover/movie?with_genres=28,53&sort_by=popularity.desc"
+	case "scifi_fantasy":
+		path = "/discover/movie?with_genres=878,14&sort_by=popularity.desc"
+	case "comedy_hits":
+		path = "/discover/movie?with_genres=35&sort_by=popularity.desc"
+	case "horror_nights":
+		path = "/discover/movie?with_genres=27&sort_by=popularity.desc"
+	case "animation_picks":
+		path = "/discover/movie?with_genres=16&sort_by=popularity.desc"
+	case "family_favorites":
+		path = "/discover/movie?with_genres=10751&sort_by=popularity.desc"
+	case "documentaries":
+		path = "/discover/movie?with_genres=99&sort_by=popularity.desc"
+	case "popular_tv":
+		path = "/discover/tv?sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	case "top_rated_tv":
+		path = "/discover/tv?sort_by=vote_average.desc&vote_count.gte=250"
+		fallbackType = model.MediaTypeTV
+	case "drama_series":
+		path = "/discover/tv?with_genres=18&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	case "anime_series":
+		path = "/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	default:
+		path = "/trending/all/week"
+	}
+
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	endpoint := fmt.Sprintf("%s%s%sapi_key=%s&page=%d", c.baseURL, path, sep, c.getKey(), page)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tmdb discover returned status %d", resp.StatusCode)
+	}
+
+	var res tmdbListResponse
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+	return c.mapTMDBItems(res.Results, fallbackType, nil), nil
 }
 
 func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.MediaItem, error) {

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/settings_service.dart';
 import '../components/liquid_glass.dart';
+import '../components/subtitle_adjustment_controls.dart';
 
 class PlaybackSettingsScreen extends StatelessWidget {
   const PlaybackSettingsScreen({super.key});
@@ -257,84 +258,10 @@ class PlaybackSettingsScreen extends StatelessWidget {
                       ),
                       const Divider(color: Colors.white10, height: 16),
 
-                      // Font size slider
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Font Size', style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                          Text('${settings.subtitleFontSize.round()}px', style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      SliderTheme(
-                        data: SliderThemeData(
-                          activeTrackColor: Colors.amberAccent,
-                          inactiveTrackColor: Colors.white12,
-                          thumbColor: Colors.amberAccent,
-                          trackHeight: 3,
-                        ),
-                        child: Slider(
-                          value: settings.subtitleFontSize.clamp(14.0, 32.0),
-                          min: 14,
-                          max: 32,
-                          divisions: 9,
-                          onChanged: (val) => settings.setSubtitleFontSize(val),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Background Opacity
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Background Box Opacity', style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                          Text('${(settings.subtitleBackgroundOpacity * 100).round()}%', style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      SliderTheme(
-                        data: SliderThemeData(
-                          activeTrackColor: Colors.amberAccent,
-                          inactiveTrackColor: Colors.white12,
-                          thumbColor: Colors.amberAccent,
-                          trackHeight: 3,
-                        ),
-                        child: Slider(
-                          value: settings.subtitleBackgroundOpacity.clamp(0.0, 1.0),
-                          min: 0.0,
-                          max: 1.0,
-                          divisions: 10,
-                          onChanged: (val) => settings.setSubtitleBackgroundOpacity(val),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Live Subtitle Preview Box
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0F111A),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.white10),
-                        ),
-                        alignment: Alignment.center,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: settings.subtitleBackgroundOpacity),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'Sample Subtitle Preview [CC]',
-                            style: TextStyle(
-                              color: Color(settings.subtitleTextColor),
-                              fontSize: settings.subtitleFontSize,
-                              fontWeight: FontWeight.w600,
-                              shadows: const [
-                                Shadow(blurRadius: 3, color: Colors.black, offset: Offset(1, 1)),
-                              ],
-                            ),
-                          ),
-                        ),
+                      SubtitleAdjustmentControls(
+                        settings: settings,
+                        accentColor: Colors.amberAccent,
+                        showPreview: true,
                       ),
                     ],
                   ),

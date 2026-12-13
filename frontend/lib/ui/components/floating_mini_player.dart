@@ -12,15 +12,21 @@ class FloatingMiniPlayer extends StatelessWidget {
     required this.playbackService,
   });
 
-  void _restoreFromFloating(BuildContext context) {
+  static void restoreToPlayer(
+    BuildContext context,
+    PlaybackService playbackService, {
+    bool startInFullscreen = false,
+  }) {
     final player = playbackService.player;
     final controller = playbackService.controller;
+    if (player == null || controller == null) return;
     final mediaId = playbackService.mediaId ?? "";
     final epId = playbackService.episodeId;
     final title = playbackService.title ?? "";
     final subtitle = playbackService.subtitle;
     final streamUrl = playbackService.streamUrl ?? "";
     final streamResult = playbackService.streamResult;
+    final audioTrack = playbackService.audioTrack;
 
     playbackService.restore();
 
@@ -35,7 +41,8 @@ class FloatingMiniPlayer extends StatelessWidget {
           streamResult: streamResult,
           existingPlayer: player,
           existingController: controller,
-          initialAudioTrack: playbackService.audioTrack,
+          initialAudioTrack: audioTrack,
+          startInFullscreen: startInFullscreen,
         ),
       ),
     );
@@ -83,7 +90,7 @@ class FloatingMiniPlayer extends StatelessWidget {
           children: [
             // Video surface - tap to restore full screen player
             GestureDetector(
-              onTap: () => _restoreFromFloating(context),
+              onTap: () => FloatingMiniPlayer.restoreToPlayer(context, playbackService),
               child: Video(
                 controller: playbackService.controller!,
                 controls: NoVideoControls,
@@ -121,7 +128,11 @@ class FloatingMiniPlayer extends StatelessWidget {
                     const SizedBox(width: 4),
                     // Expand / Restore button
                     InkWell(
-                      onTap: () => _restoreFromFloating(context),
+                      onTap: () => FloatingMiniPlayer.restoreToPlayer(
+                        context,
+                        playbackService,
+                        startInFullscreen: true,
+                      ),
                       borderRadius: BorderRadius.circular(12),
                       child: Container(
                         padding: const EdgeInsets.all(4),

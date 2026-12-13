@@ -41,6 +41,7 @@ class PlayerScreen extends StatefulWidget {
   final bool isPartySynced;
   final String? initialAudioTrack;
   final String? initialServerId;
+  final bool startInFullscreen;
 
   const PlayerScreen({
     super.key,
@@ -57,17 +58,31 @@ class PlayerScreen extends StatefulWidget {
     this.isPartySynced = true,
     this.initialAudioTrack,
     this.initialServerId,
+    this.startInFullscreen = false,
   });
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _pipChannel = MethodChannel('watch2gether/pip');
-  bool _alwaysFloatOnAndroid = false;
   late final Player _player;
   late final VideoController _controller;
+  late final AnimationController _fullscreenAnimController;
+  SettingsService? _settingsService;
+  PlaybackService? _playbackService;
+  double _lastAppliedSubDelay = 0.0;
+  bool _wasInAndroidPip = false;
+  bool _isFullscreenTransition = false;
+  bool _enteringFullscreen = true;
+
+  // Per-film transient playback session state (preserved on server switches, reset on film change)
+  double _playbackSpeed = 1.0;
+  models.SubtitleTrack? _activeOnlineSubtitle;
+  String? _uploadedSubName;
+  String? _uploadedSubContent;
 
   late String _currentStreamUrl;
   late String _currentTitle;
@@ -135,6 +150,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _fullscreenAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      value: 1.0,
+    );
     _currentStreamUrl = widget.streamUrl;
     _currentTitle = widget.title;
     _currentSubtitle = widget.subtitle;
@@ -149,10 +169,28 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (widget.existingPlayer != null && widget.existingController != null) {
       _player = widget.existingPlayer!;
       _controller = widget.existingController!;
+      _playbackSpeed = _player.state.rate;
     } else {
       _player = Player();
       _controller = VideoController(_player);
       _openMedia(_currentStreamUrl, headers: widget.streamResult?.headers);
+    }
+
+    _settingsService = Provider.of<SettingsService>(context, listen: false);
+    _playbackService = Provider.of<PlaybackService>(context, listen: false);
+    _lastAppliedSubDelay = _settingsService!.subtitleDelaySeconds;
+    _wasInAndroidPip = _playbackService!.isInAndroidPip;
+    _settingsService!.addListener(_onSettingsChanged);
+    _playbackService!.addListener(_onPlaybackPipChanged);
+    _syncAutoPip();
+    _applySubtitleDelay(_lastAppliedSubDelay);
+
+    if (widget.startInFullscreen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isFullscreen) {
+          _setFullscreenAnimated(true);
+        }
+      });
     }
 
     _player.stream.buffering.listen((buffering) {
@@ -204,6 +242,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     _player.stream.playing.listen((playing) {
       if (mounted) {
+        _syncAutoPip();
         if (playing) {
           if (_controlsVisible) {
             _startHideControlsTimer();
@@ -269,7 +308,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _openMedia(String url, {Map<String, String>? headers}) async {
+  Future<void> _openMedia(String url, {Map<String, String>? headers, bool play = true}) async {
     if (!_isPlayableMediaUrl(url)) {
       if (mounted) {
         AppToast.show(
@@ -283,7 +322,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _bufferingWatchdog?.cancel();
     await _configureNativePlayer();
     await _player.stop();
-    await _player.open(Media(url, httpHeaders: headers));
+    await _player.open(Media(url, httpHeaders: headers), play: play);
+    await _applySubtitleDelay(_settingsService?.subtitleDelaySeconds ?? 0.0);
 
     if (!mounted) return;
     final roomService = Provider.of<RoomService>(context, listen: false);
@@ -295,6 +335,130 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         _currentEpisodeId ?? widget.episodeId ?? '',
         headers: headers,
       );
+    }
+  }
+
+  void _onSettingsChanged() {
+    final svc = _settingsService;
+    if (!mounted || svc == null) return;
+    if ((svc.subtitleDelaySeconds - _lastAppliedSubDelay).abs() > 0.01) {
+      _lastAppliedSubDelay = svc.subtitleDelaySeconds;
+      _applySubtitleDelay(svc.subtitleDelaySeconds);
+    }
+    _syncAutoPip();
+  }
+
+  void _onPlaybackPipChanged() {
+    final pSvc = _playbackService;
+    if (!mounted || pSvc == null) return;
+    final nowInPip = pSvc.isInAndroidPip;
+    final wasInPip = _wasInAndroidPip;
+    _wasInAndroidPip = nowInPip;
+
+    if (wasInPip != nowInPip) {
+      setState(() {});
+      // User tapped PiP to expand back into app: transition smoothly into landscape fullscreen
+      if (wasInPip && !nowInPip && !_isFullscreen && (_player.state.playing || _isBuffering)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_isFullscreen) {
+            _setFullscreenAnimated(true);
+          }
+        });
+      }
+    }
+  }
+
+  void _syncAutoPip() {
+    final autoOn = _settingsService?.autoPipEnabled ?? true;
+    final active = _player.state.playing || _isBuffering;
+    _playbackService?.syncAndroidAutoPip(autoOn && active);
+  }
+
+  Future<void> _applySubtitleDelay(double delaySec) async {
+    if (_player.platform is NativePlayer) {
+      try {
+        await (_player.platform as NativePlayer).setProperty(
+          'sub-delay',
+          delaySec.toStringAsFixed(2),
+        );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _applyPlaybackSpeed(double rate) async {
+    setState(() => _playbackSpeed = rate);
+    await _player.setRate(rate);
+  }
+
+  void _resetPerFilmSessionState() {
+    _playbackSpeed = 1.0;
+    _player.setRate(1.0);
+    _activeOnlineSubtitle = null;
+    _uploadedSubName = null;
+    _uploadedSubContent = null;
+    _currentSubtitleTrack = 'Off';
+  }
+
+  /// Switches streams mid-playback (mirror/quality/audio change) while restoring exact
+  /// timestamp, playing/paused state, active subtitle, and current film's playback speed.
+  Future<void> _openMediaPreservingSession(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    final savedPos = _player.state.position;
+    final wasPlaying = _player.state.playing;
+    final savedSpeed = _playbackSpeed;
+    final savedSubLabel = _currentSubtitleTrack;
+    final savedOnlineSub = _activeOnlineSubtitle;
+    final savedUploadName = _uploadedSubName;
+    final savedUploadContent = _uploadedSubContent;
+
+    await _openMedia(url, headers: headers, play: wasPlaying);
+    if (!mounted) return;
+
+    // Wait briefly for new media header/duration so seek lands accurately on mobile & desktop
+    if (_player.state.duration == Duration.zero) {
+      final completer = Completer<void>();
+      late StreamSubscription<Duration> sub;
+      sub = _player.stream.duration.listen((dur) {
+        if (dur > Duration.zero && !completer.isCompleted) {
+          completer.complete();
+        }
+      });
+      await completer.future.timeout(const Duration(seconds: 4), onTimeout: () {});
+      await sub.cancel();
+    }
+    if (!mounted) return;
+
+    if (savedPos > Duration.zero) {
+      await _player.seek(savedPos);
+    }
+    if ((savedSpeed - 1.0).abs() > 0.01) {
+      await _player.setRate(savedSpeed);
+    }
+    await _applySubtitleDelay(_settingsService?.subtitleDelaySeconds ?? 0.0);
+    _refreshAudioTracks();
+
+    if (savedUploadName != null && savedUploadContent != null) {
+      await _applyUploadedSubtitle(savedUploadName, savedUploadContent, silent: true);
+    } else if (savedOnlineSub != null) {
+      await _selectOnlineSubtitle(savedOnlineSub, silent: true);
+    } else if (savedSubLabel != 'Off' && savedSubLabel.isNotEmpty) {
+      await Future.delayed(const Duration(milliseconds: 250));
+      if (!mounted) return;
+      _refreshAudioTracks();
+      if (_availableSubtitles.contains(savedSubLabel)) {
+        await _switchSubtitle(savedSubLabel, silent: true);
+      } else {
+        final baseLang = savedSubLabel.split(' ').first.toLowerCase();
+        final fallback = _availableSubtitles.firstWhere(
+          (s) => s.toLowerCase() != 'off' && s.toLowerCase().contains(baseLang),
+          orElse: () => '',
+        );
+        if (fallback.isNotEmpty) {
+          await _switchSubtitle(fallback, silent: true);
+        }
+      }
     }
   }
 
@@ -322,7 +486,80 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } catch (_) {}
   }
 
+  void _toggleFavoriteServer(String srvId) {
+    setState(() {
+      if (_favoriteServers.contains(srvId)) {
+        _favoriteServers.remove(srvId);
+      } else {
+        _favoriteServers.add(srvId);
+      }
+    });
+  }
+
+  Widget _buildPlayerSettingsModalWidget({
+    required PlayerSettingsTab tab,
+    required bool isBottomSheet,
+    required VoidCallback onClose,
+    ValueChanged<Server>? onSelectServer,
+  }) {
+    return PlayerSettingsModal(
+      player: _player,
+      title: _currentTitle,
+      servers: _availableServers,
+      currentServer: _currentServer,
+      sources: _currentStreamResult?.sources ?? [],
+      currentQuality: _currentQuality,
+      availableSubtitles: _availableSubtitles,
+      currentSubtitle: _currentSubtitleTrack,
+      availableAudioTracks: _availableAudioTracks,
+      currentAudioTrack: _currentAudioTrack,
+      serverStatuses: _serverStatuses,
+      favoriteServers: _favoriteServers,
+      initialTab: tab,
+      isBottomSheet: isBottomSheet,
+      onSelectServer: onSelectServer ?? (srv) => _loadServerAndStream(srv),
+      onSelectQuality: _switchSource,
+      onSelectSubtitle: _switchSubtitle,
+      onSelectAudioTrack: _switchAudioTrack,
+      onToggleFavoriteServer: _toggleFavoriteServer,
+      onUploadSubtitle: _applyUploadedSubtitle,
+      onSelectOnlineSubtitle: _selectOnlineSubtitle,
+      onSelectSpeed: _applyPlaybackSpeed,
+      onClose: onClose,
+    );
+  }
+
   void _openPlayerSettings(PlayerSettingsTab tab) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final usePortraitSheet = !_isFullscreen && !_isDesktop && screenWidth < 650;
+
+    if (usePortraitSheet) {
+      setState(() {
+        _playerSettingsTab = tab;
+        _isPlayerSettingsOpen = false;
+        _isChatOpen = false;
+        _isEpisodesOpen = false;
+      });
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetCtx) => FractionallySizedBox(
+          heightFactor: 0.70,
+          child: _buildPlayerSettingsModalWidget(
+            tab: tab,
+            isBottomSheet: true,
+            onSelectServer: (srv) {
+              Navigator.of(sheetCtx).pop();
+              _loadServerAndStream(srv);
+            },
+            onClose: () => Navigator.of(sheetCtx).pop(),
+          ),
+        ),
+      );
+      return;
+    }
+
     setState(() {
       _playerSettingsTab = tab;
       _isPlayerSettingsOpen = true;
@@ -387,7 +624,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
 
       final src = res.sources.first;
-      final currentPos = _player.state.position;
 
       if (mounted) {
         setState(() {
@@ -398,13 +634,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           _currentStreamResult = res;
         });
 
-        await _openMedia(src.url, headers: res.headers);
-        if (currentPos > Duration.zero) {
-          await _player.seek(currentPos);
-        }
-        await _player.play();
-        _refreshAudioTracks();
-
+        await _openMediaPreservingSession(src.url, headers: res.headers);
+        if (!mounted) return;
         _autoSelectLanguageAudio(srv);
 
         AppToast.show(
@@ -483,31 +714,36 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _applyUploadedSubtitle(String fileName, String content) async {
+  Future<void> _applyUploadedSubtitle(String fileName, String content, {bool silent = false}) async {
     try {
       String formattedContent = content;
       if (!formattedContent.trimLeft().startsWith('WEBVTT')) {
         final reSRT = RegExp(r'(\d{2}:\d{2}:\d{2}),(\d{3})');
-        formattedContent = 'WEBVTT\n\n${formattedContent.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
+        formattedContent = 'WEBVTT\n\n${content.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
       }
       await _player.setSubtitleTrack(SubtitleTrack.data(formattedContent, title: fileName, language: 'Custom'));
       if (mounted) {
         setState(() {
+          _uploadedSubName = fileName;
+          _uploadedSubContent = content;
+          _activeOnlineSubtitle = null;
           _currentSubtitleTrack = fileName;
           if (!_availableSubtitles.contains(fileName)) {
             _availableSubtitles.add(fileName);
           }
         });
-        AppToast.show(context, 'Subtitle applied: $fileName', type: ToastType.success);
+        if (!silent) {
+          AppToast.show(context, 'Subtitle applied: $fileName', type: ToastType.success);
+        }
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !silent) {
         AppToast.show(context, 'Failed to apply uploaded subtitle', type: ToastType.error);
       }
     }
   }
 
-  Future<void> _selectOnlineSubtitle(models.SubtitleTrack item) async {
+  Future<void> _selectOnlineSubtitle(models.SubtitleTrack item, {bool silent = false}) async {
     String label = item.lang.trim();
     if (label.isEmpty) label = 'External Subtitle';
     if (_availableSubtitles.contains(label) && !_externalSubtitleUrlMap.containsKey(label)) {
@@ -542,13 +778,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         await _player.setSubtitleTrack(SubtitleTrack.data(content, title: label, language: label));
         if (mounted) {
           setState(() {
+            _activeOnlineSubtitle = item;
+            _uploadedSubName = null;
+            _uploadedSubContent = null;
             _currentSubtitleTrack = label;
             _externalSubtitleUrlMap[label] = item.url.trim();
             if (!_availableSubtitles.contains(label)) {
               _availableSubtitles.add(label);
             }
           });
-          AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.success);
+          if (!silent) {
+            AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.success);
+          }
         }
         return;
       }
@@ -558,20 +799,25 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         await _player.setSubtitleTrack(SubtitleTrack.uri(fetchUrl, title: label, language: label));
         if (mounted) {
           setState(() {
+            _activeOnlineSubtitle = item;
+            _uploadedSubName = null;
+            _uploadedSubContent = null;
             _currentSubtitleTrack = label;
             _externalSubtitleUrlMap[label] = item.url.trim();
             if (!_availableSubtitles.contains(label)) {
               _availableSubtitles.add(label);
             }
           });
-          AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.info);
+          if (!silent) {
+            AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.info);
+          }
         }
         return;
       } catch (err) {
-        if (mounted) {
+        if (mounted && !silent) {
           AppToast.show(context, 'Failed to download subtitle: $err', type: ToastType.error);
         }
-        rethrow;
+        if (!silent) rethrow;
       }
     }
   }
@@ -778,6 +1024,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
       final src = streamRes.sources.first;
       if (mounted) {
+        _resetPerFilmSessionState();
         setState(() {
           _currentTitle = widget.title;
           _currentSubtitle = ep.title.isNotEmpty ? ep.title : 'Episode ${ep.number}';
@@ -787,7 +1034,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
           _currentStreamResult = streamRes;
         });
         _openMedia(src.url, headers: streamRes.headers);
-        _player.play();
         _loadAvailableServers();
       }
     } catch (e) {
@@ -973,16 +1219,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   void _switchSource(StreamSource source) {
-    final currentPos = _player.state.position;
     setState(() {
       _currentQuality = source.quality;
       _currentStreamUrl = source.url;
     });
-
-    _player.open(Media(source.url, httpHeaders: _currentStreamResult?.headers)).then((_) {
-      _player.seek(currentPos);
-      _player.play();
-    });
+    _openMediaPreservingSession(
+      source.url,
+      headers: _currentStreamResult?.headers,
+    );
   }
 
   Future<void> _switchAudioTrack(String trackLabel) async {
@@ -1001,17 +1245,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     // 2. If it's a server switch (e.g. DUB vs SUB mirror)
     if (_serverAudioTrackMap.containsKey(trackLabel)) {
       final srv = _serverAudioTrackMap[trackLabel]!;
-      final currentPos = _player.state.position;
       final res = await ApiService().getSources(srv.id, title: _currentTitle);
       if (res != null && res.sources.isNotEmpty && mounted) {
         setState(() {
           _currentStreamUrl = res.sources.first.url;
           _currentStreamResult = res;
         });
-        _openMedia(res.sources.first.url, headers: res.headers);
-        await _player.seek(currentPos);
-        _player.play();
-        AppToast.show(context, 'Audio feed switched: $trackLabel', type: ToastType.success);
+        await _openMediaPreservingSession(res.sources.first.url, headers: res.headers);
+        if (mounted) {
+          AppToast.show(context, 'Audio feed switched: $trackLabel', type: ToastType.success);
+        }
         return;
       }
     }
@@ -1026,12 +1269,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _switchSubtitle(String sub) async {
+  Future<void> _switchSubtitle(String sub, {bool silent = false}) async {
     setState(() => _currentSubtitleTrack = sub);
 
     if (sub == 'Off') {
+      _activeOnlineSubtitle = null;
+      _uploadedSubName = null;
+      _uploadedSubContent = null;
       await _player.setSubtitleTrack(SubtitleTrack.no());
-      if (mounted) {
+      if (mounted && !silent) {
         AppToast.show(context, 'Subtitles turned off', type: ToastType.info);
       }
       return;
@@ -1039,8 +1285,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     // 1. If it's a native mpv subtitle track
     if (_nativeSubtitleTrackMap.containsKey(sub)) {
+      _uploadedSubName = null;
+      _uploadedSubContent = null;
       await _player.setSubtitleTrack(_nativeSubtitleTrackMap[sub]!);
-      if (mounted) {
+      if (mounted && !silent) {
         AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
       }
       return;
@@ -1048,6 +1296,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     // 2. If it's an external WebVTT / SRT subtitle
     if (_externalSubtitleUrlMap.containsKey(sub)) {
+      _uploadedSubName = null;
+      _uploadedSubContent = null;
       final rawUrl = _externalSubtitleUrlMap[sub]!;
       String fetchUrl = rawUrl;
       if (fetchUrl.startsWith('/')) {
@@ -1073,7 +1323,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             content = 'WEBVTT\n\n${content.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
           }
           await _player.setSubtitleTrack(SubtitleTrack.data(content, title: sub, language: sub));
-          if (mounted) {
+          if (mounted && !silent) {
             AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
           }
           return;
@@ -1082,7 +1332,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         // Fallback: load as direct URI in media_kit
         try {
           await _player.setSubtitleTrack(SubtitleTrack.uri(fetchUrl, title: sub, language: sub));
-          if (mounted) {
+          if (mounted && !silent) {
             AppToast.show(context, 'Subtitles: $sub', type: ToastType.info);
           }
           return;
@@ -1101,10 +1351,18 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _toggleFullscreen() async {
+  Future<void> _setFullscreenAnimated(bool enter) async {
+    if (_isFullscreen == enter) return;
+    _enteringFullscreen = enter;
+    _isFullscreenTransition = true;
+    _fullscreenAnimController.forward(from: 0.0).whenComplete(() {
+      if (mounted) {
+        setState(() => _isFullscreenTransition = false);
+      }
+    });
+
     if (_isDesktop) {
-      final isFull = await windowManager.isFullScreen();
-      if (!isFull) {
+      if (enter) {
         final isMax = await windowManager.isMaximized();
         _wasMaximizedBeforeFullscreen = isMax;
         if (isMax) {
@@ -1124,9 +1382,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         if (mounted) setState(() => _isFullscreen = false);
       }
     } else {
-      final targetFullscreen = !_isFullscreen;
-      setState(() => _isFullscreen = targetFullscreen);
-      if (targetFullscreen) {
+      if (mounted) setState(() => _isFullscreen = enter);
+      if (enter) {
         await SystemChrome.setPreferredOrientations([
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
@@ -1136,6 +1393,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         await _restoreMobileOrientation();
       }
     }
+  }
+
+  Future<void> _toggleFullscreen() async {
+    await _setFullscreenAnimated(!_isFullscreen);
   }
 
   Future<void> _restoreMobileOrientation() async {
@@ -1330,66 +1591,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
     }
 
-    if (!kIsWeb && Platform.isAndroid && _player.state.playing) {
-      if (_alwaysFloatOnAndroid) {
-        await _enterAndroidPip();
-        return;
-      }
-      final choice = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF16151A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.picture_in_picture_alt_rounded, color: AppColors.accent, size: 22),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Keep Playing While Browsing?',
-                  style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: const Text(
-            'Float the video over other apps (System PiP), or minimize inside WatchTogether.',
-            style: TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop('mini'),
-              child: const Text('In-App Mini', style: TextStyle(color: Colors.white60)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop('always'),
-              child: const Text('Always Float', style: TextStyle(color: AppColors.accent)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
-              onPressed: () => Navigator.of(ctx).pop('pip'),
-              child: const Text('Float Over Apps'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted) return;
-      if (choice == 'pip') {
-        await _enterAndroidPip();
-        return;
-      }
-      if (choice == 'always') {
-        setState(() => _alwaysFloatOnAndroid = true);
-        await _enterAndroidPip();
-        return;
-      }
-      if (choice == null) return;
-    }
-
-    // Hand off active playback seamlessly to floating mini-player
+    // Minimize cleanly inside Watch2Gether floating mini-player while keeping Android auto-PiP armed.
     final playbackService = Provider.of<PlaybackService>(context, listen: false);
     _disposedForPiP = true;
     playbackService.startFloating(
@@ -1403,6 +1605,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       activeStreamResult: _currentStreamResult,
       activeAudioTrack: _currentAudioTrack,
     );
+    _syncAutoPip();
 
     if (!_isDesktop) {
       await _restoreMobileOrientation();
@@ -1417,8 +1620,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!kIsWeb && Platform.isAndroid) {
       if (state == AppLifecycleState.inactive) {
-        if (_player.state.playing && _alwaysFloatOnAndroid && !_waitingForPipSettingsReturn) {
-          _enterAndroidPip();
+        final autoOn = _settingsService?.autoPipEnabled ?? true;
+        if (autoOn && (_player.state.playing || _isBuffering) && !_waitingForPipSettingsReturn && !_disposedForPiP) {
+          _playbackService?.enterAndroidPip();
         }
       } else if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
         _waitingForPipSettingsReturn = false;
@@ -1432,7 +1636,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final allowed = await _pipChannel.invokeMethod<bool>('checkPipPermission') ?? false;
       if (allowed) {
         if (mounted) {
-          setState(() => _alwaysFloatOnAndroid = true);
+          _syncAutoPip();
           AppToast.show(context, 'Picture-in-Picture enabled!', type: ToastType.success);
         }
         await _pipChannel.invokeMethod('enterPip');
@@ -1442,58 +1646,12 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     } catch (_) {}
   }
 
-  Future<void> _enterAndroidPip() async {
-    if (kIsWeb || !Platform.isAndroid) return;
-    try {
-      final allowed = await _pipChannel.invokeMethod<bool>('checkPipPermission') ?? true;
-      if (!allowed && mounted) {
-        final goSettings = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            backgroundColor: const Color(0xFF16151A),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-            ),
-            title: const Row(
-              children: [
-                Icon(Icons.picture_in_picture_alt_rounded, color: AppColors.accent, size: 22),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text('Allow Floating Video?', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-            content: const Text(
-              'Enable Picture-in-Picture in Android Settings so Watch2Gether can float over other apps. When you return, it will activate automatically.',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Not Now', style: TextStyle(color: Colors.white54)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Open Settings'),
-              ),
-            ],
-          ),
-        );
-        if (goSettings == true) {
-          _waitingForPipSettingsReturn = true;
-          await _pipChannel.invokeMethod('openPipSettings');
-        }
-        return;
-      }
-      await _pipChannel.invokeMethod('enterPip');
-    } catch (_) {}
-  }
-
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _settingsService?.removeListener(_onSettingsChanged);
+    _playbackService?.removeListener(_onPlaybackPipChanged);
+    _fullscreenAnimController.dispose();
     _bufferingWatchdog?.cancel();
     _hideControlsTimer?.cancel();
     _historyTimer?.cancel();
@@ -1509,6 +1667,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     roomService.onMediaChangedReceived = null;
 
     if (!_disposedForPiP) {
+      _playbackService?.syncAndroidAutoPip(false);
       _player.stop();
       _player.dispose();
     }
@@ -1579,21 +1738,45 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   alignment: Alignment.center,
                   children: [
                     Center(
-                      child: Video(
-                        controller: _controller,
-                        controls: NoVideoControls,
-                        subtitleViewConfiguration: SubtitleViewConfiguration(
-                          style: TextStyle(
-                            height: 1.4,
-                            fontSize: settings.subtitleFontSize + (_isDesktop ? 4 : 0),
-                            letterSpacing: 0.2,
-                            wordSpacing: 1.0,
-                            color: Color(settings.subtitleTextColor),
-                            fontWeight: FontWeight.bold,
-                            backgroundColor: Colors.black.withValues(alpha: settings.subtitleBackgroundOpacity),
+                      child: AnimatedBuilder(
+                        animation: _fullscreenAnimController,
+                        builder: (context, videoChild) {
+                          if (!_isFullscreenTransition || _fullscreenAnimController.isCompleted) {
+                            return videoChild!;
+                          }
+                          final t = AppMotion.easeOut.transform(_fullscreenAnimController.value);
+                          final startScale = _enteringFullscreen ? 0.92 : 1.04;
+                          final scale = startScale + (1.0 - startScale) * t;
+                          final angle = _isDesktop
+                              ? 0.0
+                              : (_enteringFullscreen ? -0.055 : 0.055) * (1.0 - t);
+                          return Transform.rotate(
+                            angle: angle,
+                            child: Transform.scale(
+                              scale: scale,
+                              child: Opacity(
+                                opacity: (0.72 + 0.28 * t).clamp(0.0, 1.0),
+                                child: videoChild,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Video(
+                          controller: _controller,
+                          controls: NoVideoControls,
+                          subtitleViewConfiguration: SubtitleViewConfiguration(
+                            style: TextStyle(
+                              height: 1.4,
+                              fontSize: settings.subtitleFontSize + (_isDesktop ? 4 : 0),
+                              letterSpacing: 0.2,
+                              wordSpacing: 1.0,
+                              color: Color(settings.subtitleTextColor),
+                              fontWeight: FontWeight.bold,
+                              backgroundColor: Colors.black.withValues(alpha: settings.subtitleBackgroundOpacity),
+                            ),
+                            textAlign: TextAlign.center,
+                            padding: EdgeInsets.fromLTRB(24, 16, 24, settings.subtitleBottomPadding),
                           ),
-                          textAlign: TextAlign.center,
-                          padding: const EdgeInsets.all(24.0),
                         ),
                       ),
                     ),
@@ -1729,37 +1912,9 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                   ),
                   child: GestureDetector(
                     onTap: () {}, // absorb inner tap
-                    child: PlayerSettingsModal(
-                      player: _player,
-                      title: _currentTitle,
-                      servers: _availableServers,
-                      currentServer: _currentServer,
-                      sources: _currentStreamResult?.sources ?? [],
-                      currentQuality: _currentQuality,
-                      availableSubtitles: _availableSubtitles,
-                      currentSubtitle: _currentSubtitleTrack,
-                      availableAudioTracks: _availableAudioTracks,
-                      currentAudioTrack: _currentAudioTrack,
-                      serverStatuses: _serverStatuses,
-                      favoriteServers: _favoriteServers,
-                      initialTab: _playerSettingsTab,
-                      onSelectServer: (srv) => _loadServerAndStream(srv),
-                      onSelectQuality: _switchSource,
-                      onSelectSubtitle: _switchSubtitle,
-                      onSelectAudioTrack: _switchAudioTrack,
-                      onToggleFavoriteServer: (srvId) {
-                        setState(() {
-                          if (_favoriteServers.contains(srvId)) {
-                            _favoriteServers.remove(srvId);
-                          } else {
-                            _favoriteServers.add(srvId);
-                          }
-                        });
-                      },
-                      onUploadSubtitle: (fileName, content) async {
-                        await _applyUploadedSubtitle(fileName, content);
-                      },
-                      onSelectOnlineSubtitle: _selectOnlineSubtitle,
+                    child: _buildPlayerSettingsModalWidget(
+                      tab: _playerSettingsTab,
+                      isBottomSheet: false,
                       onClose: () => setState(() => _isPlayerSettingsOpen = false),
                     ),
                   ),
@@ -1858,6 +2013,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       }
 
       if (!mounted) return;
+      _resetPerFilmSessionState();
       setState(() {
         _currentTitle = item.title;
         _currentSubtitle = null;
@@ -1869,7 +2025,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
       roomService.localActiveMediaId = item.id;
       _openMedia(streamRes.sources.first.url, headers: streamRes.headers);
-      _player.play();
 
       if (playForParty) {
         roomService.sendChangeMedia(
@@ -2503,7 +2658,20 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     final roomService = Provider.of<RoomService>(context);
+    final playbackService = Provider.of<PlaybackService>(context);
     final isRoomActive = roomService.isConnected || (_currentRoomCode != null && _currentRoomCode!.isNotEmpty);
+
+    if (!kIsWeb && Platform.isAndroid && playbackService.isInAndroidPip) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: Video(
+            controller: _controller,
+            controls: NoVideoControls,
+          ),
+        ),
+      );
+    }
 
     return PopScope(
       canPop: !_isFullscreen,
@@ -2526,6 +2694,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             activeStreamResult: _currentStreamResult,
             activeAudioTrack: _currentAudioTrack,
           );
+          _syncAutoPip();
           await _restoreMobileOrientation();
         }
       },

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch2gether/models/media_item.dart';
+import 'package:watch2gether/services/app_update_service.dart';
 import 'package:watch2gether/services/settings_service.dart';
 
 void main() {
@@ -41,8 +42,28 @@ void main() {
     await settings.setSubtitleTextColor(0xFFFFD700);
     expect(settings.subtitleTextColor, 0xFFFFD700);
 
+    // Default subtitle bottom padding is 24.0, delay is 0.0, auto-PiP is true
+    expect(settings.subtitleBottomPadding, 24.0);
+    expect(settings.subtitleDelaySeconds, 0.0);
+    expect(settings.autoPipEnabled, true);
+
     await settings.setSubtitleBackgroundOpacity(0.8);
     expect(settings.subtitleBackgroundOpacity, 0.8);
+
+    await settings.setSubtitleBottomPadding(44.0);
+    expect(settings.subtitleBottomPadding, 44.0);
+
+    await settings.setSubtitleDelaySeconds(-0.8);
+    expect(settings.subtitleDelaySeconds, -0.8);
+
+    await settings.setAutoPipEnabled(false);
+    expect(settings.autoPipEnabled, false);
+  });
+
+  test('AppUpdateService semver comparison handles v prefixes and builds', () {
+    expect(AppUpdateService.compareVersions('v1.1.52', '1.1.51'), greaterThan(0));
+    expect(AppUpdateService.compareVersions('1.1.51+51', '1.1.51'), 0);
+    expect(AppUpdateService.compareVersions('v1.1.50', '1.1.51'), lessThan(0));
   });
 
   test('Server model with flag, audio, badge deserialization test', () {

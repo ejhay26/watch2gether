@@ -10,6 +10,9 @@ class UserSettingsModel {
   final double subtitleFontSize;
   final int subtitleTextColor;
   final double subtitleBackgroundOpacity;
+  final double subtitleBottomPadding;
+  final double subtitleDelaySeconds;
+  final bool autoPipEnabled;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -23,6 +26,9 @@ class UserSettingsModel {
     this.subtitleFontSize = 18.0,
     this.subtitleTextColor = 0xFFFFFFFF,
     this.subtitleBackgroundOpacity = 0.5,
+    this.subtitleBottomPadding = 24.0,
+    this.subtitleDelaySeconds = 0.0,
+    this.autoPipEnabled = true,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -38,6 +44,9 @@ class UserSettingsModel {
       subtitleFontSize: (json['subtitle_font_size'] as num?)?.toDouble() ?? 18.0,
       subtitleTextColor: json['subtitle_text_color'] as int? ?? 0xFFFFFFFF,
       subtitleBackgroundOpacity: (json['subtitle_background_opacity'] as num?)?.toDouble() ?? 0.5,
+      subtitleBottomPadding: (json['subtitle_bottom_padding'] as num?)?.toDouble() ?? 24.0,
+      subtitleDelaySeconds: (json['subtitle_delay_seconds'] as num?)?.toDouble() ?? 0.0,
+      autoPipEnabled: json['auto_pip_enabled'] as bool? ?? true,
     );
   }
 
@@ -54,6 +63,9 @@ class UserSettingsModel {
       'subtitle_font_size': subtitleFontSize,
       'subtitle_text_color': subtitleTextColor,
       'subtitle_background_opacity': subtitleBackgroundOpacity,
+      'subtitle_bottom_padding': subtitleBottomPadding,
+      'subtitle_delay_seconds': subtitleDelaySeconds,
+      'auto_pip_enabled': autoPipEnabled,
     };
   }
 
@@ -69,6 +81,9 @@ class UserSettingsModel {
     double? subtitleFontSize,
     int? subtitleTextColor,
     double? subtitleBackgroundOpacity,
+    double? subtitleBottomPadding,
+    double? subtitleDelaySeconds,
+    bool? autoPipEnabled,
   }) {
     return UserSettingsModel(
       liquidGlass: liquidGlass ?? this.liquidGlass,
@@ -82,6 +97,9 @@ class UserSettingsModel {
       subtitleFontSize: subtitleFontSize ?? this.subtitleFontSize,
       subtitleTextColor: subtitleTextColor ?? this.subtitleTextColor,
       subtitleBackgroundOpacity: subtitleBackgroundOpacity ?? this.subtitleBackgroundOpacity,
+      subtitleBottomPadding: subtitleBottomPadding ?? this.subtitleBottomPadding,
+      subtitleDelaySeconds: subtitleDelaySeconds ?? this.subtitleDelaySeconds,
+      autoPipEnabled: autoPipEnabled ?? this.autoPipEnabled,
     );
   }
 }

@@ -15,6 +15,9 @@ class SettingsService extends ChangeNotifier {
   static const String _keySubFontSize = 'settings_sub_font_size';
   static const String _keySubTextColor = 'settings_sub_text_color';
   static const String _keySubBgOpacity = 'settings_sub_bg_opacity';
+  static const String _keySubBottomPadding = 'settings_sub_bottom_padding';
+  static const String _keySubDelaySeconds = 'settings_sub_delay_seconds';
+  static const String _keyAutoPipEnabled = 'settings_auto_pip_enabled';
 
   bool _liquidGlass = true;
   bool _autoSyncParty = true;
@@ -27,6 +30,9 @@ class SettingsService extends ChangeNotifier {
   double _subtitleFontSize = 18.0;
   int _subtitleTextColor = 0xFFFFFFFF;
   double _subtitleBackgroundOpacity = 0.5;
+  double _subtitleBottomPadding = 24.0;
+  double _subtitleDelaySeconds = 0.0;
+  bool _autoPipEnabled = true;
   bool _isLoaded = false;
 
   bool get liquidGlass => _liquidGlass;
@@ -40,6 +46,9 @@ class SettingsService extends ChangeNotifier {
   double get subtitleFontSize => _subtitleFontSize;
   int get subtitleTextColor => _subtitleTextColor;
   double get subtitleBackgroundOpacity => _subtitleBackgroundOpacity;
+  double get subtitleBottomPadding => _subtitleBottomPadding;
+  double get subtitleDelaySeconds => _subtitleDelaySeconds;
+  bool get autoPipEnabled => _autoPipEnabled;
   bool get isLoaded => _isLoaded;
 
   SettingsService() {
@@ -60,6 +69,9 @@ class SettingsService extends ChangeNotifier {
       _subtitleFontSize = prefs.getDouble(_keySubFontSize) ?? 18.0;
       _subtitleTextColor = prefs.getInt(_keySubTextColor) ?? 0xFFFFFFFF;
       _subtitleBackgroundOpacity = prefs.getDouble(_keySubBgOpacity) ?? 0.5;
+      _subtitleBottomPadding = prefs.getDouble(_keySubBottomPadding) ?? 24.0;
+      _subtitleDelaySeconds = prefs.getDouble(_keySubDelaySeconds) ?? 0.0;
+      _autoPipEnabled = prefs.getBool(_keyAutoPipEnabled) ?? true;
       _isLoaded = true;
       notifyListeners();
 
@@ -86,6 +98,9 @@ class SettingsService extends ChangeNotifier {
         _subtitleFontSize = remote.subtitleFontSize;
         _subtitleTextColor = remote.subtitleTextColor;
         _subtitleBackgroundOpacity = remote.subtitleBackgroundOpacity;
+        _subtitleBottomPadding = remote.subtitleBottomPadding;
+        _subtitleDelaySeconds = remote.subtitleDelaySeconds;
+        _autoPipEnabled = remote.autoPipEnabled;
 
         // Cache locally
         final prefs = await SharedPreferences.getInstance();
@@ -100,6 +115,9 @@ class SettingsService extends ChangeNotifier {
         await prefs.setDouble(_keySubFontSize, _subtitleFontSize);
         await prefs.setInt(_keySubTextColor, _subtitleTextColor);
         await prefs.setDouble(_keySubBgOpacity, _subtitleBackgroundOpacity);
+        await prefs.setDouble(_keySubBottomPadding, _subtitleBottomPadding);
+        await prefs.setDouble(_keySubDelaySeconds, _subtitleDelaySeconds);
+        await prefs.setBool(_keyAutoPipEnabled, _autoPipEnabled);
 
         notifyListeners();
       }
@@ -205,11 +223,42 @@ class SettingsService extends ChangeNotifier {
     if (_subtitleBackgroundOpacity == value) return;
     _subtitleBackgroundOpacity = value;
     notifyListeners();
+    _persistDouble(_keySubBgOpacity, value);
+    _pushToRemote();
+  }
+
+  Future<void> setSubtitleBottomPadding(double value) async {
+    final clamped = value.clamp(8.0, 96.0);
+    if (_subtitleBottomPadding == clamped) return;
+    _subtitleBottomPadding = clamped;
+    notifyListeners();
+    _persistDouble(_keySubBottomPadding, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> setSubtitleDelaySeconds(double value) async {
+    final rounded = (value * 10).round() / 10.0;
+    final clamped = rounded.clamp(-5.0, 5.0);
+    if (_subtitleDelaySeconds == clamped) return;
+    _subtitleDelaySeconds = clamped;
+    notifyListeners();
+    _persistDouble(_keySubDelaySeconds, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> setAutoPipEnabled(bool value) async {
+    if (_autoPipEnabled == value) return;
+    _autoPipEnabled = value;
+    notifyListeners();
+    _persistLocally(_keyAutoPipEnabled, value);
+    _pushToRemote();
+  }
+
+  Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble(_keySubBgOpacity, value);
+      await prefs.setDouble(key, val);
     } catch (_) {}
-    _pushToRemote();
   }
 
   Future<void> _persistLocally(String key, bool val) async {
@@ -232,6 +281,9 @@ class SettingsService extends ChangeNotifier {
       subtitleFontSize: _subtitleFontSize,
       subtitleTextColor: _subtitleTextColor,
       subtitleBackgroundOpacity: _subtitleBackgroundOpacity,
+      subtitleBottomPadding: _subtitleBottomPadding,
+      subtitleDelaySeconds: _subtitleDelaySeconds,
+      autoPipEnabled: _autoPipEnabled,
     );
     ApiService().saveUserSettings(model);
   }
