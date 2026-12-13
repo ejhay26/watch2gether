@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ejhay26/watch2gether/backend/internal/engine/video"
 	"github.com/ejhay26/watch2gether/backend/internal/model"
 	"github.com/ejhay26/watch2gether/backend/internal/scraper"
 	"github.com/gofiber/fiber/v2"
@@ -244,6 +245,7 @@ func (h *MediaHandler) GetSources(c *fiber.Ctx) error {
 			"error": err.Error(),
 		})
 	}
+	stream = video.ExpandHLSQualityVariants(c.Context(), stream)
 	return c.JSON(stream)
 }
 

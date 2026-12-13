@@ -1,12 +1,17 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
+import '../../models/download_model.dart';
 import '../../models/history_model.dart';
 import '../../models/media_item.dart';
 import '../../services/api_service.dart';
 import '../../services/auth_service.dart';
-import '../media/media_overview_modal.dart';
+import '../../services/download_service.dart';
+import '../../services/playback_service.dart';
+import '../components/app_toast.dart';
 import '../components/liquid_glass.dart';
+import '../media/media_overview_modal.dart';
+import '../player/player_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
   final VoidCallback onNavigateHome;
@@ -26,6 +31,46 @@ class _HistoryScreenState extends State<HistoryScreen> {
   bool _isLoading = true;
   String? _error;
   int _filterIndex = 0; // 0: All, 1: In Progress, 2: Watched
+  int _activeSection = 0; // 0: Watch History, 1: Offline Downloads
+
+  DownloadService? _tryDownloadService(BuildContext ctx, {bool listen = true}) {
+    try {
+      return Provider.of<DownloadService>(ctx, listen: listen);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    final gb = bytes / (1024 * 1024 * 1024);
+    if (gb >= 1.0) return '${gb.toStringAsFixed(2)} GB';
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 1.0) return '${mb.toStringAsFixed(1)} MB';
+    return '${(bytes / 1024).round()} KB';
+  }
+
+  void _playOfflineDownload(DownloadTask task) {
+    final path = task.localVideoPath;
+    if (path == null || path.isEmpty) return;
+    try {
+      final playback = Provider.of<PlaybackService>(context, listen: false);
+      if (playback.isFloating) {
+        playback.stopFloating();
+      }
+    } catch (_) {}
+    Navigator.of(context).push(
+      PlayerScreen.createRoute(
+        title: task.title,
+        subtitle: task.subtitle,
+        poster: task.poster,
+        streamUrl: path,
+        localSubtitlePath: task.localSubtitlePath,
+        mediaId: task.mediaId,
+        episodeId: task.episodeId,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -173,14 +218,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
+    final dlSvc = _tryDownloadService(context);
     final isMobile = MediaQuery.of(context).size.width < 700;
+    final dlCount = dlSvc?.tasks.length ?? 0;
+    final activeDlCount = dlSvc?.activeCount ?? 0;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: _loadHistory,
-          color: AppColors.accent,
+          color: AppColors.accentBright,
           backgroundColor: AppColors.surfaceElevated,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -194,20 +242,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: AppColors.accent.withOpacity(0.16),
+                          color: AppColors.accent.withOpacity(0.24),
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.accent.withOpacity(0.3)),
+                          border: Border.all(color: AppColors.accentBright.withOpacity(0.35)),
                         ),
-                        child: const Icon(Icons.history_rounded, color: AppColors.accent, size: 24),
+                        child: Icon(
+                          _activeSection == 1 ? Icons.download_for_offline_rounded : Icons.history_rounded,
+                          color: AppColors.accentBright,
+                          size: 24,
+                        ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Watch History',
-                              style: TextStyle(
+                            Text(
+                              _activeSection == 1 ? 'Offline Downloads' : 'History',
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
@@ -215,28 +267,106 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               ),
                             ),
                             Text(
-                              auth.isAuthenticated
-                                  ? 'Synced to account (${auth.currentUser?.username ?? "User"})'
-                                  : 'Sign in to sync watch history across all devices',
+                              _activeSection == 1
+                                  ? '${dlSvc?.completedTasks.length ?? 0} ready offline • ${_formatBytes(dlSvc?.totalDownloadedBytes ?? 0)}'
+                                  : (auth.isAuthenticated
+                                      ? 'Synced to account (${auth.currentUser?.username ?? "User"})'
+                                      : 'Stored locally on this device'),
                               style: TextStyle(
-                                color: auth.isAuthenticated ? AppColors.accent.withOpacity(0.85) : AppColors.textSecondary,
+                                color: _activeSection == 1 || auth.isAuthenticated
+                                    ? AppColors.accentBright.withOpacity(0.95)
+                                    : AppColors.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      if (_items.isNotEmpty)
+                      if (_activeSection == 0 && _items.isNotEmpty)
                         IconButton(
                           icon: const Icon(Icons.delete_sweep_rounded, color: Colors.white60, size: 22),
                           tooltip: 'Clear All History',
                           onPressed: _clearAll,
+                        )
+                      else if (_activeSection == 1 && activeDlCount > 0 && dlSvc != null)
+                        IconButton(
+                          icon: const Icon(Icons.pause_circle_outline_rounded, color: AppColors.accentBright, size: 22),
+                          tooltip: 'Pause Active Downloads',
+                          onPressed: dlSvc.pauseAll,
                         ),
                     ],
                   ),
                 ),
               ),
 
+              // Top Section Switcher (Watch History | Downloads)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 4, isMobile ? 16 : 24, 6),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.surfaceBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setState(() => _activeSection = 0),
+                            child: AnimatedContainer(
+                              duration: AppMotion.fast,
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _activeSection == 0 ? AppColors.accent : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                'Watch History',
+                                style: TextStyle(
+                                  color: _activeSection == 0 ? Colors.white : AppColors.textSecondary,
+                                  fontWeight: _activeSection == 0 ? FontWeight.bold : FontWeight.w500,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setState(() => _activeSection = 1),
+                            child: AnimatedContainer(
+                              duration: AppMotion.fast,
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _activeSection == 1 ? AppColors.accent : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                dlCount > 0 ? 'Downloads ($dlCount)' : 'Downloads',
+                                style: TextStyle(
+                                  color: _activeSection == 1 ? Colors.white : AppColors.textSecondary,
+                                  fontWeight: _activeSection == 1 ? FontWeight.bold : FontWeight.w500,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              if (_activeSection == 1)
+                ..._buildDownloadsSlivers(dlSvc, isMobile)
+              else ...[
               // Filter Chips (Horizontally scrollable to guarantee 0 overflow on narrow phones)
               SliverToBoxAdapter(
                 child: Padding(
@@ -282,7 +412,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         const SizedBox(height: 16),
                         ElevatedButton(
                           onPressed: _loadHistory,
-                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent),
+                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
                           child: const Text('Retry'),
                         ),
                       ],
@@ -346,8 +476,247 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildDownloadsSlivers(DownloadService? dlSvc, bool isMobile) {
+    final tasks = dlSvc?.tasks ?? const <DownloadTask>[];
+    if (dlSvc == null || tasks.isEmpty) {
+      return [
+        SliverFillRemaining(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.download_for_offline_outlined, size: 64, color: Colors.white.withOpacity(0.22)),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No Offline Downloads Yet',
+                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Save movies or entire series seasons to device storage from any title preview to watch completely offline.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.explore_rounded, size: 18),
+                    label: const Text('Browse Titles', style: TextStyle(fontWeight: FontWeight.bold)),
+                    onPressed: widget.onNavigateHome,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 10, isMobile ? 12 : 24, 100),
+        sliver: SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (ctx, idx) => _buildDownloadCard(dlSvc, tasks[idx], isMobile),
+            childCount: tasks.length,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildDownloadCard(DownloadService dlSvc, DownloadTask task, bool isMobile) {
+    final isDone = task.status == DownloadStatus.completed && task.localVideoPath != null;
+    final isFailed = task.status == DownloadStatus.failed;
+    final isPaused = task.status == DownloadStatus.paused;
+    final pct = (task.progress * 100).round();
+
+    String statusLabel;
+    Color statusColor;
+    switch (task.status) {
+      case DownloadStatus.completed:
+        statusLabel = 'Ready Offline • ${_formatBytes(task.bytesDownloaded)}';
+        statusColor = Colors.greenAccent;
+        break;
+      case DownloadStatus.resolving:
+        statusLabel = 'Resolving stream (${task.preferredQuality})...';
+        statusColor = AppColors.accentBright;
+        break;
+      case DownloadStatus.downloading:
+        statusLabel = 'Downloading $pct% • ${_formatBytes(task.bytesDownloaded)}';
+        statusColor = AppColors.accentBright;
+        break;
+      case DownloadStatus.paused:
+        statusLabel = 'Paused • $pct%';
+        statusColor = Colors.amberAccent;
+        break;
+      case DownloadStatus.failed:
+        statusLabel = task.error?.isNotEmpty == true ? 'Failed: ${task.error}' : 'Download failed';
+        statusColor = Colors.redAccent;
+        break;
+      case DownloadStatus.queued:
+        statusLabel = 'Queued (${task.preferredQuality})';
+        statusColor = AppColors.textSecondary;
+        break;
+      case DownloadStatus.cancelled:
+        statusLabel = 'Cancelled';
+        statusColor = AppColors.textMuted;
+        break;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: LiquidGlassCard(
+        borderRadius: 16,
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: isMobile ? 76 : 96,
+                height: isMobile ? 104 : 122,
+                color: AppColors.surfaceElevated,
+                child: task.poster.isNotEmpty
+                    ? Image.network(
+                        task.poster,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(Icons.movie_rounded, color: Colors.white24),
+                      )
+                    : const Icon(Icons.movie_rounded, color: Colors.white24),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                        ),
+                        child: Text(
+                          task.resolvedQuality.isNotEmpty ? task.resolvedQuality : task.preferredQuality,
+                          style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    task.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                  ),
+                  if (task.subtitle != null && task.subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      task.subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(
+                    statusLabel,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: statusColor, fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                  if (task.isActive || isPaused) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: task.progress > 0.02 ? task.progress : null,
+                        minHeight: 4,
+                        backgroundColor: Colors.white12,
+                        valueColor: AlwaysStoppedAnimation<Color>(isPaused ? Colors.amberAccent : AppColors.accentBright),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (isDone)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.accent,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                          label: const Text('Play Offline', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          onPressed: () => _playOfflineDownload(task),
+                        )
+                      else if (isPaused || isFailed)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.accent,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                          label: Text(isFailed ? 'Retry' : 'Resume', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          onPressed: () => dlSvc.resumeTask(task.id),
+                        )
+                      else
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white70,
+                            side: const BorderSide(color: Colors.white24),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          icon: const Icon(Icons.pause_rounded, size: 16),
+                          label: const Text('Pause', style: TextStyle(fontSize: 11.5)),
+                          onPressed: () => dlSvc.pauseTask(task.id),
+                        ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54, size: 19),
+                        tooltip: isDone ? 'Delete Offline Copy' : 'Cancel Download',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          await dlSvc.deleteDownload(task.id);
+                          if (mounted) {
+                            AppToast.show(context, 'Removed "${task.title}" download', type: ToastType.info);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -475,13 +844,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           margin: const EdgeInsets.only(right: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.accent.withOpacity(0.18),
+                            color: AppColors.accent.withOpacity(0.28),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.accent, width: 0.8),
+                            border: Border.all(color: AppColors.accentBright, width: 0.8),
                           ),
                           child: Text(
                             '${(item.progressPercent * 100).toInt()}%',
-                            style: const TextStyle(color: AppColors.accent, fontSize: 9.5, fontWeight: FontWeight.bold),
+                            style: const TextStyle(color: AppColors.accentBright, fontSize: 9.5, fontWeight: FontWeight.bold),
                           ),
                         ),
                       if (item.episodeId != null && item.episodeId!.isNotEmpty)

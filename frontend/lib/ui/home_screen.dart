@@ -400,15 +400,13 @@ class _HomeScreenState extends State<HomeScreen> {
               headers: headers ?? {},
             );
             Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => PlayerScreen(
-                  title: title,
-                  streamUrl: streamUrl,
-                  mediaId: mediaId,
-                  episodeId: episodeId,
-                  initialRoomCode: rs.currentRoomId,
-                  streamResult: streamRes,
-                ),
+              PlayerScreen.createRoute(
+                title: title,
+                streamUrl: streamUrl,
+                mediaId: mediaId,
+                episodeId: episodeId,
+                initialRoomCode: rs.currentRoomId,
+                streamResult: streamRes,
               ),
             );
           },
@@ -484,12 +482,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.public_rounded, size: 15, color: !isLanMode ? Colors.black : Colors.white70),
+                                Icon(Icons.public_rounded, size: 15, color: !isLanMode ? Colors.white : Colors.white70),
                                 const SizedBox(width: 6),
                                 Text(
                                   "Worldwide Cloud",
                                   style: TextStyle(
-                                    color: !isLanMode ? Colors.black : Colors.white70,
+                                    color: !isLanMode ? Colors.white : Colors.white70,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -511,12 +509,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.wifi_rounded, size: 15, color: isLanMode ? Colors.black : Colors.white70),
+                                Icon(Icons.wifi_rounded, size: 15, color: isLanMode ? Colors.white : Colors.white70),
                                 const SizedBox(width: 6),
                                 Text(
                                   "Local LAN",
                                   style: TextStyle(
-                                    color: isLanMode ? Colors.black : Colors.white70,
+                                    color: isLanMode ? Colors.white : Colors.white70,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -595,12 +593,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.black,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   icon: isCreating
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                       : Icon(!isLanMode ? Icons.public_rounded : Icons.add_circle_outline_rounded, size: 20),
                   label: Text(
                     isCreating
@@ -853,7 +851,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accent,
-                            foregroundColor: Colors.black,
+                            foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
@@ -973,15 +971,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          title: room.title,
-          streamUrl: (streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : room.streamUrl,
-          mediaId: room.mediaId,
-          episodeId: room.episodeId,
-          initialRoomCode: roomService.currentRoomId,
-          streamResult: streamRes,
-        ),
+      PlayerScreen.createRoute(
+        title: room.title,
+        streamUrl: (streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : room.streamUrl,
+        mediaId: room.mediaId,
+        episodeId: room.episodeId,
+        initialRoomCode: roomService.currentRoomId,
+        streamResult: streamRes,
       ),
     );
   }
@@ -1037,7 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Text(
                       "CURRENTLY STREAMING IN PARTY",
                       style: TextStyle(
-                        color: AppColors.accent,
+                        color: AppColors.accentBright,
                         fontSize: 10.5,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.8,
@@ -1063,7 +1059,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.accent,
-              foregroundColor: Colors.black,
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             ),
@@ -1145,15 +1141,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
       if (!mounted) return;
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => PlayerScreen(
-            title: room.title,
-            streamUrl: (streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : room.streamUrl,
-            mediaId: room.mediaId,
-            episodeId: room.episodeId,
-            initialRoomCode: code,
-            streamResult: streamRes,
-          ),
+        PlayerScreen.createRoute(
+          title: room.title,
+          streamUrl: (streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : room.streamUrl,
+          mediaId: room.mediaId,
+          episodeId: room.episodeId,
+          initialRoomCode: code,
+          streamResult: streamRes,
         ),
       );
     } else if (mounted) {
@@ -1192,7 +1186,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text("Party Session", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
-                        Text("Party Code: $code", style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 1.5)),
+                        Text("Party Code: $code", style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 1.5)),
                       ],
                     ),
                   ],
@@ -1275,7 +1269,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.black,
+                        foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       ),
@@ -1316,7 +1310,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         CircleAvatar(
                           radius: 12,
                           backgroundColor: p.isHost ? AppColors.accent : Colors.white24,
-                          child: Text(p.username.isNotEmpty ? p.username[0].toUpperCase() : "U", style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold)),
+                          child: Text(p.username.isNotEmpty ? p.username[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -1408,7 +1402,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         _loadTrending();
                         Navigator.of(ctx).pop();
                       },
-                      child: const Text("Reset All", style: TextStyle(color: AppColors.accent, fontSize: 13)),
+                      child: const Text("Reset All", style: TextStyle(color: AppColors.accentBright, fontSize: 13)),
                     ),
                   ],
                 ),
@@ -1480,7 +1474,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
@@ -1509,9 +1503,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: Text(
           label,
-          style: TextStyle(
-            color: isSelected ? Colors.black : Colors.white,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w500,
             fontSize: 12,
           ),
         ),
@@ -1550,7 +1544,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              const Icon(Icons.groups_rounded, color: AppColors.accent, size: 16),
+              const Icon(Icons.groups_rounded, color: AppColors.accentBright, size: 16),
               const SizedBox(width: 4),
               Text(
                 "Party: $code ($memberCount)",
@@ -1570,7 +1564,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (isMobile) {
       return IconButton(
-        icon: const Icon(Icons.group_add_rounded, color: AppColors.accent, size: 21),
+        icon: const Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 21),
         tooltip: "Watch Party",
         onPressed: _showPartyDialog,
       );
@@ -1578,8 +1572,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return OutlinedButton.icon(
       style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.accent,
-        side: BorderSide(color: AppColors.accent.withValues(alpha: 0.5)),
+        foregroundColor: AppColors.accentBright,
+        side: BorderSide(color: AppColors.accentMid.withValues(alpha: 0.65)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),
@@ -1630,17 +1624,16 @@ class _HomeScreenState extends State<HomeScreen> {
     playbackService.restore();
 
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          title: title,
-          subtitle: subtitle,
-          streamUrl: streamUrl,
-          mediaId: mediaId,
-          episodeId: epId,
-          streamResult: streamResult,
-          existingPlayer: player,
-          existingController: controller,
-        ),
+      PlayerScreen.createRoute(
+        title: title,
+        subtitle: subtitle,
+        streamUrl: streamUrl,
+        mediaId: mediaId,
+        episodeId: epId,
+        streamResult: streamResult,
+        existingPlayer: player,
+        existingController: controller,
+        animateFromMiniPlayer: true,
       ),
     );
   }
@@ -1662,7 +1655,13 @@ class _HomeScreenState extends State<HomeScreen> {
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
+        extendBodyBehindAppBar: true,
         appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          flexibleSpace: const FadedBlurAppBarBackground(),
           titleSpacing: isMobile ? 12 : 20,
           title: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1671,7 +1670,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 width: 32,
                 height: 32,
                 decoration: BoxDecoration(
+                  color: AppColors.background.withValues(alpha: 0.72),
                   borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: AppColors.accentMid.withValues(alpha: 0.45)),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.accent.withValues(alpha: 0.35),
@@ -1680,16 +1681,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [AppColors.accentBright, AppColors.accentDim],
-                    ),
-                  ),
-                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
+                padding: const EdgeInsets.all(5),
+                child: Image.asset(
+                  'assets/branding/logo_primary.png',
+                  fit: BoxFit.contain,
                 ),
               ),
               const SizedBox(width: 10),
@@ -1707,15 +1702,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontWeight: FontWeight.w800,
                             fontSize: 17,
                             letterSpacing: -0.3,
+                            shadows: AppColors.frostedTextShadows,
                           ),
                         ),
                         TextSpan(
                           text: 'mo',
                           style: TextStyle(
-                            color: AppColors.accent,
+                            color: AppColors.accentBright,
                             fontWeight: FontWeight.w900,
                             fontSize: 17,
                             letterSpacing: -0.3,
+                            shadows: AppColors.frostedTextShadows,
                           ),
                         ),
                       ],
@@ -1725,10 +1722,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Text(
                       'SHARED CINEMA & SYNC PARTY',
                       style: TextStyle(
-                        color: AppColors.textMuted,
+                        color: AppColors.textSecondary,
                         fontSize: 8.5,
                         letterSpacing: 1.2,
                         fontWeight: FontWeight.w700,
+                        shadows: AppColors.frostedTextShadows,
                       ),
                     ),
                 ],
@@ -1751,7 +1749,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Container(
                     padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: AppColors.surfaceElevated,
+                      color: AppColors.surfaceElevated.withValues(alpha: 0.82),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: AppColors.surfaceBorder),
                     ),
@@ -1763,7 +1761,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           backgroundColor: AppColors.accent,
                           child: Text(
                             uname.isNotEmpty ? uname[0].toUpperCase() : 'U',
-                            style: const TextStyle(color: Colors.black, fontSize: 12, fontWeight: FontWeight.bold),
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
                           ),
                         ),
                         if (!isMobile) ...[
@@ -1786,8 +1784,9 @@ class _HomeScreenState extends State<HomeScreen> {
         body: Stack(
           children: [
             RefreshIndicator(
-              color: AppColors.accent,
+              color: AppColors.accentBright,
               backgroundColor: AppColors.surfaceElevated,
+              edgeOffset: MediaQuery.of(context).padding.top + kToolbarHeight,
               onRefresh: () async {
                 await _loadTrending();
                 await _loadRecentHistory();
@@ -1797,6 +1796,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 controller: _scrollController,
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: MediaQuery.of(context).padding.top + kToolbarHeight + 4),
+                  ),
                   // Row 1: Top Popular Today Auto-Cycling Carousel
                   if (_items.isNotEmpty)
                     SliverToBoxAdapter(
@@ -1860,11 +1862,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                         ? AppColors.accent.withValues(alpha: 0.15)
                                         : AppColors.surfaceElevated,
                                     foregroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                        ? AppColors.accent
+                                        ? AppColors.accentBright
                                         : Colors.white,
                                     side: BorderSide(
                                       color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                          ? AppColors.accent
+                                          ? AppColors.accentMid
                                           : Colors.white12,
                                     ),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -1874,7 +1876,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     Icons.tune_rounded,
                                     size: 15,
                                     color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                        ? AppColors.accent
+                                        ? AppColors.accentBright
                                         : AppColors.textSecondary,
                                   ),
                                   label: Text(
@@ -1924,7 +1926,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                             selectedColor: AppColors.accent,
                                             backgroundColor: AppColors.surfaceElevated,
                                             labelStyle: TextStyle(
-                                              color: isSel ? Colors.black : Colors.white,
+                                              color: Colors.white,
                                               fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
                                               fontSize: 11.5,
                                             ),
@@ -2021,11 +2023,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                     child: const Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.refresh_rounded, size: 18, color: Colors.black),
+                                        Icon(Icons.refresh_rounded, size: 18, color: Colors.white),
                                         SizedBox(width: 8),
                                         Text(
                                           "Retry Connection",
-                                          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13),
+                                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                                         ),
                                       ],
                                     ),
@@ -2464,10 +2466,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   Positioned(
                     bottom: 8,
                     right: 8,
-                    child: CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.accent,
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 18),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.65), width: 1.0),
+                      ),
+                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
                     ),
                   ),
                 ],
@@ -2508,7 +2515,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(width: 6),
                         const Text(
                           'Series',
-                          style: TextStyle(color: AppColors.accent, fontSize: 11, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                       ],
                     ],

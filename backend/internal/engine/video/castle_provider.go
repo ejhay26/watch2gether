@@ -703,8 +703,10 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 
 		var sources []model.Source
 		var subtitles []model.Subtitle
+		seenSubURL := make(map[string]bool)
+		seenVideoURL := make(map[string]bool)
 
-		// Castle VIP resolution=3 is often locked; 2 (720p HD) and 1 (480p SD) are unauthenticated
+		// Collect both 720p HD (2) and 480p SD (1) so users can step down quality to save data
 		for _, resAttempt := range []struct {
 			code  string
 			label string
@@ -720,10 +722,14 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 			if vData.IsPreview || strings.TrimSpace(vData.VideoURL) == "" {
 				continue
 			}
+			if seenVideoURL[vData.VideoURL] {
+				continue
+			}
 			if err := verifyPlayableStream(ctx, vData.VideoURL, headers, true); err != nil {
 				lastErr = fmt.Errorf("castle stream unreachable: %w", err)
 				continue
 			}
+			seenVideoURL[vData.VideoURL] = true
 
 			sources = append(sources, model.Source{
 				URL:     vData.VideoURL,
@@ -731,9 +737,11 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 				IsM3U8:  true,
 			})
 			for _, s := range vData.Subtitles {
-				if strings.TrimSpace(s.URL) == "" {
+				subURL := strings.TrimSpace(s.URL)
+				if subURL == "" || seenSubURL[subURL] {
 					continue
 				}
+				seenSubURL[subURL] = true
 				lbl := strings.TrimSpace(s.Title)
 				if lbl == "" {
 					lbl = strings.TrimSpace(s.Lang)
@@ -742,12 +750,9 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 					lbl = "Subtitles"
 				}
 				subtitles = append(subtitles, model.Subtitle{
-					URL:  s.URL,
+					URL:  subURL,
 					Lang: lbl,
 				})
-			}
-			if len(sources) > 0 {
-				break
 			}
 		}
 

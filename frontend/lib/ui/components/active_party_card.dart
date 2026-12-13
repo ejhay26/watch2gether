@@ -42,17 +42,15 @@ class ActivePartyCard extends StatelessWidget {
     if (!context.mounted) return;
 
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          title: state.title,
-          streamUrl: (streamRes != null && streamRes.sources.isNotEmpty)
-              ? streamRes.sources.first.url
-              : state.streamUrl,
-          mediaId: state.mediaId,
-          episodeId: state.episodeId,
-          initialRoomCode: roomService.currentRoomId,
-          streamResult: streamRes,
-        ),
+      PlayerScreen.createRoute(
+        title: state.title,
+        streamUrl: (streamRes != null && streamRes.sources.isNotEmpty)
+            ? streamRes.sources.first.url
+            : state.streamUrl,
+        mediaId: state.mediaId,
+        episodeId: state.episodeId,
+        initialRoomCode: roomService.currentRoomId,
+        streamResult: streamRes,
       ),
     );
   }
@@ -145,12 +143,12 @@ class ActivePartyCard extends StatelessWidget {
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.lock_rounded, color: AppColors.accent, size: 12),
+                          Icon(Icons.lock_rounded, color: AppColors.accentBright, size: 12),
                           SizedBox(width: 4),
                           Text(
                             'AES-256',
                             style: TextStyle(
-                              color: AppColors.accent,
+                              color: AppColors.accentBright,
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                             ),
@@ -294,7 +292,7 @@ class ActivePartyCard extends StatelessWidget {
                               child: const Text(
                                 'STREAMING NOW',
                                 style: TextStyle(
-                                  color: Colors.black,
+                                  color: Colors.white,
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 0.8,
@@ -331,7 +329,7 @@ class ActivePartyCard extends StatelessWidget {
                           child: ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.accent,
-                              foregroundColor: Colors.black,
+                              foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 10),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
@@ -386,7 +384,7 @@ class ActivePartyCard extends StatelessWidget {
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
-                        foregroundColor: AppColors.accent,
+                        foregroundColor: AppColors.accentBright,
                         padding: EdgeInsets.zero,
                       ),
                       icon: const Icon(Icons.edit_outlined, size: 14),
@@ -426,7 +424,7 @@ class ActivePartyCard extends StatelessWidget {
                               child: Text(
                                 p.username.isNotEmpty ? p.username[0].toUpperCase() : 'U',
                                 style: const TextStyle(
-                                  color: Colors.black,
+                                  color: Colors.white,
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -452,7 +450,7 @@ class ActivePartyCard extends StatelessWidget {
                                     const Text(
                                       '(You)',
                                       style: TextStyle(
-                                        color: AppColors.accent,
+                                        color: AppColors.accentBright,
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -471,7 +469,7 @@ class ActivePartyCard extends StatelessWidget {
                                 child: const Text(
                                   'HOST',
                                   style: TextStyle(
-                                    color: AppColors.accent,
+                                    color: AppColors.accentBright,
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.bold,
                                   ),

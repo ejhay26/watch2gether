@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'constants/theme.dart';
 import 'services/auth_service.dart';
+import 'services/download_service.dart';
 import 'services/local_store_service.dart';
 import 'services/p2p_mesh_service.dart';
 import 'services/room_service.dart';
@@ -44,6 +45,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => RoomService()),
         ChangeNotifierProvider(create: (_) => PlaybackService()),
         ChangeNotifierProvider(create: (_) => SettingsService()),
+        ChangeNotifierProvider(create: (_) => DownloadService()),
       ],
       child: const Watch2GetherApp(),
     ),

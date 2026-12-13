@@ -88,13 +88,13 @@ class PlaybackSettingsScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.2),
+                              color: AppColors.accent.withValues(alpha: 0.28),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
+                              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
                             ),
                             child: Text(
                               '${settings.seekDurationSeconds}s',
-                              style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, fontSize: 13),
+                              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                           ),
                         ],
@@ -260,8 +260,102 @@ class PlaybackSettingsScreen extends StatelessWidget {
 
                       SubtitleAdjustmentControls(
                         settings: settings,
-                        accentColor: Colors.amberAccent,
+                        accentColor: AppColors.accentBright,
                         showPreview: true,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+
+                // Section 3.5: Stream Quality & Data Saver
+                _buildSectionHeader('Stream Quality & Data Saver'),
+                const SizedBox(height: 10),
+                LiquidGlassCard(
+                  borderRadius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.accent.withValues(alpha: 0.24),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.high_quality_rounded, color: AppColors.accentBright, size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Default Stream Quality',
+                                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  settings.defaultQuality == 'Auto'
+                                      ? 'Adaptive highest quality when bandwidth allows'
+                                      : 'Prefer ${settings.defaultQuality} (tune down to load faster or save data)',
+                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.accent.withValues(alpha: 0.28),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                            ),
+                            child: Text(
+                              settings.defaultQuality,
+                              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final q in const ['Auto', '1080p', '720p', '480p', '360p'])
+                            Builder(
+                              builder: (context) {
+                                final isSelected = settings.defaultQuality.toLowerCase() == q.toLowerCase();
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    settings.setDefaultQuality(q);
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: isSelected ? AppColors.accent : Colors.white.withValues(alpha: 0.06),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isSelected ? AppColors.accentBright : Colors.white12,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      q,
+                                      style: TextStyle(
+                                        color: isSelected ? Colors.white : Colors.white70,
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -386,8 +480,8 @@ class PlaybackSettingsScreen extends StatelessWidget {
       subtitle: Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
       trailing: Switch(
         value: value,
-        activeThumbColor: AppColors.accent,
-        activeTrackColor: AppColors.accent.withValues(alpha: 0.4),
+        activeThumbColor: AppColors.accentBright,
+        activeTrackColor: AppColors.accent,
         onChanged: (val) {
           HapticFeedback.selectionClick();
           onChanged(val);

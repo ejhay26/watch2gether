@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
 import 'package:watch2gether/ui/components/app_toast.dart';
+import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
 import 'package:watch2gether/ui/media/media_overview_modal.dart';
@@ -230,6 +231,7 @@ void main() {
               subtitle: '1080p Stream',
               isPlaying: true,
               position: const Duration(minutes: 10),
+              buffered: const Duration(minutes: 25),
               duration: const Duration(minutes: 45),
               volume: 1.0,
               isMuted: false,
@@ -256,7 +258,22 @@ void main() {
       expect(find.byIcon(Icons.pause_rounded), findsWidgets);
       expect(find.byIcon(Icons.forward_5_rounded), findsOneWidget);
       expect(find.byIcon(Icons.replay_5_rounded), findsOneWidget);
+      final slider = tester.widget<Slider>(find.byType(Slider).first);
+      expect(slider.secondaryTrackValue, closeTo(25.0 / 45.0, 0.01));
       expect(tester.takeException(), isNull);
+    });
+
+    test('FloatingMiniPlayer.computeTargetRects calculates consistent mobile and desktop rects', () {
+      final mobileRects = FloatingMiniPlayer.computeTargetRects(const Size(390, 844), EdgeInsets.zero);
+      expect(mobileRects.isNarrow, isTrue);
+      expect(mobileRects.barRect.left, 14.0);
+      expect(mobileRects.videoRect.width, 108.0);
+      expect(mobileRects.videoRect.top, greaterThan(mobileRects.barRect.top));
+
+      final desktopRects = FloatingMiniPlayer.computeTargetRects(const Size(1280, 720), EdgeInsets.zero);
+      expect(desktopRects.isNarrow, isFalse);
+      expect(desktopRects.barRect.width, 390.0);
+      expect(desktopRects.videoRect.width, 116.0);
     });
   });
 }

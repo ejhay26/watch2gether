@@ -35,9 +35,9 @@ class AppToast {
         borderColor = const Color(0xFFFFA502).withValues(alpha: 0.4);
         break;
       case ToastType.info:
-        iconColor = AppColors.accent;
+        iconColor = AppColors.accentBright;
         iconData = Icons.info_rounded;
-        borderColor = AppColors.accent.withValues(alpha: 0.4);
+        borderColor = AppColors.accentMid.withValues(alpha: 0.55);
         break;
     }
 

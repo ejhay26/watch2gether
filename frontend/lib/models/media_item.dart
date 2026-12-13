@@ -177,3 +177,61 @@ class StreamResult {
     );
   }
 }
+
+/// Parses numeric vertical resolution (e.g. "1080p HD" -> 1080, "4K" -> 2160).
+int parseSourceResolutionHeight(String quality) {
+  final lower = quality.toLowerCase();
+  if (lower.contains('2160') || lower.contains('4k')) return 2160;
+  final m = RegExp(r'(\d{3,4})\s*p').firstMatch(lower);
+  if (m != null) {
+    return int.tryParse(m.group(1)!) ?? 0;
+  }
+  return 0;
+}
+
+/// Selects the best [StreamSource] matching [preferredQuality] (e.g. "Auto", "720p", "480p").
+/// When [preferConcrete] is true (e.g. for downloads), non-Auto explicit resolution sources are preferred.
+StreamSource pickPreferredQualitySource(
+  List<StreamSource> sources,
+  String preferredQuality, {
+  bool preferConcrete = false,
+}) {
+  if (sources.isEmpty) {
+    return StreamSource(url: '', quality: preferredQuality, isM3U8: true);
+  }
+  final pref = preferredQuality.trim().toLowerCase();
+  final isAutoOrBest = pref.isEmpty || pref == 'auto' || pref.startsWith('best');
+  final concrete = sources.where((s) => !s.quality.toLowerCase().startsWith('auto')).toList();
+
+  if (isAutoOrBest) {
+    if (preferConcrete && concrete.isNotEmpty) {
+      concrete.sort((a, b) => parseSourceResolutionHeight(b.quality).compareTo(parseSourceResolutionHeight(a.quality)));
+      return concrete.first;
+    }
+    return sources.first;
+  }
+
+  final targetH = parseSourceResolutionHeight(pref);
+  final pool = concrete.isNotEmpty ? concrete : sources;
+
+  if (targetH > 0) {
+    // 1. Exact resolution match
+    for (final s in pool) {
+      if (parseSourceResolutionHeight(s.quality) == targetH) return s;
+    }
+    // 2. Highest available at or below target cap (ideal for data-saver)
+    final atOrBelow = pool.where((s) {
+      final h = parseSourceResolutionHeight(s.quality);
+      return h > 0 && h <= targetH;
+    }).toList()
+      ..sort((a, b) => parseSourceResolutionHeight(b.quality).compareTo(parseSourceResolutionHeight(a.quality)));
+    if (atOrBelow.isNotEmpty) return atOrBelow.first;
+
+    // 3. Lowest available above target
+    final above = pool.where((s) => parseSourceResolutionHeight(s.quality) > targetH).toList()
+      ..sort((a, b) => parseSourceResolutionHeight(a.quality).compareTo(parseSourceResolutionHeight(b.quality)));
+    if (above.isNotEmpty) return above.first;
+  }
+
+  return pool.first;
+}

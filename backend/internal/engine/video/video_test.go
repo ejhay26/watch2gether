@@ -168,3 +168,35 @@ func TestSourceConfigDiff(t *testing.T) {
 		t.Fatalf("expected changed=true when updating provider URL")
 	}
 }
+
+func TestParseHLSMasterVariants(t *testing.T) {
+	master := `#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-STREAM-INF:BANDWIDTH=850000,RESOLUTION=640x360
+360p/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2600000,RESOLUTION=1280x720
+https://cdn.example.com/720p/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=854x480
+480p/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=5200000,RESOLUTION=1920x1080
+1080p/index.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2100000,RESOLUTION=1280x720
+720p-low/index.m3u8
+`
+	variants := ParseHLSMasterVariants(master, "https://cdn.example.com/hls/master.m3u8")
+	if len(variants) != 4 {
+		t.Fatalf("expected 4 deduplicated variants, got %d", len(variants))
+	}
+	if !strings.HasPrefix(variants[0].Quality, "1080p") || variants[0].URL != "https://cdn.example.com/hls/1080p/index.m3u8" {
+		t.Fatalf("unexpected highest variant: %+v", variants[0])
+	}
+	if !strings.HasPrefix(variants[1].Quality, "720p") || variants[1].URL != "https://cdn.example.com/720p/index.m3u8" {
+		t.Fatalf("expected higher-bitrate 720p variant, got %+v", variants[1])
+	}
+	if !strings.HasPrefix(variants[2].Quality, "480p") {
+		t.Fatalf("unexpected 480p variant: %+v", variants[2])
+	}
+	if !strings.HasPrefix(variants[3].Quality, "360p") {
+		t.Fatalf("unexpected 360p variant: %+v", variants[3])
+	}
+}

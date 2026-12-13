@@ -67,8 +67,11 @@ func TestMediaHandlerEndpoints(t *testing.T) {
 
 	// 7. Sources
 	req = httptest.NewRequest("GET", "/api/v1/sources?serverId=demo-sintel-ep1-srv-cdn1", nil)
-	resp, err = app.Test(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	resp, err = app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("Sources request failed: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("Sources failed, status: %d", resp.StatusCode)
 	}
 	var srcRes scraper.StreamResult

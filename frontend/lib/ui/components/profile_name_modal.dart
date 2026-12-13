@@ -150,7 +150,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
                             ? _nameController.text[0].toUpperCase()
                             : 'U',
                         style: const TextStyle(
-                          color: Colors.black,
+                          color: Colors.white,
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
                         ),
@@ -243,7 +243,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.black,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),

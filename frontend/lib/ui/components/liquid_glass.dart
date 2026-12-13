@@ -85,7 +85,7 @@ class LiquidGlassCard extends StatelessWidget {
             padding: padding,
             decoration: BoxDecoration(
               // Uniform translucent dark plum scrim keeps labels solid even over white posters
-              color: const Color(0xFF140F1C).withValues(alpha: 0.56),
+              color: const Color(0xFF130B17).withValues(alpha: 0.56),
               borderRadius: radius,
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.11),
@@ -93,6 +93,72 @@ class LiquidGlassCard extends StatelessWidget {
               ),
             ),
             child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Faded frosted blur header backdrop for scrolled content passing under top AppBars.
+class FadedBlurAppBarBackground extends StatelessWidget {
+  final double blurSigma;
+
+  const FadedBlurAppBarBackground({
+    super.key,
+    this.blurSigma = 18.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    bool useFrosted = true;
+    try {
+      useFrosted = Provider.of<SettingsService>(context).liquidGlass;
+    } catch (_) {
+      useFrosted = true;
+    }
+
+    if (!useFrosted) {
+      return Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              AppColors.background,
+              AppColors.background.withValues(alpha: 0.88),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.7, 1.0],
+          ),
+        ),
+      );
+    }
+
+    return ShaderMask(
+      shaderCallback: (bounds) => const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.white, Colors.white, Colors.transparent],
+        stops: [0.0, 0.64, 1.0],
+      ).createShader(bounds),
+      blendMode: BlendMode.dstIn,
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.background.withValues(alpha: 0.80),
+                  AppColors.background.withValues(alpha: 0.44),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.72, 1.0],
+              ),
+            ),
           ),
         ),
       ),

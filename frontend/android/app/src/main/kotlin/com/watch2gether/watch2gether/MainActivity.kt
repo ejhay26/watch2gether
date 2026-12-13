@@ -14,6 +14,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Process
 import android.provider.Settings
 import android.util.Rational
@@ -219,7 +220,13 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getDownloadDir" -> {
-                        result.success(cacheDir.absolutePath)
+                        val dir = File(cacheDir, "updates").apply { mkdirs() }
+                        result.success(dir.absolutePath)
+                    }
+                    "getOfflineDownloadsDir" -> {
+                        val base = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+                        val dir = File(base, "TomoDownloads").apply { mkdirs() }
+                        result.success(dir.absolutePath)
                     }
                     "canRequestPackageInstalls" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

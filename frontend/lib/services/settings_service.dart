@@ -27,7 +27,7 @@ class SettingsService extends ChangeNotifier {
   int _seekDurationSeconds = 10;
   double _autoHideControlsSeconds = 3.5;
   bool _autoPlayNextEpisode = true;
-  double _subtitleFontSize = 18.0;
+  double _subtitleFontSize = 24.0;
   int _subtitleTextColor = 0xFFFFFFFF;
   double _subtitleBackgroundOpacity = 0.5;
   double _subtitleBottomPadding = 24.0;
@@ -66,7 +66,7 @@ class SettingsService extends ChangeNotifier {
       _seekDurationSeconds = prefs.getInt(_keySeekDuration) ?? 10;
       _autoHideControlsSeconds = prefs.getDouble(_keyAutoHideDuration) ?? 3.5;
       _autoPlayNextEpisode = prefs.getBool(_keyAutoPlayNext) ?? true;
-      _subtitleFontSize = prefs.getDouble(_keySubFontSize) ?? 18.0;
+      _subtitleFontSize = prefs.getDouble(_keySubFontSize) ?? 24.0;
       _subtitleTextColor = prefs.getInt(_keySubTextColor) ?? 0xFFFFFFFF;
       _subtitleBackgroundOpacity = prefs.getDouble(_keySubBgOpacity) ?? 0.5;
       _subtitleBottomPadding = prefs.getDouble(_keySubBottomPadding) ?? 24.0;

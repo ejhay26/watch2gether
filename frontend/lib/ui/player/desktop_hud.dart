@@ -18,10 +18,12 @@ class DesktopHUD extends StatefulWidget {
   final String? subtitle;
   final bool isPlaying;
   final Duration position;
+  final Duration buffered;
   final Duration duration;
   final double volume;
   final bool isMuted;
   final bool isFullscreen;
+  final bool isOffline;
   final bool isRoom;
   final String? roomCode;
   final int participantCount;
@@ -59,10 +61,12 @@ class DesktopHUD extends StatefulWidget {
     this.subtitle,
     required this.isPlaying,
     required this.position,
+    this.buffered = Duration.zero,
     required this.duration,
     required this.volume,
     required this.isMuted,
     required this.isFullscreen,
+    this.isOffline = false,
     required this.isRoom,
     this.roomCode,
     this.participantCount = 1,
@@ -556,6 +560,26 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ],
+                            if (widget.isOffline) ...[
+                              const SizedBox(height: 3),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.greenAccent.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.45)),
+                                ),
+                                child: const Text(
+                                  'OFFLINE',
+                                  style: TextStyle(
+                                    color: Colors.greenAccent,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -592,7 +616,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                     const SizedBox(width: 4),
                                     Text(
                                       '• $roomCode',
-                                      style: const TextStyle(color: AppColors.accent, fontSize: 11, fontWeight: FontWeight.bold),
+                                      style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
                                     ),
                                   ],
                                 ],
@@ -627,7 +651,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: AppColors.accent.withOpacity(0.2),
+                                        color: AppColors.accent.withOpacity(0.32),
                                         borderRadius: BorderRadius.circular(4),
                                       ),
                                       child: Row(
@@ -635,14 +659,14 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                           Text(
                                             'ROOM: $roomCode',
                                             style: const TextStyle(
-                                              color: AppColors.accent,
+                                              color: AppColors.accentBright,
                                               fontSize: 12,
                                               fontWeight: FontWeight.bold,
                                               letterSpacing: 1,
                                             ),
                                           ),
                                           const SizedBox(width: 4),
-                                          const Icon(Icons.copy_rounded, color: AppColors.accent, size: 12),
+                                          const Icon(Icons.copy_rounded, color: AppColors.accentBright, size: 12),
                                         ],
                                       ),
                                     ),
@@ -703,10 +727,10 @@ class _DesktopHUDState extends State<DesktopHUD> {
                         // Solo Mode: Button to initiate a room on demand
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.accent.withOpacity(0.15),
-                            foregroundColor: AppColors.accent,
+                            backgroundColor: AppColors.accent.withOpacity(0.30),
+                            foregroundColor: Colors.white,
                             elevation: 0,
-                            side: const BorderSide(color: AppColors.accent),
+                            side: const BorderSide(color: AppColors.accentMid),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                             padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 14, vertical: 6),
                           ),
@@ -757,32 +781,46 @@ class _DesktopHUDState extends State<DesktopHUD> {
                           ),
                           const SizedBox(width: 4),
                           Expanded(
-                            child: SliderTheme(
-                              data: SliderThemeData(
-                                trackHeight: 3,
-                                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                                activeTrackColor: AppColors.accent,
-                                inactiveTrackColor: Colors.white24,
-                                thumbColor: AppColors.accent,
-                                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-                                trackShape: const RectangularSliderTrackShape(),
-                              ),
-                              child: Slider(
-                                value: _dragPercent ?? (duration.inMilliseconds > 0
-                                    ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
-                                    : 0.0),
-                                onChangeStart: (p) {
-                                  setState(() => _dragPercent = p);
-                                },
-                                onChanged: (p) {
-                                  setState(() => _dragPercent = p);
-                                },
-                                onChangeEnd: (percent) {
-                                  final targetMs = (percent * duration.inMilliseconds).toInt();
-                                  onSeek(Duration(milliseconds: targetMs));
-                                  setState(() => _dragPercent = null);
-                                },
-                              ),
+                            child: Builder(
+                              builder: (context) {
+                                final totalMs = duration.inMilliseconds;
+                                final playedRatio = _dragPercent ??
+                                    (totalMs > 0
+                                        ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
+                                        : 0.0);
+                                final rawBufRatio = totalMs > 0
+                                    ? (widget.buffered.inMilliseconds / totalMs).clamp(0.0, 1.0)
+                                    : 0.0;
+                                final bufferedRatio = rawBufRatio > playedRatio ? rawBufRatio : playedRatio;
+                                return SliderTheme(
+                                  data: SliderThemeData(
+                                    trackHeight: 3.5,
+                                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                                    activeTrackColor: AppColors.accentBright,
+                                    secondaryActiveTrackColor: Colors.white.withValues(alpha: 0.36),
+                                    inactiveTrackColor: Colors.white.withValues(alpha: 0.16),
+                                    thumbColor: Colors.white,
+                                    overlayColor: AppColors.accentGlow,
+                                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
+                                    trackShape: const RoundedRectSliderTrackShape(),
+                                  ),
+                                  child: Slider(
+                                    value: playedRatio,
+                                    secondaryTrackValue: bufferedRatio,
+                                    onChangeStart: (p) {
+                                      setState(() => _dragPercent = p);
+                                    },
+                                    onChanged: (p) {
+                                      setState(() => _dragPercent = p);
+                                    },
+                                    onChangeEnd: (percent) {
+                                      final targetMs = (percent * duration.inMilliseconds).toInt();
+                                      onSeek(Duration(milliseconds: targetMs));
+                                      setState(() => _dragPercent = null);
+                                    },
+                                  ),
+                                );
+                              },
                             ),
                           ),
                           const SizedBox(width: 6),

@@ -2,20 +2,21 @@
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
-  // 60-30-10 Magenta Cinema Palette
+  // 60-30-10 Dark Magenta Cinema Palette
   // 60% Dominant: Deep obsidian-plum canvas
-  static const Color background = Color(0xFF09070C);
-  static const Color surface = Color(0xFF110D17);
+  static const Color background = Color(0xFF070509);
+  static const Color surface = Color(0xFF100B13);
 
   // 30% Secondary: Elevated plum-slate chrome & muted text hierarchy
-  static const Color surfaceElevated = Color(0xFF1A1424);
-  static const Color surfaceBorder = Color(0xFF2C213A);
+  static const Color surfaceElevated = Color(0xFF19111E);
+  static const Color surfaceBorder = Color(0xFF2D1B35);
 
-  // 10% Accent: Vivid magenta highlight
-  static const Color accent = Color(0xFFE11D84);
-  static const Color accentBright = Color(0xFFF472B6);
-  static const Color accentDim = Color(0xFFBE185D);
-  static const Color accentGlow = Color(0x33E11D84);
+  // 10% Accent: Signature dark magenta (#5E0042) & legible dark-surface highlights
+  static const Color accent = Color(0xFF5E0042);
+  static const Color accentMid = Color(0xFF8C1668);
+  static const Color accentBright = Color(0xFFC85AA8);
+  static const Color accentDim = Color(0xFF3E002B);
+  static const Color accentGlow = Color(0x4D5E0042);
 
   static const Color textPrimary = Color(0xFFF8F4FC);
   static const Color textSecondary = Color(0xFFA99DB8);
@@ -105,6 +106,7 @@ class AppTheme {
       scaffoldBackgroundColor: AppColors.background,
       colorScheme: const ColorScheme.dark(
         primary: AppColors.accent,
+        secondary: AppColors.accentBright,
         surface: AppColors.surface,
         surfaceContainerHighest: AppColors.surfaceElevated,
         onSurface: AppColors.textPrimary,
@@ -127,7 +129,7 @@ class AppTheme {
         ),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.background,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
@@ -146,7 +148,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.md),
-          borderSide: const BorderSide(color: AppColors.accent, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.accentMid, width: 1.5),
         ),
         hintStyle: const TextStyle(color: AppColors.textMuted),
       ),

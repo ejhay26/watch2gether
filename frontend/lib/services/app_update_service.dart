@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -39,8 +40,8 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.52';
-  static const int currentBuildNumber = 52;
+  static const String currentVersion = '1.1.53';
+  static const int currentBuildNumber = 53;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
   static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');
@@ -69,6 +70,15 @@ class AppUpdateService {
     if (Platform.isMacOS) return 'watch2gether-macos-universal.dmg';
     if (Platform.isLinux) return 'watch2gether-linux-x86_64.AppImage';
     return '';
+  }
+
+  Future<bool> hasAndroidInstallPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      return await _androidChannel.invokeMethod<bool>('canRequestPackageInstalls') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<AppReleaseInfo?> checkForUpdate({String baselineVersion = currentVersion}) async {
@@ -162,6 +172,179 @@ class AppUpdateService {
     return null;
   }
 
+  /// Streams a binary release asset using [HttpClient] with explicit redirect following,
+  /// per-chunk inactivity timeout, atomic `.part` staging, and optional header magic validation.
+  Future<File> downloadFileToPath(
+    String url,
+    String savePath, {
+    void Function(double progress, String status)? onProgress,
+    CancelToken? cancelToken,
+    bool verifyBinaryMagic = true,
+  }) async {
+    final targetFile = File(savePath);
+    await targetFile.parent.create(recursive: true);
+    final partFile = File('$savePath.part');
+    if (await partFile.exists()) {
+      await partFile.delete();
+    }
+    if (await targetFile.exists()) {
+      await targetFile.delete();
+    }
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..autoUncompress = false;
+
+    bool aborted = false;
+    void abortClient() {
+      if (aborted) return;
+      aborted = true;
+      try {
+        client.close(force: true);
+      } catch (_) {}
+    }
+
+    cancelToken?.whenCancel.then((_) => abortClient());
+
+    IOSink? sink;
+    try {
+      Uri currentUri = Uri.parse(url);
+      HttpClientResponse? finalResp;
+
+      for (int hop = 0; hop < 10; hop++) {
+        if (cancelToken?.isCancelled ?? false) {
+          throw DioException.requestCancelled(
+            requestOptions: RequestOptions(path: currentUri.toString()),
+            reason: cancelToken?.cancelError?.message ?? 'Download cancelled',
+          );
+        }
+
+        final req = await client.getUrl(currentUri).timeout(const Duration(seconds: 20));
+        req.followRedirects = false;
+        req.headers.set(HttpHeaders.userAgentHeader, 'Tomo/$currentVersion');
+        req.headers.set(HttpHeaders.acceptHeader, 'application/octet-stream, */*');
+
+        final resp = await req.close().timeout(const Duration(seconds: 25));
+        final code = resp.statusCode;
+
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+          final loc = resp.headers.value(HttpHeaders.locationHeader);
+          await resp.drain<void>();
+          if (loc == null || loc.trim().isEmpty) {
+            throw HttpException('Redirect HTTP $code missing Location header', uri: currentUri);
+          }
+          currentUri = currentUri.resolve(loc.trim());
+          continue;
+        }
+
+        if (code != HttpStatus.ok) {
+          await resp.drain<void>();
+          throw HttpException('Release download returned HTTP $code', uri: currentUri);
+        }
+
+        finalResp = resp;
+        break;
+      }
+
+      if (finalResp == null) {
+        throw HttpException('Too many redirects downloading update', uri: currentUri);
+      }
+
+      final totalBytes = finalResp.contentLength;
+      sink = partFile.openWrite();
+      int received = 0;
+      final List<int> magicHead = [];
+      final sw = Stopwatch()..start();
+      int lastEmitMs = -1000;
+      int lastSpeedSampleBytes = 0;
+      int lastSpeedSampleMs = 0;
+      double smoothedMbps = 0.0;
+
+      onProgress?.call(
+        totalBytes > 0 ? 0.02 : 0.05,
+        totalBytes > 0
+            ? 'Downloading 0.0 / ${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB...'
+            : 'Downloading installer...',
+      );
+
+      await for (final chunk in finalResp.timeout(const Duration(seconds: 30))) {
+        if (cancelToken?.isCancelled ?? false) {
+          throw DioException.requestCancelled(
+            requestOptions: RequestOptions(path: currentUri.toString()),
+            reason: cancelToken?.cancelError?.message ?? 'Download cancelled',
+          );
+        }
+
+        if (magicHead.length < 4) {
+          final need = 4 - magicHead.length;
+          magicHead.addAll(chunk.take(need));
+        }
+
+        sink.add(chunk);
+        received += chunk.length;
+
+        final nowMs = sw.elapsedMilliseconds;
+        if (nowMs - lastEmitMs >= 120 || (totalBytes > 0 && received >= totalBytes)) {
+          final deltaMs = nowMs - lastSpeedSampleMs;
+          if (deltaMs >= 300) {
+            final instMbps = ((received - lastSpeedSampleBytes) / (1024 * 1024)) / (deltaMs / 1000.0);
+            smoothedMbps = smoothedMbps <= 0 ? instMbps : (smoothedMbps * 0.65 + instMbps * 0.35);
+            lastSpeedSampleBytes = received;
+            lastSpeedSampleMs = nowMs;
+          }
+          lastEmitMs = nowMs;
+
+          final mbDone = (received / (1024 * 1024)).toStringAsFixed(1);
+          final speedStr = smoothedMbps >= 0.1 ? ' • ${smoothedMbps.toStringAsFixed(1)} MB/s' : '';
+          if (totalBytes > 0) {
+            final ratio = (received / totalBytes).clamp(0.0, 1.0);
+            final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+            onProgress?.call(ratio, 'Downloading $mbDone / $mbTotal MB$speedStr');
+          } else {
+            onProgress?.call(0.35, 'Downloading $mbDone MB$speedStr');
+          }
+        }
+      }
+
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      if (received == 0) {
+        throw const HttpException('Downloaded file is empty (0 bytes).');
+      }
+      if (totalBytes > 0 && received != totalBytes) {
+        throw HttpException('Incomplete download: received $received of $totalBytes bytes.');
+      }
+
+      if (verifyBinaryMagic) {
+        final lower = savePath.toLowerCase();
+        if (lower.endsWith('.apk') &&
+            (magicHead.length < 2 || magicHead[0] != 0x50 || magicHead[1] != 0x4B)) {
+          throw const HttpException('Downloaded APK is corrupted or not a valid Android package.');
+        }
+        if (lower.endsWith('.exe') &&
+            (magicHead.length < 2 || magicHead[0] != 0x4D || magicHead[1] != 0x5A)) {
+          throw const HttpException('Downloaded installer is not a valid Windows executable.');
+        }
+      }
+
+      await partFile.rename(savePath);
+      onProgress?.call(1.0, 'Download complete');
+      return File(savePath);
+    } catch (e) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      try {
+        if (await partFile.exists()) await partFile.delete();
+      } catch (_) {}
+      rethrow;
+    } finally {
+      abortClient();
+    }
+  }
+
   Future<InAppUpdateResult> downloadAndInstall(
     AppReleaseInfo info, {
     void Function(double progress, String status)? onProgress,
@@ -184,51 +367,40 @@ class AppUpdateService {
       String savePath = '';
       if (_downloadedFilePath != null &&
           _downloadedVersion == info.version &&
-          await File(_downloadedFilePath!).exists()) {
+          await File(_downloadedFilePath!).exists() &&
+          await File(_downloadedFilePath!).length() > 0) {
         savePath = _downloadedFilePath!;
         onProgress?.call(1.0, 'Installer ready');
       } else {
-        String downloadDirPath = Directory.systemTemp.path;
+        String downloadDirPath = '${Directory.systemTemp.path}${Platform.pathSeparator}tomo_updates';
         if (Platform.isAndroid) {
           final nativeDir = await _androidChannel.invokeMethod<String>('getDownloadDir');
           if (nativeDir != null && nativeDir.isNotEmpty) {
             downloadDirPath = nativeDir;
           }
         }
+        final dir = Directory(downloadDirPath);
+        await dir.create(recursive: true);
+
+        // Remove stale update downloads to preserve storage
+        try {
+          await for (final entity in dir.list()) {
+            if (entity is File) {
+              await entity.delete();
+            }
+          }
+        } catch (_) {}
+
         final safeName = info.assetName.isNotEmpty ? info.assetName : _preferredAssetName();
-        savePath = '$downloadDirPath${Platform.pathSeparator}$safeName';
+        savePath = '${dir.path}${Platform.pathSeparator}$safeName';
 
-        final file = File(savePath);
-        if (await file.exists()) {
-          await file.delete();
-        }
-
-        onProgress?.call(0.02, 'Connecting to GitHub release CDN...');
-        final dio = Dio(
-          BaseOptions(
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(minutes: 10),
-            followRedirects: true,
-            maxRedirects: 8,
-            headers: {'User-Agent': 'Tomo/$currentVersion'},
-          ),
-        );
-
-        await dio.download(
+        onProgress?.call(0.01, 'Connecting to GitHub release CDN...');
+        await downloadFileToPath(
           info.downloadUrl,
           savePath,
+          onProgress: onProgress,
           cancelToken: cancelToken,
-          onReceiveProgress: (received, total) {
-            if (total > 0) {
-              final ratio = (received / total).clamp(0.0, 1.0);
-              final mbDone = (received / (1024 * 1024)).toStringAsFixed(1);
-              final mbTotal = (total / (1024 * 1024)).toStringAsFixed(1);
-              onProgress?.call(ratio, 'Downloading $mbDone / $mbTotal MB...');
-            } else {
-              final mbDone = (received / (1024 * 1024)).toStringAsFixed(1);
-              onProgress?.call(0.35, 'Downloading $mbDone MB...');
-            }
-          },
+          verifyBinaryMagic: true,
         );
 
         _downloadedFilePath = savePath;
@@ -236,13 +408,13 @@ class AppUpdateService {
       }
 
       if (Platform.isAndroid) {
-        final canInstall = await _androidChannel.invokeMethod<bool>('canRequestPackageInstalls') ?? false;
+        final canInstall = await hasAndroidInstallPermission();
         if (!canInstall) {
           await _androidChannel.invokeMethod('openUnknownSourcesSettings');
           return const InAppUpdateResult(
             launchedInstaller: false,
             needsInstallPermission: true,
-            message: 'Allow "Install unknown apps", then tap Install Update again.',
+            message: 'Allow "Install unknown apps" for Tomo, then return here to install automatically.',
           );
         }
         onProgress?.call(1.0, 'Launching Android package installer...');
@@ -299,6 +471,16 @@ class AppUpdateService {
       return InAppUpdateResult(
         launchedInstaller: false,
         message: 'Download failed: ${e.message ?? e.type.name}',
+      );
+    } on TimeoutException {
+      return const InAppUpdateResult(
+        launchedInstaller: false,
+        message: 'Download timed out waiting for GitHub CDN. Check your connection and retry.',
+      );
+    } on HttpException catch (e) {
+      return InAppUpdateResult(
+        launchedInstaller: false,
+        message: 'Download error: ${e.message}',
       );
     } catch (e) {
       return InAppUpdateResult(

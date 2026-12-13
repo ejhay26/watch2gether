@@ -1,0 +1,875 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/download_model.dart';
+import '../models/media_item.dart';
+import 'api_service.dart';
+
+class _AbortDownloadException implements Exception {
+  final DownloadStatus reasonStatus;
+  const _AbortDownloadException(this.reasonStatus);
+}
+
+/// Manages persistent offline downloads for movies and batch-queued series episodes
+/// using direct MP4 streaming (with Range resume) and a pure-Dart HLS segment packager.
+class DownloadService extends ChangeNotifier {
+  static final DownloadService _instance = DownloadService._internal();
+  factory DownloadService({Directory? storageDirOverride}) {
+    if (storageDirOverride != null) {
+      return DownloadService.isolated(storageDirOverride: storageDirOverride);
+    }
+    return _instance;
+  }
+  DownloadService._internal() : storageDirOverride = null {
+    _init();
+  }
+
+  DownloadService.isolated({required this.storageDirOverride}) {
+    _init();
+  }
+
+  static const String _storageKey = 'tomo_offline_downloads_v1';
+  static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');
+
+  final Directory? storageDirOverride;
+  final List<DownloadTask> _tasks = [];
+  final Map<String, DownloadStatus> _abortRequests = {};
+  final Set<HttpClient> _activeClients = {};
+  String? _activeTaskId;
+  bool _initialized = false;
+
+  List<DownloadTask> get tasks => List.unmodifiable(_tasks);
+  bool get isInitialized => _initialized;
+
+  List<DownloadTask> get activeTasks =>
+      _tasks.where((t) => t.status == DownloadStatus.downloading || t.status == DownloadStatus.resolving || t.status == DownloadStatus.queued || t.status == DownloadStatus.paused || t.status == DownloadStatus.failed).toList();
+
+  List<DownloadTask> get completedTasks =>
+      _tasks.where((t) => t.status == DownloadStatus.completed).toList();
+
+  int get activeCount =>
+      _tasks.where((t) => t.isActive).length;
+
+  int get totalDownloadedBytes => _tasks
+      .where((t) => t.status == DownloadStatus.completed)
+      .fold<int>(0, (acc, t) => acc + t.bytesDownloaded);
+
+  DownloadTask? findTask(String mediaId, {String? episodeId}) {
+    final id = DownloadTask.taskKey(mediaId, episodeId: episodeId);
+    for (final t in _tasks) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  DownloadTask? findCompleted(String mediaId, {String? episodeId}) {
+    final t = findTask(mediaId, episodeId: episodeId);
+    if (t != null && t.status == DownloadStatus.completed && t.localVideoPath != null) {
+      if (File(t.localVideoPath!).existsSync()) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _init() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final list = (jsonDecode(raw) as List<dynamic>?) ?? const [];
+        for (final item in list) {
+          if (item is Map) {
+            var task = DownloadTask.fromJson(Map<String, dynamic>.from(item));
+            // Pause any interrupted downloads on restart so user can resume cleanly
+            if (task.status == DownloadStatus.downloading ||
+                task.status == DownloadStatus.resolving ||
+                task.status == DownloadStatus.queued) {
+              task = task.copyWith(status: DownloadStatus.paused);
+            }
+            _tasks.add(task);
+          }
+        }
+      }
+    } catch (_) {}
+    _initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _storageKey,
+        jsonEncode(_tasks.map((t) => t.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  Future<Directory> _resolveRootDir() async {
+    if (storageDirOverride != null) {
+      await storageDirOverride!.create(recursive: true);
+      return storageDirOverride!;
+    }
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final nativeDir = await _androidChannel.invokeMethod<String>('getOfflineDownloadsDir');
+        if (nativeDir != null && nativeDir.isNotEmpty) {
+          final d = Directory(nativeDir);
+          await d.create(recursive: true);
+          return d;
+        }
+      } catch (_) {}
+    }
+    final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      final d = Directory('$home${Platform.pathSeparator}Downloads${Platform.pathSeparator}Tomo');
+      await d.create(recursive: true);
+      return d;
+    }
+    final fallback = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}TomoDownloads');
+    await fallback.create(recursive: true);
+    return fallback;
+  }
+
+  Directory _taskDir(Directory root, DownloadTask task) {
+    final slug = task.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return Directory('${root.path}${Platform.pathSeparator}$slug');
+  }
+
+  void _upsertTask(DownloadTask updated, {bool save = true}) {
+    final idx = _tasks.indexWhere((t) => t.id == updated.id);
+    if (idx != -1) {
+      _tasks[idx] = updated;
+    } else {
+      _tasks.insert(0, updated);
+    }
+    notifyListeners();
+    if (save) {
+      unawaited(_persist());
+    }
+  }
+
+  Future<void> enqueueMovieDownload({
+    required MediaItem item,
+    String quality = 'Best',
+    String? serverId,
+    StreamResult? preResolvedStream,
+  }) async {
+    if (kIsWeb) return;
+    final id = DownloadTask.taskKey(item.id);
+    final existing = findCompleted(item.id);
+    if (existing != null) return;
+
+    final selectedSource = preResolvedStream != null && preResolvedStream.sources.isNotEmpty
+        ? pickPreferredQualitySource(preResolvedStream.sources, quality, preferConcrete: true)
+        : null;
+
+    final task = DownloadTask(
+      id: id,
+      mediaId: item.id,
+      title: item.title,
+      subtitle: item.year,
+      poster: item.poster,
+      preferredQuality: quality,
+      resolvedQuality: selectedSource?.quality ?? '',
+      status: DownloadStatus.queued,
+      streamUrl: selectedSource?.url ?? '',
+      headers: preResolvedStream?.headers ?? const {},
+      serverId: serverId,
+      createdAt: DateTime.now(),
+    );
+    _abortRequests.remove(id);
+    _upsertTask(task);
+    _pumpQueue();
+  }
+
+  Future<void> enqueueEpisodeDownload({
+    required MediaItem item,
+    required Episode episode,
+    String quality = 'Best',
+    String? serverId,
+  }) async {
+    if (kIsWeb) return;
+    final id = DownloadTask.taskKey(item.id, episodeId: episode.id);
+    final existing = findCompleted(item.id, episodeId: episode.id);
+    if (existing != null) return;
+
+    final epLabel = episode.title.isNotEmpty
+        ? 'S${episode.season} E${episode.number} • ${episode.title}'
+        : 'Season ${episode.season} Episode ${episode.number}';
+
+    final task = DownloadTask(
+      id: id,
+      mediaId: item.id,
+      title: item.title,
+      subtitle: epLabel,
+      poster: item.poster,
+      episodeId: episode.id,
+      season: episode.season,
+      episodeNumber: episode.number,
+      preferredQuality: quality,
+      status: DownloadStatus.queued,
+      serverId: serverId,
+      createdAt: DateTime.now(),
+    );
+    _abortRequests.remove(id);
+    _upsertTask(task);
+    _pumpQueue();
+  }
+
+  Future<int> enqueueBatchSeasonDownload({
+    required MediaItem item,
+    required List<Episode> episodes,
+    String quality = 'Best',
+    String? serverId,
+  }) async {
+    if (kIsWeb) return 0;
+    int added = 0;
+    // Iterate in reverse when inserting at index 0, or append in order so E1 downloads first
+    for (final ep in episodes) {
+      final id = DownloadTask.taskKey(item.id, episodeId: ep.id);
+      final done = findCompleted(item.id, episodeId: ep.id);
+      if (done != null) continue;
+      final existingIdx = _tasks.indexWhere((t) => t.id == id);
+      if (existingIdx != -1 && _tasks[existingIdx].isActive) continue;
+
+      final epLabel = ep.title.isNotEmpty
+          ? 'S${ep.season} E${ep.number} • ${ep.title}'
+          : 'Season ${ep.season} Episode ${ep.number}';
+      final task = DownloadTask(
+        id: id,
+        mediaId: item.id,
+        title: item.title,
+        subtitle: epLabel,
+        poster: item.poster,
+        episodeId: ep.id,
+        season: ep.season,
+        episodeNumber: ep.number,
+        preferredQuality: quality,
+        status: DownloadStatus.queued,
+        serverId: serverId,
+        createdAt: DateTime.now(),
+      );
+      _abortRequests.remove(id);
+      if (existingIdx != -1) {
+        _tasks[existingIdx] = task;
+      } else {
+        _tasks.add(task);
+      }
+      added++;
+    }
+    if (added > 0) {
+      notifyListeners();
+      unawaited(_persist());
+      _pumpQueue();
+    }
+    return added;
+  }
+
+  void pauseTask(String taskId) {
+    final idx = _tasks.indexWhere((t) => t.id == taskId);
+    if (idx == -1) return;
+    if (_activeTaskId == taskId) {
+      _abortRequests[taskId] = DownloadStatus.paused;
+      _abortHttpClients();
+    } else if (_tasks[idx].status == DownloadStatus.queued) {
+      _upsertTask(_tasks[idx].copyWith(status: DownloadStatus.paused));
+    }
+  }
+
+  void pauseAll() {
+    for (final t in _tasks.toList()) {
+      if (t.isActive) pauseTask(t.id);
+    }
+  }
+
+  void resumeTask(String taskId) {
+    final idx = _tasks.indexWhere((t) => t.id == taskId);
+    if (idx == -1) return;
+    final t = _tasks[idx];
+    if (t.status == DownloadStatus.paused || t.status == DownloadStatus.failed) {
+      _abortRequests.remove(taskId);
+      _upsertTask(t.copyWith(status: DownloadStatus.queued, error: null));
+      _pumpQueue();
+    }
+  }
+
+  Future<void> cancelTask(String taskId) async {
+    final idx = _tasks.indexWhere((t) => t.id == taskId);
+    if (idx == -1) return;
+    if (_activeTaskId == taskId) {
+      _abortRequests[taskId] = DownloadStatus.cancelled;
+      _abortHttpClients();
+    } else {
+      final task = _tasks[idx];
+      _tasks.removeAt(idx);
+      notifyListeners();
+      unawaited(_persist());
+      await _cleanupTaskFiles(task);
+    }
+  }
+
+  Future<void> deleteDownload(String taskId) async {
+    await cancelTask(taskId);
+  }
+
+  Future<void> _cleanupTaskFiles(DownloadTask task) async {
+    try {
+      final root = await _resolveRootDir();
+      final dir = _taskDir(root, task);
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    } catch (_) {}
+  }
+
+  void _abortHttpClients() {
+    for (final c in _activeClients.toList()) {
+      try {
+        c.close(force: true);
+      } catch (_) {}
+    }
+    _activeClients.clear();
+  }
+
+  void _checkAborted(String taskId) {
+    final reason = _abortRequests[taskId];
+    if (reason != null) {
+      throw _AbortDownloadException(reason);
+    }
+  }
+
+  void _pumpQueue() {
+    if (_activeTaskId != null) return;
+    final nextIdx = _tasks.indexWhere((t) => t.status == DownloadStatus.queued);
+    if (nextIdx == -1) return;
+    final nextTask = _tasks[nextIdx];
+    _activeTaskId = nextTask.id;
+    unawaited(_executeTask(nextTask));
+  }
+
+  Future<void> _executeTask(DownloadTask initialTask) async {
+    final taskId = initialTask.id;
+    var task = initialTask;
+
+    try {
+      _checkAborted(taskId);
+      final rootDir = await _resolveRootDir();
+      final outDir = _taskDir(rootDir, task);
+      await outDir.create(recursive: true);
+
+      String streamUrl = task.streamUrl;
+      Map<String, String> headers = Map<String, String>.from(task.headers);
+      String resolvedQuality = task.resolvedQuality;
+      bool isM3U8 = streamUrl.toLowerCase().contains('.m3u8');
+      String? subUrl;
+
+      if (streamUrl.isEmpty) {
+        task = task.copyWith(status: DownloadStatus.resolving, progress: 0.01);
+        _upsertTask(task);
+
+        final epId = (task.episodeId != null && task.episodeId!.isNotEmpty) ? task.episodeId! : task.mediaId;
+        final servers = await ApiService().getServers(epId, title: task.title);
+        _checkAborted(taskId);
+
+        if (servers.isEmpty) {
+          throw Exception('No streaming servers available for "${task.title}"');
+        }
+
+        final orderedServers = <Server>[];
+        if (task.serverId != null && !task.serverId!.startsWith('__')) {
+          final prefSrv = servers.where((s) => s.id == task.serverId);
+          orderedServers.addAll(prefSrv);
+        }
+        orderedServers.addAll(
+          servers.where((s) => s.id != task.serverId && !s.id.contains('-dub-')),
+        );
+
+        StreamResult? resolved;
+        String? lastErr;
+        for (final srv in orderedServers.take(5)) {
+          _checkAborted(taskId);
+          final detailed = await ApiService().getSourcesDetailed(srv.id, title: task.title);
+          if (detailed.result != null && detailed.result!.sources.isNotEmpty) {
+            resolved = detailed.result;
+            break;
+          }
+          if (detailed.error != null && detailed.error!.isNotEmpty) {
+            lastErr = detailed.error;
+          }
+        }
+
+        if (resolved == null || resolved.sources.isEmpty) {
+          throw Exception(lastErr ?? 'Could not resolve downloadable stream.');
+        }
+
+        final picked = pickPreferredQualitySource(
+          resolved.sources,
+          task.preferredQuality,
+          preferConcrete: true,
+        );
+        streamUrl = picked.url;
+        isM3U8 = picked.isM3U8 || streamUrl.toLowerCase().contains('.m3u8');
+        resolvedQuality = picked.quality;
+        headers = Map<String, String>.from(resolved.headers);
+
+        if (resolved.subtitles.isNotEmpty) {
+          final enSub = resolved.subtitles.firstWhere(
+            (s) => s.url.trim().isNotEmpty && s.lang.toLowerCase().contains('en'),
+            orElse: () => resolved!.subtitles.firstWhere(
+              (s) => s.url.trim().isNotEmpty,
+              orElse: () => SubtitleTrack(url: '', lang: ''),
+            ),
+          );
+          if (enSub.url.trim().isNotEmpty) {
+            subUrl = enSub.url.trim();
+          }
+        }
+
+        task = task.copyWith(
+          streamUrl: streamUrl,
+          headers: headers,
+          resolvedQuality: resolvedQuality,
+          status: DownloadStatus.downloading,
+        );
+        _upsertTask(task);
+      } else {
+        task = task.copyWith(status: DownloadStatus.downloading);
+        _upsertTask(task);
+      }
+
+      // Download optional subtitle alongside offline video
+      String? localSubPath;
+      if (subUrl != null && subUrl.isNotEmpty) {
+        localSubPath = await _downloadSubtitleToDir(subUrl, outDir, headers);
+      }
+
+      int lastNotifyMs = 0;
+      final sw = Stopwatch()..start();
+
+      void handleProgress(double ratio, int doneBytes, int estTotalBytes) {
+        final now = sw.elapsedMilliseconds;
+        if (now - lastNotifyMs >= 200 || ratio >= 1.0) {
+          lastNotifyMs = now;
+          task = task.copyWith(
+            progress: ratio.clamp(0.0, 1.0),
+            bytesDownloaded: doneBytes,
+            totalBytes: estTotalBytes,
+          );
+          _upsertTask(task, save: false);
+        }
+      }
+
+      late final String localVideoPath;
+      if (isM3U8) {
+        localVideoPath = await downloadHlsPlaylistToDir(
+          playlistUrl: streamUrl,
+          outputDir: outDir,
+          preferredQuality: task.preferredQuality,
+          headers: headers,
+          taskId: taskId,
+          onProgress: handleProgress,
+        );
+      } else {
+        localVideoPath = await _downloadDirectBinary(
+          url: streamUrl,
+          outputFile: File('${outDir.path}${Platform.pathSeparator}video.mp4'),
+          headers: headers,
+          taskId: taskId,
+          onProgress: handleProgress,
+        );
+      }
+
+      _checkAborted(taskId);
+      final finalBytes = await _computeDirectorySize(outDir);
+      task = task.copyWith(
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        bytesDownloaded: finalBytes,
+        totalBytes: finalBytes,
+        localVideoPath: localVideoPath,
+        localSubtitlePath: localSubPath,
+        error: null,
+      );
+      _upsertTask(task);
+    } on _AbortDownloadException catch (abort) {
+      if (abort.reasonStatus == DownloadStatus.cancelled) {
+        _tasks.removeWhere((t) => t.id == taskId);
+        notifyListeners();
+        unawaited(_persist());
+        await _cleanupTaskFiles(task);
+      } else {
+        _upsertTask(task.copyWith(status: DownloadStatus.paused, error: null));
+      }
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      _upsertTask(task.copyWith(status: DownloadStatus.failed, error: msg));
+    } finally {
+      _abortRequests.remove(taskId);
+      if (_activeTaskId == taskId) {
+        _activeTaskId = null;
+      }
+      _pumpQueue();
+    }
+  }
+
+  Future<String?> _downloadSubtitleToDir(
+    String rawUrl,
+    Directory outDir,
+    Map<String, String> headers,
+  ) async {
+    try {
+      String fetchUrl = rawUrl.trim();
+      if (fetchUrl.startsWith('/')) {
+        fetchUrl = '${ApiService().baseUrl}$fetchUrl';
+      }
+      final bytes = await _httpGetBytes(fetchUrl, headers: headers);
+      var text = utf8.decode(bytes, allowMalformed: true);
+      if (text.trim().isEmpty) return null;
+      if (!text.trimLeft().startsWith('WEBVTT')) {
+        final reSRT = RegExp(r'(\d{2}:\d{2}:\d{2}),(\d{3})');
+        text = 'WEBVTT\n\n${text.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
+      }
+      final subFile = File('${outDir.path}${Platform.pathSeparator}subtitle.vtt');
+      await subFile.writeAsString(text);
+      return subFile.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int> _computeDirectorySize(Directory dir) async {
+    int total = 0;
+    try {
+      await for (final entity in dir.list(recursive: true)) {
+        if (entity is File) {
+          total += await entity.length();
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  Future<List<int>> _httpGetBytes(
+    String url, {
+    Map<String, String> headers = const {},
+    String? taskId,
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    _activeClients.add(client);
+    try {
+      Uri current = Uri.parse(url);
+      for (int hop = 0; hop < 8; hop++) {
+        if (taskId != null) _checkAborted(taskId);
+        final req = await client.getUrl(current).timeout(const Duration(seconds: 20));
+        req.followRedirects = false;
+        headers.forEach((k, v) {
+          if (k.isNotEmpty && v.isNotEmpty) req.headers.set(k, v);
+        });
+        if (req.headers.value(HttpHeaders.userAgentHeader) == null) {
+          req.headers.set(
+            HttpHeaders.userAgentHeader,
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          );
+        }
+        final resp = await req.close().timeout(const Duration(seconds: 25));
+        if (resp.statusCode >= 300 && resp.statusCode < 400) {
+          final loc = resp.headers.value(HttpHeaders.locationHeader);
+          await resp.drain<void>();
+          if (loc == null || loc.isEmpty) {
+            throw HttpException('Redirect ${resp.statusCode} without location', uri: current);
+          }
+          current = current.resolve(loc);
+          continue;
+        }
+        if (resp.statusCode != HttpStatus.ok) {
+          await resp.drain<void>();
+          throw HttpException('HTTP ${resp.statusCode} fetching segment/playlist', uri: current);
+        }
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in resp.timeout(const Duration(seconds: 30))) {
+          if (taskId != null) _checkAborted(taskId);
+          builder.add(chunk);
+        }
+        return builder.takeBytes();
+      }
+      throw HttpException('Too many redirects', uri: current);
+    } finally {
+      _activeClients.remove(client);
+      try {
+        client.close(force: true);
+      } catch (_) {}
+    }
+  }
+
+  /// Packages an online HLS `.m3u8` (including master playlist variant selection) into a
+  /// self-contained local folder + local `index.m3u8` playable completely offline via media_kit.
+  Future<String> downloadHlsPlaylistToDir({
+    required String playlistUrl,
+    required Directory outputDir,
+    String preferredQuality = 'Best',
+    Map<String, String> headers = const {},
+    String? taskId,
+    void Function(double ratio, int doneBytes, int totalBytes)? onProgress,
+  }) async {
+    await outputDir.create(recursive: true);
+
+    Uri currentUri = Uri.parse(playlistUrl);
+    String body = utf8.decode(
+      await _httpGetBytes(currentUri.toString(), headers: headers, taskId: taskId),
+      allowMalformed: true,
+    );
+
+    // Resolve master playlist down to concrete variant matching preferredQuality
+    for (int depth = 0; depth < 2 && body.contains('#EXT-X-STREAM-INF'); depth++) {
+      final variants = _parseMasterVariants(body, currentUri);
+      if (variants.isEmpty) break;
+      final chosen = pickPreferredQualitySource(variants, preferredQuality, preferConcrete: true);
+      currentUri = Uri.parse(chosen.url);
+      body = utf8.decode(
+        await _httpGetBytes(currentUri.toString(), headers: headers, taskId: taskId),
+        allowMalformed: true,
+      );
+    }
+
+    final lines = const LineSplitter().convert(body);
+    final outLines = <String>[];
+    final assetJobs = <({Uri remoteUri, File localFile})>[];
+    final uriPattern = RegExp(r'URI="([^"]+)"');
+    int segIdx = 0;
+    int keyIdx = 0;
+    int mapIdx = 0;
+
+    bool expectSegmentUri = false;
+    for (final rawLine in lines) {
+      final line = rawLine.trim();
+      if (line.isEmpty) {
+        outLines.add(rawLine);
+        continue;
+      }
+
+      if (line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP')) {
+        final match = uriPattern.firstMatch(line);
+        if (match != null) {
+          final relUri = match.group(1)!;
+          final remoteUri = currentUri.resolve(relUri);
+          final localName = line.startsWith('#EXT-X-KEY')
+              ? 'key_${keyIdx++}.bin'
+              : 'init_${mapIdx++}.mp4';
+          final localFile = File('${outputDir.path}${Platform.pathSeparator}$localName');
+          assetJobs.add((remoteUri: remoteUri, localFile: localFile));
+          outLines.add(line.replaceRange(match.start, match.end, 'URI="$localName"'));
+          continue;
+        }
+        outLines.add(line);
+        continue;
+      }
+
+      if (line.startsWith('#EXTINF')) {
+        expectSegmentUri = true;
+        outLines.add(line);
+        continue;
+      }
+
+      if (line.startsWith('#')) {
+        outLines.add(line);
+        continue;
+      }
+
+      if (expectSegmentUri || !line.startsWith('#')) {
+        expectSegmentUri = false;
+        final remoteUri = currentUri.resolve(line);
+        final pathLower = remoteUri.path.toLowerCase();
+        final ext = pathLower.endsWith('.m4s')
+            ? '.m4s'
+            : (pathLower.endsWith('.aac') ? '.aac' : '.ts');
+        final localName = 'seg_${segIdx.toString().padLeft(5, '0')}$ext';
+        segIdx++;
+        final localFile = File('${outputDir.path}${Platform.pathSeparator}$localName');
+        assetJobs.add((remoteUri: remoteUri, localFile: localFile));
+        outLines.add(localName);
+      }
+    }
+
+    if (assetJobs.isEmpty) {
+      throw const HttpException('HLS playlist contained 0 downloadable segments');
+    }
+
+    int completedCount = 0;
+    int downloadedBytes = 0;
+    int nextJobIdx = 0;
+    const int workerCount = 4;
+
+    Future<void> worker() async {
+      while (true) {
+        if (taskId != null) _checkAborted(taskId);
+        if (nextJobIdx >= assetJobs.length) return;
+        final job = assetJobs[nextJobIdx++];
+
+        if (await job.localFile.exists() && await job.localFile.length() > 0) {
+          downloadedBytes += await job.localFile.length();
+          completedCount++;
+          final ratio = completedCount / assetJobs.length;
+          final estTotal = ((downloadedBytes / completedCount) * assetJobs.length).round();
+          onProgress?.call(ratio, downloadedBytes, estTotal);
+          continue;
+        }
+
+        final segBytes = await _httpGetBytes(
+          job.remoteUri.toString(),
+          headers: headers,
+          taskId: taskId,
+        );
+        final partFile = File('${job.localFile.path}.part');
+        await partFile.writeAsBytes(segBytes, flush: true);
+        await partFile.rename(job.localFile.path);
+
+        downloadedBytes += segBytes.length;
+        completedCount++;
+        final ratio = completedCount / assetJobs.length;
+        final estTotal = ((downloadedBytes / completedCount) * assetJobs.length).round();
+        onProgress?.call(ratio, downloadedBytes, estTotal);
+      }
+    }
+
+    await Future.wait(List.generate(workerCount, (_) => worker()));
+
+    if (taskId != null) _checkAborted(taskId);
+    final indexFile = File('${outputDir.path}${Platform.pathSeparator}index.m3u8');
+    await indexFile.writeAsString('${outLines.join('\n')}\n', flush: true);
+    onProgress?.call(1.0, downloadedBytes, downloadedBytes);
+    return indexFile.path;
+  }
+
+  List<StreamSource> _parseMasterVariants(String body, Uri baseUri) {
+    final lines = const LineSplitter().convert(body);
+    final resRe = RegExp(r'RESOLUTION=(\d+)x(\d+)');
+    final bwRe = RegExp(r'BANDWIDTH=(\d+)');
+    final variants = <StreamSource>[];
+
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+      String? uriLine;
+      for (int j = i + 1; j < lines.length; j++) {
+        final cand = lines[j].trim();
+        if (cand.isEmpty) continue;
+        if (cand.startsWith('#')) break;
+        uriLine = cand;
+        i = j;
+        break;
+      }
+      if (uriLine == null) continue;
+      final resM = resRe.firstMatch(line);
+      final bwM = bwRe.firstMatch(line);
+      final h = resM != null ? int.tryParse(resM.group(2)!) ?? 0 : 0;
+      final bw = bwM != null ? int.tryParse(bwM.group(1)!) ?? 0 : 0;
+      final label = h > 0 ? '${h}p' : (bw > 0 ? '${bw ~/ 1000}kbps' : 'Auto');
+      variants.add(StreamSource(
+        url: baseUri.resolve(uriLine).toString(),
+        quality: label,
+        isM3U8: true,
+      ));
+    }
+    return variants;
+  }
+
+  Future<String> _downloadDirectBinary({
+    required String url,
+    required File outputFile,
+    Map<String, String> headers = const {},
+    String? taskId,
+    void Function(double ratio, int doneBytes, int totalBytes)? onProgress,
+  }) async {
+    await outputFile.parent.create(recursive: true);
+    final partFile = File('${outputFile.path}.part');
+    int existingLen = await partFile.exists() ? await partFile.length() : 0;
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..autoUncompress = false;
+    _activeClients.add(client);
+
+    IOSink? sink;
+    try {
+      Uri current = Uri.parse(url);
+      HttpClientResponse? finalResp;
+      for (int hop = 0; hop < 8; hop++) {
+        if (taskId != null) _checkAborted(taskId);
+        final req = await client.getUrl(current).timeout(const Duration(seconds: 20));
+        req.followRedirects = false;
+        headers.forEach((k, v) {
+          if (k.isNotEmpty && v.isNotEmpty) req.headers.set(k, v);
+        });
+        if (req.headers.value(HttpHeaders.userAgentHeader) == null) {
+          req.headers.set(
+            HttpHeaders.userAgentHeader,
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          );
+        }
+        if (existingLen > 0) {
+          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$existingLen-');
+        }
+        final resp = await req.close().timeout(const Duration(seconds: 25));
+        if (resp.statusCode >= 300 && resp.statusCode < 400) {
+          final loc = resp.headers.value(HttpHeaders.locationHeader);
+          await resp.drain<void>();
+          if (loc == null || loc.isEmpty) {
+            throw HttpException('Redirect ${resp.statusCode} missing location', uri: current);
+          }
+          current = current.resolve(loc);
+          continue;
+        }
+        if (resp.statusCode != HttpStatus.ok && resp.statusCode != HttpStatus.partialContent) {
+          await resp.drain<void>();
+          throw HttpException('HTTP ${resp.statusCode} downloading video', uri: current);
+        }
+        finalResp = resp;
+        break;
+      }
+
+      if (finalResp == null) {
+        throw HttpException('Too many redirects', uri: current);
+      }
+
+      final isPartial = finalResp.statusCode == HttpStatus.partialContent;
+      if (!isPartial) {
+        existingLen = 0;
+      }
+      final respLen = finalResp.contentLength;
+      final totalBytes = respLen > 0 ? existingLen + respLen : 0;
+
+      sink = partFile.openWrite(mode: isPartial ? FileMode.append : FileMode.write);
+      int received = existingLen;
+
+      await for (final chunk in finalResp.timeout(const Duration(seconds: 30))) {
+        if (taskId != null) _checkAborted(taskId);
+        sink.add(chunk);
+        received += chunk.length;
+        final ratio = totalBytes > 0 ? (received / totalBytes).clamp(0.0, 1.0) : 0.25;
+        onProgress?.call(ratio, received, totalBytes);
+      }
+
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      await partFile.rename(outputFile.path);
+      onProgress?.call(1.0, received, received);
+      return outputFile.path;
+    } finally {
+      _activeClients.remove(client);
+      try {
+        await sink?.close();
+      } catch (_) {}
+      try {
+        client.close(force: true);
+      } catch (_) {}
+    }
+  }
+}

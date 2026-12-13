@@ -340,7 +340,7 @@ class _ConvxIntroPainter extends CustomPainter {
       canvas.drawPath(
         playPath,
         Paint()
-          ..color = const Color(0xFF000000)
+          ..color = const Color(0xFF5E0042)
           ..style = PaintingStyle.fill
           ..isAntiAlias = true,
       );
@@ -353,21 +353,30 @@ class _ConvxIntroPainter extends CustomPainter {
     }
   }
 
-  /// Geometric black emblem combining crisp rounded Play prism + twin sync chevrons.
+  /// Hollow rounded play-triangle matching the Tomo brand mark (watch2gether-mark-app-icon.svg).
   static Path _buildWatchPlayMonogram(double r) {
-    final path = Path();
-    // Balanced studio play prism slightly right-weighted for optical center
-    final leftX = -r * 0.34;
-    final rightX = r * 0.50;
-    final topY = -r * 0.44;
-    final botY = r * 0.44;
+    final scale = (r * 2.0) / 256.0;
+    final path = Path()..fillType = PathFillType.evenOdd;
 
-    path.moveTo(leftX + r * 0.06, topY);
-    path.quadraticBezierTo(leftX, topY - r * 0.03, leftX, topY + r * 0.08);
-    path.lineTo(leftX, botY - r * 0.08);
-    path.quadraticBezierTo(leftX, botY + r * 0.03, leftX + r * 0.06, botY);
-    path.lineTo(rightX - r * 0.06, r * 0.06);
-    path.quadraticBezierTo(rightX + r * 0.04, 0.0, rightX - r * 0.06, -r * 0.06);
+    double sx(double x) => (x - 128.0) * scale;
+    double sy(double y) => (y - 129.8) * scale;
+
+    // Outer rounded play triangle
+    path.moveTo(sx(48), sy(64));
+    path.cubicTo(sx(48), sy(46.3), sx(67.2), sy(35.3), sx(82.5), sy(44.1));
+    path.lineTo(sx(196.5), sy(109.9));
+    path.cubicTo(sx(211.8), sy(118.7), sx(211.8), sy(140.9), sx(196.5), sy(149.7));
+    path.lineTo(sx(82.5), sy(215.5));
+    path.cubicTo(sx(67.2), sy(224.3), sx(48), sy(213.3), sx(48), sy(195.6));
+    path.close();
+
+    // Inner hollow cutout triangle
+    path.moveTo(sx(88), sy(80));
+    path.cubicTo(sx(88), sy(74.2), sx(94.3), sy(70.6), sx(99.3), sy(73.5));
+    path.lineTo(sx(168.6), sy(113.5));
+    path.cubicTo(sx(173.6), sy(116.4), sx(173.6), sy(123.6), sx(168.6), sy(126.5));
+    path.lineTo(sx(99.3), sy(166.5));
+    path.cubicTo(sx(94.3), sy(169.4), sx(88), sy(165.8), sx(88), sy(160));
     path.close();
 
     return path;

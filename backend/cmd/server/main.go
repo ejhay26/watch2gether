@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.52",
-			"build_number":   52,
-			"release_notes":  "Tomo rebrand with 60-30-10 magenta frosted UI, seamless Android PiP play/pause controls & zero-flash transitions, animated fullscreen & desktop detach, Auto parallel stream selection, film switch guard, bezel-matched mini-player, and fresh Home discovery shelves.",
+			"version":        "1.1.53",
+			"build_number":   53,
+			"release_notes":  "Restored dark-magenta (#5E0042) brand logo & 60-30-10 UI palette with faded frosted blur top bar, fixed in-app updater downloads, continuous iOS YouTube-style fullscreen & minimize morph animations, seekbar buffered track, real HLS quality selector, larger default subtitles, and offline movie & season batch downloads.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

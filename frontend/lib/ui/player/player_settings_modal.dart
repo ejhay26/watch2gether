@@ -184,12 +184,12 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.16),
+                      color: AppColors.accent.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.accent.withValues(alpha: 0.4)),
+                      border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(Icons.tune_rounded, color: AppColors.accent, size: 20),
+                    child: const Icon(Icons.tune_rounded, color: AppColors.accentBright, size: 20),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -291,7 +291,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               Icon(
                 icon,
                 size: 16,
-                color: isSelected ? AppColors.accent : Colors.white60,
+                color: isSelected ? AppColors.accentBright : Colors.white60,
               ),
               const SizedBox(width: 6),
               Text(
@@ -342,34 +342,62 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Text(
-              'Auto (Stream adaptive bitrate)',
+              'Auto (Adaptive bitrate stream)',
               style: TextStyle(color: Colors.white70, fontSize: 13),
             ),
           )
         else
           ...sources.map((src) {
             final isSelected = src.quality == widget.currentQuality;
+            final lower = src.quality.toLowerCase();
+            final String? badge = lower.contains('480') || lower.contains('360')
+                ? 'Data Saver'
+                : (lower.startsWith('auto') ? 'Adaptive' : null);
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: isSelected ? AppColors.accent.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.04),
+                color: isSelected ? AppColors.accent.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.04),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: isSelected ? AppColors.accent : Colors.white10,
+                  color: isSelected ? AppColors.accentBright : Colors.white10,
                   width: isSelected ? 1.5 : 1,
                 ),
               ),
               child: ListTile(
                 dense: true,
-                title: Text(
-                  src.quality,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : Colors.white70,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 13.5,
-                  ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        src.quality,
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : Colors.white70,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                    if (badge != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badge,
+                          style: const TextStyle(
+                            color: AppColors.accentBright,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
+                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18) : null,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   widget.onSelectQuality(src);
@@ -429,7 +457,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                       ),
                     )
                   : (isSelected
-                      ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18)
+                      ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18)
                       : null),
               onTap: () {
                 HapticFeedback.selectionClick();
@@ -664,7 +692,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             children: [
               SubtitleAdjustmentControls(
                 settings: settings,
-                accentColor: AppColors.accent,
+                accentColor: AppColors.accentBright,
                 showPreview: true,
               ),
             ],
@@ -870,7 +898,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
-                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
+                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18) : null,
                 onTap: () async {
                   HapticFeedback.selectionClick();
                   await widget.player.setAudioDevice(dev);

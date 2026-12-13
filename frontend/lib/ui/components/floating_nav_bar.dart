@@ -121,14 +121,14 @@ class FloatingNavBar extends StatelessWidget {
             curve: Curves.easeOutCubic,
             margin: itemMargin,
             decoration: BoxDecoration(
-              // Symmetrical selected pill bubble matching 60-30-10 magenta theme
+              // Symmetrical selected pill bubble matching 60-30-10 dark magenta theme
               color: isSelected
-                  ? AppColors.accent.withValues(alpha: 0.24)
+                  ? AppColors.accent.withValues(alpha: 0.76)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(pillRadius),
               border: Border.all(
                 color: isSelected
-                    ? AppColors.accent.withValues(alpha: 0.55)
+                    ? AppColors.accentBright.withValues(alpha: 0.55)
                     : Colors.transparent,
                 width: 0.9,
               ),

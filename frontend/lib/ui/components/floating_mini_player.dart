@@ -15,6 +15,37 @@ class FloatingMiniPlayer extends StatelessWidget {
     required this.playbackService,
   });
 
+  /// Exact docked geometry shared by [FloatingMiniPlayer] and [PlayerScreen]'s
+  /// interactive YouTube-style minimize/restore morph animation.
+  static ({Rect barRect, Rect videoRect, double thumbWidth, double barHeight, double bottomOffset, bool isNarrow}) computeTargetRects(
+    Size screenSize,
+    EdgeInsets padding,
+  ) {
+    final isNarrow = screenSize.width < 600;
+    final bottomOffset = padding.bottom + (isNarrow ? 84.0 : 82.0);
+    final barHeight = isNarrow ? 66.0 : 70.0;
+    final thumbWidth = isNarrow ? 108.0 : 116.0;
+    final double barTop = screenSize.height - bottomOffset - barHeight;
+    final Rect barRect = isNarrow
+        ? Rect.fromLTWH(14.0, barTop, (screenSize.width - 28.0).clamp(180.0, 600.0), barHeight)
+        : Rect.fromLTWH(screenSize.width - 20.0 - 390.0, barTop, 390.0, barHeight);
+    // Inner padding EdgeInsets.fromLTRB(4, 4, 6, 3) around the flush 16:9 thumbnail
+    final Rect videoRect = Rect.fromLTWH(
+      barRect.left + 4.0,
+      barRect.top + 4.0,
+      thumbWidth,
+      barHeight - 7.0,
+    );
+    return (
+      barRect: barRect,
+      videoRect: videoRect,
+      thumbWidth: thumbWidth,
+      barHeight: barHeight,
+      bottomOffset: bottomOffset,
+      isNarrow: isNarrow,
+    );
+  }
+
   static void restoreToPlayer(
     BuildContext context,
     PlaybackService playbackService, {
@@ -34,19 +65,18 @@ class FloatingMiniPlayer extends StatelessWidget {
     playbackService.restore();
 
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          title: title,
-          subtitle: subtitle,
-          streamUrl: streamUrl,
-          mediaId: mediaId,
-          episodeId: epId,
-          streamResult: streamResult,
-          existingPlayer: player,
-          existingController: controller,
-          initialAudioTrack: audioTrack,
-          startInFullscreen: startInFullscreen,
-        ),
+      PlayerScreen.createRoute(
+        title: title,
+        subtitle: subtitle,
+        streamUrl: streamUrl,
+        mediaId: mediaId,
+        episodeId: epId,
+        streamResult: streamResult,
+        existingPlayer: player,
+        existingController: controller,
+        initialAudioTrack: audioTrack,
+        startInFullscreen: startInFullscreen,
+        animateFromMiniPlayer: !startInFullscreen,
       ),
     );
   }
@@ -57,12 +87,12 @@ class FloatingMiniPlayer extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isNarrow = screenWidth < 600;
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
-    final double bottomOffset = bottomPadding + (isNarrow ? 84.0 : 82.0);
-    final double barHeight = isNarrow ? 66.0 : 70.0;
-    final double thumbWidth = isNarrow ? 108.0 : 116.0;
+    final mq = MediaQuery.of(context);
+    final targets = computeTargetRects(mq.size, mq.padding);
+    final isNarrow = targets.isNarrow;
+    final bottomOffset = targets.bottomOffset;
+    final barHeight = targets.barHeight;
+    final thumbWidth = targets.thumbWidth;
 
     final cardContent = Dismissible(
       key: const ValueKey('floating_mini_player_dismiss'),
@@ -219,7 +249,7 @@ class FloatingMiniPlayer extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: ratio,
                     backgroundColor: Colors.white.withValues(alpha: 0.08),
-                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.accent),
+                    valueColor: const AlwaysStoppedAnimation<Color>(AppColors.accentBright),
                   ),
                 );
               },

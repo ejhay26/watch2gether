@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../constants/theme.dart';
 import '../../services/settings_service.dart';
 
 /// Shared subtitle typography, color, bottom margin, and sync offset controls
@@ -12,7 +13,7 @@ class SubtitleAdjustmentControls extends StatelessWidget {
   const SubtitleAdjustmentControls({
     super.key,
     required this.settings,
-    this.accentColor = Colors.amberAccent,
+    this.accentColor = AppColors.accentBright,
     this.showPreview = true,
   });
 
@@ -59,10 +60,10 @@ class SubtitleAdjustmentControls extends StatelessWidget {
         SliderTheme(
           data: sliderTheme,
           child: Slider(
-            value: settings.subtitleFontSize.clamp(14.0, 32.0),
+            value: settings.subtitleFontSize.clamp(14.0, 42.0),
             min: 14,
-            max: 32,
-            divisions: 9,
+            max: 42,
+            divisions: 14,
             onChanged: settings.setSubtitleFontSize,
           ),
         ),

@@ -143,7 +143,7 @@ class EpisodesDrawer extends StatelessWidget {
                                     ),
                                     child: Center(
                                       child: isPlaying
-                                          ? const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 20)
+                                          ? const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20)
                                           : Text(
                                               '${ep.number}',
                                               style: const TextStyle(
@@ -166,7 +166,7 @@ class EpisodesDrawer extends StatelessWidget {
                                               child: Text(
                                                 ep.title.isNotEmpty ? ep.title : 'Episode ${ep.number}',
                                                 style: TextStyle(
-                                                  color: isPlaying ? AppColors.accent : Colors.white,
+                                                  color: isPlaying ? AppColors.accentBright : Colors.white,
                                                   fontSize: 13,
                                                   fontWeight: isPlaying ? FontWeight.bold : FontWeight.w500,
                                                 ),

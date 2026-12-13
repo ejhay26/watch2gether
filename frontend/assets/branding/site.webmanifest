@@ -1,5 +1,5 @@
 {
-  "name": "Watch2Gether Brand Mark",
+  "name": "Tomo",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -18,7 +18,7 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#090B10",
-  "background_color": "#090B10",
+  "theme_color": "#5E0042",
+  "background_color": "#080509",
   "display": "standalone"
 }

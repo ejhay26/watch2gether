@@ -364,11 +364,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.accent.withValues(alpha: 0.16),
+                        color: AppColors.accent.withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
+                        border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.35)),
                       ),
-                      child: const Icon(Icons.tune_rounded, color: AppColors.accent, size: 24),
+                      child: const Icon(Icons.tune_rounded, color: AppColors.accentBright, size: 24),
                     ),
                     const SizedBox(width: 14),
                     const Expanded(
@@ -437,7 +437,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       onTap: () => _showEditUsernameDialog(username),
                                       child: const Padding(
                                         padding: EdgeInsets.all(3),
-                                        child: Icon(Icons.edit_rounded, color: AppColors.accent, size: 16),
+                                        child: Icon(Icons.edit_rounded, color: AppColors.accentBright, size: 16),
                                       ),
                                     ),
                                   ],
@@ -556,7 +556,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               onPressed: _isTestingPing ? null : () => _testCompanionPing(localStore.companionBackendUrl),
                             ),
                             IconButton(
-                              icon: const Icon(Icons.settings_suggest_rounded, color: AppColors.accent, size: 20),
+                              icon: const Icon(Icons.settings_suggest_rounded, color: AppColors.accentBright, size: 20),
                               tooltip: 'Edit Server URL',
                               onPressed: () => _showEditBackendDialog(localStore.companionBackendUrl),
                             ),
@@ -748,7 +748,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         _buildToggleTile(
                           icon: Icons.picture_in_picture_alt_rounded,
-                          iconColor: AppColors.accent,
+                          iconColor: AppColors.accentBright,
                           title: 'Auto Picture-in-Picture',
                           subtitle: 'Float into PiP automatically when swiping home during playback or while minimized.',
                           value: settings.autoPipEnabled,
@@ -829,10 +829,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: AppColors.accent.withValues(alpha: 0.15),
+                            color: AppColors.accent.withValues(alpha: 0.22),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(Icons.tune_rounded, color: AppColors.accent, size: 20),
+                          child: const Icon(Icons.tune_rounded, color: AppColors.accentBright, size: 20),
                         ),
                         title: const Text(
                           'Playback Settings',
@@ -877,7 +877,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const Divider(color: Colors.white10, height: 1, indent: 56),
                       _buildToggleTile(
                         icon: Icons.sync_rounded,
-                        iconColor: AppColors.accent,
+                        iconColor: AppColors.accentBright,
                         title: 'Auto-Sync Watch Party',
                         subtitle: 'Automatically micro-adjust video drift within 150ms when watching with friends.',
                         value: settings.autoSyncParty,
@@ -960,10 +960,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: AppColors.accent.withValues(alpha: 0.15),
+                            color: AppColors.accent.withValues(alpha: 0.22),
                             borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
-                          child: const Icon(Icons.cloud_sync_rounded, color: AppColors.accent, size: 20),
+                          child: const Icon(Icons.cloud_sync_rounded, color: AppColors.accentBright, size: 20),
                         ),
                         title: const Text(
                           'Update Sources Now',
@@ -979,7 +979,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 height: 18,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
                               )
-                            : const Icon(Icons.refresh_rounded, color: AppColors.accent, size: 20),
+                            : const Icon(Icons.refresh_rounded, color: AppColors.accentBright, size: 20),
                         onTap: _isUpdatingSources
                             ? null
                             : () async {
@@ -1095,8 +1095,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       subtitle: Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
       trailing: Switch(
         value: value,
-        activeThumbColor: AppColors.accent,
-        activeTrackColor: AppColors.accent.withValues(alpha: 0.4),
+        activeThumbColor: AppColors.accentBright,
+        activeTrackColor: AppColors.accent,
         onChanged: (val) {
           HapticFeedback.selectionClick();
           onChanged(val);

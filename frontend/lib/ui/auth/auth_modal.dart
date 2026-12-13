@@ -392,7 +392,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                                 child: ElevatedButton(
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: AppColors.accent,
-                                    foregroundColor: Colors.black,
+                                    foregroundColor: Colors.white,
                                     elevation: 0,
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
@@ -401,7 +401,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                                       ? const SizedBox(
                                           height: 20,
                                           width: 20,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                         )
                                       : const Text(
                                           'Sign In',
@@ -422,7 +422,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                                     child: const Text(
                                       'Create Account',
                                       style: TextStyle(
-                                        color: AppColors.accent,
+                                        color: AppColors.accentBright,
                                         fontWeight: FontWeight.bold,
                                         fontSize: 12.5,
                                       ),
@@ -466,7 +466,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                                 child: ElevatedButton(
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: AppColors.accent,
-                                    foregroundColor: Colors.black,
+                                    foregroundColor: Colors.white,
                                     elevation: 0,
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
@@ -475,7 +475,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                                       ? const SizedBox(
                                           height: 20,
                                           width: 20,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                         )
                                       : const Text(
                                           'Create Account',
