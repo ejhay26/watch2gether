@@ -1,17 +1,18 @@
-# watch2gether
+# Tomo Frontend (Flutter)
 
-A new Flutter project.
+Multiplatform Flutter client for **Tomo**, powered by `media_kit` (`libmpv`), `provider`, `dio`, `window_manager`, and a bundled Go companion backend.
 
-## Getting Started
+## Platforms Supported
 
-This project is a starting point for a Flutter application.
+- **Android** (Universal APK with `libgo_backend.so`, PiP, in-app APK updater, offline storage)
+- **Windows** (`x64` setup `.exe`, portable standalone `.exe`, and `.msi` with bundled `server.exe`)
+- **Linux** (`x86_64` `.AppImage` and `amd64` `.deb` with bundled `server`)
+- **macOS** (Universal `.dmg`)
 
-A few resources to get you started if this is your first Flutter project:
+## Run & Test
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter pub get
+flutter analyze lib test
+flutter test
+```

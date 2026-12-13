@@ -77,6 +77,43 @@ jobs:
         working-directory: frontend
         run: flutter pub get
 
+      - name: Restore Cached CI Release Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/tomo-ci-release.jks
+          key: tomo-android-ci-keystore-v1
+
+      - name: Configure Persistent Android Release Signing
+        shell: bash
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            printf '%s' "$SECRET_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/release.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
+            echo "Using repository secret Android release keystore."
+          else
+            KEYSTORE_FILE="$HOME/.android/tomo-ci-release.jks"
+            mkdir -p "$HOME/.android"
+            if [ ! -f "$KEYSTORE_FILE" ]; then
+              echo "Notice: Generating cached CI release keystore. Add ANDROID_KEYSTORE_BASE64 secret for permanent signing beyond cache TTL."
+              keytool -genkeypair -v -keystore "$KEYSTORE_FILE" \
+                -alias tomo_release -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass tomo_ci_keystore -keypass tomo_ci_keystore \
+                -dname "CN=Tomo CI, OU=Release, O=Tomo, L=Cloud, ST=Cloud, C=US"
+            fi
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=tomo_ci_keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=tomo_release" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=tomo_ci_keystore" >> "$GITHUB_ENV"
+          fi
+
       - name: Build Android Universal Release APK
         working-directory: frontend
         run: flutter build apk --release
@@ -263,7 +300,7 @@ jobs:
           fi
           
           # Create .desktop file
-          printf '[Desktop Entry]\nName=Watch2Gether\nComment=Watch movies and anime in sync with friends\nExec=watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > AppDir/watch2gether.desktop
+          printf '[Desktop Entry]\nName=Tomo\nComment=Watch movies, series, and anime in sync with friends\nExec=watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > AppDir/watch2gether.desktop
           
           # Create AppRun (runs server in background if not running, cleanly traps exit)
           printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "${0}")")"\nexport LD_LIBRARY_PATH="${HERE}/usr/bin/lib:${HERE}/usr/lib:${LD_LIBRARY_PATH}"\nif [ -f "${HERE}/usr/bin/server" ]; then\n  "${HERE}/usr/bin/server" &\n  SERVER_PID=$!\n  trap '\''kill $SERVER_PID 2>/dev/null'\'' EXIT\nfi\nexec "${HERE}/usr/bin/watch2gether" "$@"\n' > AppDir/AppRun
@@ -290,10 +327,10 @@ jobs:
             cp "frontend/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png" "$DEB_DIR/usr/share/icons/hicolor/512x512/apps/watch2gether.png"
           fi
 
-          printf '[Desktop Entry]\nName=Watch2Gether\nComment=Watch movies and anime in sync with friends\nExec=/usr/bin/watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > "$DEB_DIR/usr/share/applications/watch2gether.desktop"
+          printf '[Desktop Entry]\nName=Tomo\nComment=Watch movies, series, and anime in sync with friends\nExec=/usr/bin/watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > "$DEB_DIR/usr/share/applications/watch2gether.desktop"
 
           DEB_VERSION=$(echo "$TAG" | sed 's/^v//')
-          printf "Package: watch2gether\nVersion: %s\nSection: video\nPriority: optional\nArchitecture: amd64\nMaintainer: Watch2Gether Team <support@watch2gether.app>\nDescription: Watch movies and anime in sync with friends\n Modern, fluid synchronized streaming player built with Flutter and Go.\n" "$DEB_VERSION" > "$DEB_DIR/DEBIAN/control"
+          printf "Package: watch2gether\nVersion: %s\nSection: video\nPriority: optional\nArchitecture: amd64\nMaintainer: Tomo <support@watch2gether.app>\nDescription: Tomo - Shared cinema and synchronized streaming player\n Dark magenta frosted multiplatform media player built with Flutter and Go.\n" "$DEB_VERSION" > "$DEB_DIR/DEBIAN/control"
 
           chmod 755 "$DEB_DIR/DEBIAN"
           dpkg-deb --build "$DEB_DIR" "release-artifacts/watch2gether-linux-amd64.deb"
@@ -352,7 +389,7 @@ jobs:
           ln -s /Applications dmg_root/Applications
           
           # Create universal DMG image
-          hdiutil create -volname "Watch2Gether" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
+          hdiutil create -volname "Tomo" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
@@ -415,15 +452,12 @@ jobs:
           tag = os.environ.get("TAG", "v1.0.7")
           repo = os.environ.get("REPO", "ejhay26/watch2gether")
           body = f"""### What'\''s Changed in {tag}
-          - **Bundled Go Fiber Companion Engine**: The Windows and Linux desktop binaries automatically bundle the Go Fiber scraper and room engine. When you launch Watch2Gether, the companion server starts silently in the background with zero terminal windows or manual configuration required.
-          - **Beautiful Splash Loading Window**: High-end frosted liquid-glass window with breathing brand glyph and live telemetry before smoothly expanding into the main app.
-          - **Complete UI/UX Overhaul & Polish**: Fluid Cupertino-inspired animations, liquid-glass frosted components, gesture-driven bottom sheets, and responsive layouts across all viewports.
-          - **New High-Resolution Brand Identity & Native App Icons**: Fresh geometric brand mark and app icons embedded across Windows (.ico), Android (adaptive mipmaps), macOS (AppIcon.appiconset), and Linux.
-          - **True Standalone Windows Portable Executable**: Zero external folders or loose DLLs. A single self-contained .exe with embedded icon that launches instantaneously on double-click.
-          - **Native MSI Installer**: Standardized Windows .msi package powered by WiX Toolset for enterprise deployment and clean uninstallation.
-          - **Native Linux DEB Package & AppImage**: Dual Linux distribution formats (.deb for Ubuntu/Debian and portable .AppImage for all distributions).
-          - **Universal macOS DMG & Android APK**: Ready-to-install packages for all supported platforms.
-          - **Hybrid Local-First Architecture**: Instant offline persistence with optional Supabase cloud sync and peer-to-peer LAN mesh party synchronization.
+          - **Dark Magenta Brand Identity & Seamless Cold Start**: Custom obsidian-plum squircle intro matching the launcher icon cleanly without an intermediate Android default icon flash.
+          - **Progressive Frosted Header & 60-30-10 Dark Magenta UI**: Apple-style multi-band progressive blur headers with legible dark-surface contrast and frosted navigation controls.
+          - **Continuous Virtual-Landscape Fullscreen & Mini-Player Morph**: Seamless single-pass GPU player zoom/rotate animations across portrait, fullscreen, mini-player expand, and desktop detach.
+          - **Quality Tier Selector & Offline Batch Downloads**: Select `Auto`, `1080p`, `720p`, `480p`, or `360p` streams plus background MP4/HLS single and full-season offline downloads.
+          - **Persistent Android Signing & In-App Updater**: Sanitized release notes dialog, reliable CDN redirect streaming, and consistent release keystore configuration for in-place APK upgrades.
+          - **Bundled Go Companion Engine & Accountless Watch Party**: Embedded Go Fiber scraper/proxy server with hot-reload `sources.json`, AES-encrypted Supabase Realtime + LAN P2P mesh sync, external subtitle proxy, PiP, and DLNA TV casting.
 
           ### Direct Application Downloads
 
@@ -467,7 +501,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.vars.outputs.tag }}
-          name: "Watch2Gether Release ${{ steps.vars.outputs.tag }}"
+          name: "Tomo Release ${{ steps.vars.outputs.tag }}"
           body_path: release_notes.md
           draft: false
           prerelease: false

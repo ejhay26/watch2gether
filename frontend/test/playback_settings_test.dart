@@ -68,9 +68,30 @@ void main() {
   });
 
   test('AppUpdateService semver comparison handles v prefixes and builds', () {
-    expect(AppUpdateService.compareVersions('v1.1.54', AppUpdateService.currentVersion), greaterThan(0));
-    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+53', AppUpdateService.currentVersion), 0);
-    expect(AppUpdateService.compareVersions('v1.1.52', AppUpdateService.currentVersion), lessThan(0));
+    expect(AppUpdateService.compareVersions('v1.1.55', AppUpdateService.currentVersion), greaterThan(0));
+    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+54', AppUpdateService.currentVersion), 0);
+    expect(AppUpdateService.compareVersions('v1.1.53', AppUpdateService.currentVersion), lessThan(0));
+  });
+
+  test('AppUpdateService.sanitizeReleaseNotes strips download tables and HTML markup', () {
+    const raw = '''
+### What's Changed in v1.1.54
+- **Splash Identity**: Matched Tomo logo seamlessly.
+- **Fullscreen Morph**: Removed double-rotation glitch.
+
+### Direct Application Downloads
+
+| Platform | Target Architecture | Direct Download Link | Format |
+|:---:|:---|:---|:---:|
+| <img src="https://cdn.example/android.svg" width="20" /> | Android 7.0+ | [Download Android Universal APK](https://example.com/app.apk) | `.apk` |
+''';
+
+    final clean = AppUpdateService.sanitizeReleaseNotes(raw);
+    expect(clean, contains('Splash Identity: Matched Tomo logo seamlessly.'));
+    expect(clean, contains('Fullscreen Morph: Removed double-rotation glitch.'));
+    expect(clean, isNot(contains('Direct Application Downloads')));
+    expect(clean, isNot(contains('| Platform')));
+    expect(clean, isNot(contains('<img')));
   });
 
   test('AppUpdateService downloads through HTTP redirects and reports live progress', () async {

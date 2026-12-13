@@ -192,7 +192,7 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                 backgroundColor: AppColors.surfaceElevated,
                 child: Text(
                   p.username.isNotEmpty ? p.username[0].toUpperCase() : 'U',
-                  style: const TextStyle(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.bold),
+                  style: const TextStyle(color: AppColors.accentBright, fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               ),
               const SizedBox(width: 10),
@@ -212,7 +212,7 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                   ),
                   child: const Text(
                     'HOST',
-                    style: TextStyle(color: AppColors.accent, fontSize: 10, fontWeight: FontWeight.w700),
+                    style: TextStyle(color: AppColors.accentBright, fontSize: 10, fontWeight: FontWeight.w700),
                   ),
                 ),
             ],

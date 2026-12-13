@@ -100,14 +100,24 @@ class LiquidGlassCard extends StatelessWidget {
   }
 }
 
-/// Faded frosted blur header backdrop for scrolled content passing under top AppBars.
+/// Progressive Apple-style faded frosted blur backdrop for scrolled content passing under top bars.
+/// Stacks multiple [BackdropFilter] bands of decreasing height instead of wrapping [BackdropFilter]
+/// inside [ShaderMask], which breaks backdrop sampling on Skia/Impeller.
 class FadedBlurAppBarBackground extends StatelessWidget {
   final double blurSigma;
 
   const FadedBlurAppBarBackground({
     super.key,
-    this.blurSigma = 18.0,
+    this.blurSigma = 22.0,
   });
+
+  static const List<({double heightFactor, double sigmaFraction})> _progressiveBands = [
+    (heightFactor: 1.00, sigmaFraction: 0.10),
+    (heightFactor: 0.84, sigmaFraction: 0.22),
+    (heightFactor: 0.68, sigmaFraction: 0.36),
+    (heightFactor: 0.50, sigmaFraction: 0.52),
+    (heightFactor: 0.32, sigmaFraction: 0.72),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -118,50 +128,55 @@ class FadedBlurAppBarBackground extends StatelessWidget {
       useFrosted = true;
     }
 
-    if (!useFrosted) {
-      return Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.background,
-              AppColors.background.withValues(alpha: 0.88),
-              Colors.transparent,
-            ],
-            stops: const [0.0, 0.7, 1.0],
-          ),
-        ),
-      );
-    }
-
-    return ShaderMask(
-      shaderCallback: (bounds) => const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Colors.white, Colors.white, Colors.transparent],
-        stops: [0.0, 0.64, 1.0],
-      ).createShader(bounds),
-      blendMode: BlendMode.dstIn,
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  AppColors.background.withValues(alpha: 0.80),
-                  AppColors.background.withValues(alpha: 0.44),
+    final scrimGradient = Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: useFrosted
+              ? [
+                  AppColors.background.withValues(alpha: 0.90),
+                  AppColors.background.withValues(alpha: 0.72),
+                  AppColors.background.withValues(alpha: 0.32),
+                  Colors.transparent,
+                ]
+              : [
+                  AppColors.background,
+                  AppColors.background.withValues(alpha: 0.90),
+                  AppColors.background.withValues(alpha: 0.45),
                   Colors.transparent,
                 ],
-                stops: const [0.0, 0.72, 1.0],
+          stops: const [0.0, 0.50, 0.78, 1.0],
+        ),
+      ),
+    );
+
+    if (!useFrosted) {
+      return scrimGradient;
+    }
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final band in _progressiveBands)
+          Align(
+            alignment: Alignment.topCenter,
+            child: FractionallySizedBox(
+              widthFactor: 1.0,
+              heightFactor: band.heightFactor,
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: (blurSigma * band.sigmaFraction).clamp(0.5, 24.0),
+                    sigmaY: (blurSigma * band.sigmaFraction).clamp(0.5, 24.0),
+                  ),
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        scrimGradient,
+      ],
     );
   }
 }

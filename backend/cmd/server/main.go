@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.53",
-			"build_number":   53,
-			"release_notes":  "Restored dark-magenta (#5E0042) brand logo & 60-30-10 UI palette with faded frosted blur top bar, fixed in-app updater downloads, continuous iOS YouTube-style fullscreen & minimize morph animations, seekbar buffered track, real HLS quality selector, larger default subtitles, and offline movie & season batch downloads.",
+			"version":        "1.1.54",
+			"build_number":   54,
+			"release_notes":  "Matched Tomo cold-start splash mark without an intermediate Android default icon flash, added progressive frosted blur top headers, eliminated mobile fullscreen double-rotation glitches with continuous mini-player expand morphs, sanitized updater release notes, enabled persistent Android CI release signing, and updated branding/docs.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

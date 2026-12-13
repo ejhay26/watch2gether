@@ -1,74 +1,56 @@
-# Watch2Gether Architecture & Technical Specification
+# Tomo Architecture & Technical Specification
 
-Watch2Gether is a full-stack, cross-platform media streaming and synchronized viewing platform designed for private, high-performance, and ad-free playback across desktop and mobile devices.
+**Tomo** is a local-first, cross-platform streaming and synchronized Watch Party application pairing a **Flutter (`media_kit` / `libmpv`)** UI with an embedded **Go (Fiber)** companion backend across Android, Windows, Linux, and macOS.
 
 ---
 
-## 1. System Architecture Diagram
+## 1. System Overview
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│                   FLUTTER CLIENT (DESKTOP & MOBILE)              │
-│  - Windows, macOS, Linux, Android, iOS                           │
-│  - Video Core: media_kit (libmpv hardware decoding)              │
-│  - Desktop UX: Hover-to-reveal controls, auto-hide, MPV hotkeys  │
-│  - Mobile UX: Double-tap seek, brightness & volume gestures      │
-│  - Auto-bypasses ngrok warning via ngrok-skip-browser-warning    │
-└──────────────────┬─────────────────────────────▲─────────────────┘
-                   │ REST API                    │ WebSockets
-                   ▼                             │
-┌────────────────────────────────────────────────┴─────────────────┐
-│     PERSISTENT NGROK SECURE TUNNEL (HTTPS & WSS)                 │
-│     https://nuclei-oil-modular.ngrok-free.dev                    │
-└──────────────────┬─────────────────────────────▲─────────────────┘
-                   ▼                             │
-┌────────────────────────────────────────────────┴─────────────────┐
-│                    GOLANG BACKEND SERVICE                        │
-│                                                                  │
-│  ┌───────────────────────┐             ┌──────────────────────┐  │
-│  │  Scraper Engine       │             │  WebSocket Room Hub  │  │
-│  │  - AES key decryptor  │             │  - Room lifecycle    │  │
-│  │  - m3u8 playlist parse│             │  - Timestamp sync    │  │
-│  │  - Subtitle extract   │             │  - In-room chat      │  │
-│  └───────────┬───────────┘             └──────────┬───────────┘  │
-└──────────────┼────────────────────────────────────┼──────────────┘
-               │                                    │
-               ▼                                    ▼
-┌───────────────────────────────┐    ┌─────────────────────────────┐
-│      SUPABASE POSTGRESQL      │    │    ONLINE CLOUD CI/CD       │
-│  - Users & JWT authentication │    │  - GitHub Actions APK build │
-│  - Watch History & Resume     │    │  - Compiles release APK     │
-│  - Favorite lists             │    │  - 0 disk space on local PC │
-└───────────────────────────────┘    └─────────────────────────────┘
+```text
++-----------------------------------------------------------------------+
+|                    FLUTTER CLIENT (TOMO UI + PLAYER)                  |
+|  - Dark Magenta (#5E0042) 60-30-10 palette & progressive blur header  |
+|  - Single-pass virtual-landscape fullscreen & mini-player morph       |
+|  - Video Core: media_kit / libmpv (buffered seekbar + custom subs)    |
+|  - Offline Downloader: MP4 Range resume & pure-Dart HLS packager      |
+|  - In-App Updater: HTTP redirect streamer + native platform installer |
++--------------------+----------------------------------+---------------+
+                     | HTTP/REST (:8080)                | Watch Party Sync
+                     v                                  v
++--------------------------------------+  +-----------------------------+
+|     BUNDLED GO COMPANION ENGINE      |  |    ENCRYPTED SYNC LAYER     |
+|  - Desktop sidecar / Android .so     |  |  - AES-256 payload cipher   |
+|  - Multi-provider stream resolver    |  |  - Accountless 6-char codes |
+|  - HLS master quality splitter       |  |  - Supabase Realtime relay  |
+|  - Subtitle search & SRT->VTT proxy  |  |  - Direct LAN P2P mesh      |
+|  - Hot-reload remote sources.json    |  +-----------------------------+
++--------------------------------------+
 ```
 
 ---
 
-## 2. Component Specifications
+## 2. Subsystems
 
-### A. Infrastructure & Networking
-* **Backend Host**: High-performance local Go service listening on `:8080`.
-* **Public Tunnel**: `https://nuclei-oil-modular.ngrok-free.dev` providing global HTTPS & WSS access.
-* **Header Bypass**: `ngrok-skip-browser-warning: true` injected on all Flutter client API & WebSocket handshakes.
+### A. Embedded Go Companion Engine (`backend/`)
+- Runs cleanly on `:8080` as a background sidecar process on Windows/Linux desktop (`server.exe` / `server`), compiled as `libgo_backend.so` on Android (`cmd/mobile`), or standalone (`cmd/server`).
+- **Stream Resolution & Quality Tiers (`internal/engine/video/`)**:
+  - Queries configured video/anime providers and hot-reloads endpoints via `/api/v1/sources/update` (`sources.json`).
+  - Parses master `#EXT-X-STREAM-INF` playlists (`ExpandHLSQualityVariants`) to expose concrete `1080p`, `720p`, `480p`, `360p`, and adaptive `Auto` tracks.
+- **Subtitle Proxy (`internal/api/media_handler.go`)**:
+  - Searches external subtitles, fetches compressed `.gz` / `.srt` upstream tracks, and normalizes them into CORS-enabled `WEBVTT` streams.
 
-### B. Backend Service (Go)
-* **Framework**: Go with Fiber.
-* **Memory Footprint**: ~25 MB RAM.
-* **Scraper Engine**:
-  * Utilizes `goquery` for DOM parsing and `crypto/aes` for decrypting stream manifests from embed hosts.
-  * Resolves master `.m3u8` playlists, direct quality tracks (1080p, 720p, 480p), and subtitle tracks (`.vtt` / `.srt`).
-* **Room Hub**:
-  * Manages active rooms keyed by 6-character alphanumeric codes (e.g., `W2G-941`).
-  * Enforces a 200ms future timestamp broadcast window to compensate for client-to-server transit latency.
+### B. Encrypted Accountless Watch Party Sync
+- Zero login requirement: local profile identity (`peerId` + display name) stored locally via `LocalStoreService`.
+- Supports **Online Relay** (Supabase Realtime Broadcast + PostgreSQL keep-alive workflow) and **LAN P2P Mesh** (UDP/TCP local network discovery and Persistent Circles), with AES-256 encryption keyed by the room code.
 
-### C. Database & Auth (Supabase)
-* **PostgreSQL Schema**:
-  * `profiles`: User identification, username, avatar URL.
-  * `watch_history`: Media ID, episode/season, progress in seconds, last watched timestamp.
-  * `room_logs`: Historical session records.
-* **IPv4 Pooler**: Connects via `aws-0-ap-southeast-1.pooler.supabase.com:6543`.
+### C. Player & Platform Integrations (`frontend/lib/`)
+- **Player Morph Engine (`ui/player/player_screen.dart` & `ui/components/floating_mini_player.dart`)**:
+  - Locks Android/iOS OS orientation to portrait and renders fullscreen via a single continuous GPU `Rect` + rotation (`0 -> pi/2`) transform, preventing double screen-rotation flashes.
+  - Shares exact geometry (`FloatingMiniPlayer.computeTargetRects`) so minimizing, tapping the bar, or tapping Expand animates continuously along the player bounds.
+- **Native Bridges (`MainActivity.kt`)**:
+  - `watch2gether/pip`: Android Picture-in-Picture with play/pause `RemoteAction` and `setSourceRectHint` coordinates.
+  - `watch2gether/updater`: Android `canRequestPackageInstalls`, `FileProvider` APK installer handoff, and offline download directory resolution.
 
-### D. Frontend Client (Flutter + media_kit)
-* Hardware-accelerated decoding via `libmpv`.
-* Clean, non-AI-slop interface with native desktop mouse behaviors and mobile touch ergonomics.
-* GitHub Actions workflow builds Android release APKs online for free without needing local Android Studio.
+### D. Offline Media Manager (`services/download_service.dart`)
+- Persistent download queue (`DownloadTask`) backed by `SharedPreferences`.
+- Direct MP4 files support HTTP `Range` resumption; HLS streams resolve master playlist quality against Data Saver presets and download segments concurrently into self-contained local `.m3u8` directories alongside offline `.srt`/`.vtt` subtitles.

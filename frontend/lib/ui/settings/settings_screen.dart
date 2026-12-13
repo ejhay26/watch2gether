@@ -297,7 +297,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             TextField(
               controller: controller,
               textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, letterSpacing: 2),
+              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, letterSpacing: 2),
               decoration: InputDecoration(
                 filled: true,
                 fillColor: const Color(0xFF0C0E17),
@@ -338,7 +338,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final localStore = Provider.of<LocalStoreService>(context);
     final mesh = Provider.of<P2PMeshService>(context);
     final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-    final screenWidth = MediaQuery.of(context).size.width;
+    final mq = MediaQuery.of(context);
+    final screenWidth = mq.size.width;
+    final topPad = mq.padding.top;
     final isMobile = screenWidth < 650 || (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
 
     final peerId = localStore.peerId.isNotEmpty ? localStore.peerId : (auth.userId ?? 'P2P-LOCAL');
@@ -346,17 +348,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                isMobile ? 16 : 24,
-                16,
-                isMobile ? 16 : 24,
-                isDesktop ? 88 : 96,
-              ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 740),
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      isMobile ? 16 : 24,
+                      topPad + 16,
+                      isMobile ? 16 : 24,
+                      isDesktop ? 88 : 96,
+                    ),
               children: [
                 // Page Header
                 Row(
@@ -1055,6 +1062,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
+      ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topPad + 24,
+            child: const IgnorePointer(
+              child: FadedBlurAppBarBackground(),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -50,6 +50,7 @@ class FloatingMiniPlayer extends StatelessWidget {
     BuildContext context,
     PlaybackService playbackService, {
     bool startInFullscreen = false,
+    Rect? startFromRect,
   }) {
     final player = playbackService.player;
     final controller = playbackService.controller;
@@ -77,6 +78,7 @@ class FloatingMiniPlayer extends StatelessWidget {
         initialAudioTrack: audioTrack,
         startInFullscreen: startInFullscreen,
         animateFromMiniPlayer: !startInFullscreen,
+        startFromRect: startFromRect,
       ),
     );
   }
@@ -214,6 +216,7 @@ class FloatingMiniPlayer extends StatelessWidget {
                         context,
                         playbackService,
                         startInFullscreen: true,
+                        startFromRect: targets.videoRect,
                       ),
                     ),
 

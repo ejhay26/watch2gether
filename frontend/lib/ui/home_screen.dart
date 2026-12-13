@@ -820,7 +820,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text("Node Peer ID", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                            Text(peerId, style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 12)),
+                            Text(peerId, style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 12)),
                           ],
                         ),
                       ],
@@ -1323,7 +1323,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: AppColors.accent.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: const Text("HOST", style: TextStyle(color: AppColors.accent, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                            child: const Text("HOST", style: TextStyle(color: AppColors.accentBright, fontSize: 9.5, fontWeight: FontWeight.bold)),
                           ),
                       ],
                     ),
@@ -1647,7 +1647,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
     final playbackService = Provider.of<PlaybackService>(context);
-    final screenWidth = MediaQuery.of(context).size.width;
+    final mq = MediaQuery.of(context);
+    final screenWidth = mq.size.width;
+    final topPad = mq.padding.top;
     final isMobile = screenWidth < 600;
 
     return KeyboardListener(
@@ -1655,138 +1657,12 @@ class _HomeScreenState extends State<HomeScreen> {
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
-        extendBodyBehindAppBar: true,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          flexibleSpace: const FadedBlurAppBarBackground(),
-          titleSpacing: isMobile ? 12 : 20,
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.background.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: AppColors.accentMid.withValues(alpha: 0.45)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.35),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                padding: const EdgeInsets.all(5),
-                child: Image.asset(
-                  'assets/branding/logo_primary.png',
-                  fit: BoxFit.contain,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RichText(
-                    text: const TextSpan(
-                      children: [
-                        TextSpan(
-                          text: 'To',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
-                            letterSpacing: -0.3,
-                            shadows: AppColors.frostedTextShadows,
-                          ),
-                        ),
-                        TextSpan(
-                          text: 'mo',
-                          style: TextStyle(
-                            color: AppColors.accentBright,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 17,
-                            letterSpacing: -0.3,
-                            shadows: AppColors.frostedTextShadows,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!isMobile)
-                    const Text(
-                      'SHARED CINEMA & SYNC PARTY',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 8.5,
-                        letterSpacing: 1.2,
-                        fontWeight: FontWeight.w700,
-                        shadows: AppColors.frostedTextShadows,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            _buildMeshStatusBadge(context, isMobile),
-            const SizedBox(width: 8),
-            _buildPartyWidget(context, isMobile),
-            const SizedBox(width: 8),
-
-            // Sovereign User Profile & Display Name Button (No Account Required)
-            Consumer<LocalStoreService>(
-              builder: (context, localStore, _) {
-                final uname = localStore.username;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => ProfileNameModal.show(context),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceElevated.withValues(alpha: 0.82),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.surfaceBorder),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircleAvatar(
-                          radius: 12,
-                          backgroundColor: AppColors.accent,
-                          child: Text(
-                            uname.isNotEmpty ? uname[0].toUpperCase() : 'U',
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                        if (!isMobile) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            uname,
-                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-
-            SizedBox(width: isMobile ? 12 : 16),
-          ],
-        ),
         body: Stack(
           children: [
             RefreshIndicator(
               color: AppColors.accentBright,
               backgroundColor: AppColors.surfaceElevated,
-              edgeOffset: MediaQuery.of(context).padding.top + kToolbarHeight,
+              edgeOffset: topPad + kToolbarHeight,
               onRefresh: () async {
                 await _loadTrending();
                 await _loadRecentHistory();
@@ -1797,7 +1673,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
-                    child: SizedBox(height: MediaQuery.of(context).padding.top + kToolbarHeight + 4),
+                    child: SizedBox(height: topPad + kToolbarHeight + 6),
                   ),
                   // Row 1: Top Popular Today Auto-Cycling Carousel
                   if (_items.isNotEmpty)
@@ -2143,6 +2019,143 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: SizedBox(height: playbackService.isFloating ? 250 : 110),
                   ),
                 ],
+              ),
+            ),
+
+            // Progressive Apple-style faded blur header backdrop & translucent bar controls
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: topPad + kToolbarHeight + 28,
+              child: const IgnorePointer(
+                child: FadedBlurAppBarBackground(),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: SizedBox(
+                  height: kToolbarHeight,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: AppColors.background.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: AppColors.accentMid.withValues(alpha: 0.45)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.accent.withValues(alpha: 0.35),
+                                blurRadius: 10,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          padding: const EdgeInsets.all(5),
+                          child: Image.asset(
+                            'assets/branding/logo_primary.png',
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            RichText(
+                              text: const TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: 'To',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 17,
+                                      letterSpacing: -0.3,
+                                      shadows: AppColors.frostedTextShadows,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: 'mo',
+                                    style: TextStyle(
+                                      color: AppColors.accentBright,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 17,
+                                      letterSpacing: -0.3,
+                                      shadows: AppColors.frostedTextShadows,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!isMobile)
+                              const Text(
+                                'SHARED CINEMA & SYNC PARTY',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 8.5,
+                                  letterSpacing: 1.2,
+                                  fontWeight: FontWeight.w700,
+                                  shadows: AppColors.frostedTextShadows,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const Spacer(),
+                        _buildMeshStatusBadge(context, isMobile),
+                        const SizedBox(width: 8),
+                        _buildPartyWidget(context, isMobile),
+                        const SizedBox(width: 8),
+                        Consumer<LocalStoreService>(
+                          builder: (context, localStore, _) {
+                            final uname = localStore.username;
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () => ProfileNameModal.show(context),
+                              child: Container(
+                                padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceElevated.withValues(alpha: 0.78),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: AppColors.surfaceBorder),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 12,
+                                      backgroundColor: AppColors.accent,
+                                      child: Text(
+                                        uname.isNotEmpty ? uname[0].toUpperCase() : 'U',
+                                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                    if (!isMobile) ...[
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        uname,
+                                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
 

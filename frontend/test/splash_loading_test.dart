@@ -4,7 +4,7 @@ import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/ui/splash/splash_loading_screen.dart';
 
 void main() {
-  testWidgets('Convx SplashLoadingScreen renders animated canvas and reveals home', (WidgetTester tester) async {
+  testWidgets('Tomo SplashLoadingScreen renders animated brand intro and reveals home', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme(),
@@ -16,7 +16,7 @@ void main() {
       ),
     );
 
-    // Home layer mounted underneath while Convx intro painter plays on top
+    // Home layer mounted underneath while brand intro painter plays on top
     expect(find.byType(SplashLoadingScreen), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
 

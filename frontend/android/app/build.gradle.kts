@@ -25,7 +25,13 @@ android {
         versionName = flutter.versionName ?: "1.0.6"
     }
 
+    val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val envKeystorePass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val envKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val envKeyPass = System.getenv("ANDROID_KEY_PASSWORD")
+
     val customKeyFile = when {
+        !envKeystorePath.isNullOrBlank() && file(envKeystorePath).exists() -> file(envKeystorePath)
         file("newkey").exists() -> file("newkey")
         file("${rootDir}/newkey").exists() -> file("${rootDir}/newkey")
         file("C:/Users/Administrator/Documents/git/newkey").exists() -> file("C:/Users/Administrator/Documents/git/newkey")
@@ -35,10 +41,10 @@ android {
     signingConfigs {
         if (customKeyFile != null && customKeyFile.exists()) {
             create("release") {
-                keyAlias = "key1"
-                keyPassword = "12345678"
+                keyAlias = if (!envKeyAlias.isNullOrBlank()) envKeyAlias else "key1"
+                keyPassword = if (!envKeyPass.isNullOrBlank()) envKeyPass else "12345678"
                 storeFile = customKeyFile
-                storePassword = "12345678"
+                storePassword = if (!envKeystorePass.isNullOrBlank()) envKeystorePass else "12345678"
             }
         }
     }

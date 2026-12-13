@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show File, Platform, Process, ProcessStartMode, Socket;
 import 'dart:math' as math;
+import 'dart:ui' as ui show Gradient;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -13,14 +14,13 @@ import '../../services/p2p_mesh_service.dart';
 import '../../services/settings_service.dart';
 import '../main_navigation_shell.dart';
 
-/// Faithful Flutter port of Convx's cold-start intro animation (`ConvxIntro.kt`):
-/// pure black canvas -> white disc springs in (`outBack`) -> black geometric monogram
-/// spins in + double-beats with expanding ripples (`600ms`, `850ms`) -> zooms 17x past
-/// the camera (`1000..1480ms`) -> circular center cutout reveals the live [MainNavigationShell].
+/// Cold-start Tomo intro animation: pure black canvas -> obsidian-plum app icon
+/// squircle springs in -> upright gradient hollow play mark settles with double-beat
+/// magenta ripples (600ms, 850ms) -> zooms past the camera -> reveals [MainNavigationShell].
 class SplashLoadingScreen extends StatefulWidget {
   final Widget? homeOverride;
 
-  /// Broadcasts once the cold-start Convx reveal finishes so startup prompts
+  /// Broadcasts once the cold-start reveal finishes so startup prompts
   /// on [HomeScreen] never overlap the animation.
   static final ValueNotifier<bool> introCompleted = ValueNotifier<bool>(false);
 
@@ -32,7 +32,6 @@ class SplashLoadingScreen extends StatefulWidget {
 
 class _SplashLoadingScreenState extends State<SplashLoadingScreen>
     with SingleTickerProviderStateMixin {
-  // ConvxIntro.kt timing constants
   static const double _totalMs = 1700.0;
   static const double _zoomStart = 1000.0;
   static const double _zoomEnd = 1480.0;
@@ -82,7 +81,7 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
 
     final nextMs = (_timelineMs + dt).clamp(0.0, _totalMs);
 
-    // Fire haptic ticks on Convx's double heartbeat at 600ms & 850ms
+    // Fire haptic ticks on double heartbeat at 600ms & 850ms
     while (_beatsFired < _beatsMs.length && nextMs >= _beatsMs[_beatsFired]) {
       _beatsFired++;
       _triggerBeatHaptic();
@@ -205,7 +204,7 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
           child: IgnorePointer(
             ignoring: _timelineMs >= _revealStart,
             child: CustomPaint(
-              painter: _ConvxIntroPainter(timelineMs: _timelineMs),
+              painter: _TomoIntroPainter(timelineMs: _timelineMs),
             ),
           ),
         ),
@@ -214,10 +213,10 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
   }
 }
 
-class _ConvxIntroPainter extends CustomPainter {
+class _TomoIntroPainter extends CustomPainter {
   final double timelineMs;
 
-  const _ConvxIntroPainter({required this.timelineMs});
+  const _TomoIntroPainter({required this.timelineMs});
 
   static double _phase(double ms, double start, double end) {
     if (end <= start) return ms >= end ? 1.0 : 0.0;
@@ -264,69 +263,86 @@ class _ConvxIntroPainter extends CustomPainter {
       canvas.clipPath(clipPath);
     }
 
-    // Pure black Convx cold-start backdrop
+    // Pure black cold-start backdrop
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = const Color(0xFF000000),
     );
 
-    final discEnter = _outBack(_phase(timelineMs, 0.0, 450.0));
-    final glyphEnter = _outBack(_phase(timelineMs, 100.0, 550.0));
+    final squircleEnter = _outBack(_phase(timelineMs, 0.0, 450.0));
+    final glyphEnter = _outBack(_phase(timelineMs, 100.0, 520.0));
     final zoomT = _inCubic(_phase(timelineMs, _SplashLoadingScreenState._zoomStart, _SplashLoadingScreenState._zoomEnd));
 
+    final baseSquircleSize = (shortSide * 0.28).clamp(88.0, 152.0);
+
     // Double heartbeat pulses at 600ms & 850ms
-    double discPulse = 0.0;
+    double squirclePulse = 0.0;
     double glyphPulse = 0.0;
     for (final beatMs in _SplashLoadingScreenState._beatsMs) {
       final pT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._pulseMs);
       final pVal = _pulse(pT);
-      discPulse += pVal * 0.045;
+      squirclePulse += pVal * 0.045;
       glyphPulse += pVal * 0.095;
 
-      // Concentric Convx beat ripple expanding outward
+      // Concentric rose-magenta beat ripple expanding outward from squircle
       final rT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._rippleMs);
       if (rT > 0.0 && rT < 1.0 && zoomT < 0.35) {
         final eased = _outCubic(rT);
-        final rippleRadius = (shortSide * 0.145) * (1.0 + eased * 1.45);
-        final rippleAlpha = ((1.0 - eased) * 0.42 * (1.0 - zoomT * 2.5)).clamp(0.0, 1.0);
+        final rippleSize = baseSquircleSize * (1.0 + eased * 1.15);
+        final rippleAlpha = ((1.0 - eased) * 0.48 * (1.0 - zoomT * 2.5)).clamp(0.0, 1.0);
         if (rippleAlpha > 0.0) {
-          canvas.drawCircle(
-            center,
-            rippleRadius,
+          final rippleRRect = RRect.fromRectAndRadius(
+            Rect.fromCenter(center: center, width: rippleSize, height: rippleSize),
+            Radius.circular(rippleSize * 0.24),
+          );
+          canvas.drawRRect(
+            rippleRRect,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = (2.2 * (1.0 - eased)).clamp(0.6, 2.2)
-              ..color = Colors.white.withValues(alpha: rippleAlpha),
+              ..color = const Color(0xFFC85AA8).withValues(alpha: rippleAlpha),
           );
         }
       }
     }
 
-    // White disc (shrinks/fades subtly under engulfing zoom, scales with discEnter + beat)
-    final baseDiscRadius = (shortSide * 0.145).clamp(44.0, 86.0);
-    final discRadius = baseDiscRadius * math.max(0.0, discEnter) * (1.0 + discPulse) * (1.0 + zoomT * 0.65);
-    final discFade = zoomT > 0.7 ? ((1.0 - zoomT) / 0.3).clamp(0.0, 1.0) : 1.0;
+    // Obsidian-plum app icon squircle matching launcher icon (fades under engulfing zoom)
+    final squircleSize = baseSquircleSize * math.max(0.0, squircleEnter) * (1.0 + squirclePulse) * (1.0 + zoomT * 0.55);
+    final squircleFade = zoomT > 0.7 ? ((1.0 - zoomT) / 0.3).clamp(0.0, 1.0) : 1.0;
 
-    if (discRadius > 0.5 && discFade > 0.01) {
-      canvas.drawCircle(
-        center,
-        discRadius + 6.0,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.08 * (1.0 - zoomT))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12.0),
+    if (squircleSize > 1.0 && squircleFade > 0.01) {
+      final squircleRect = Rect.fromCenter(center: center, width: squircleSize, height: squircleSize);
+      final squircleRRect = RRect.fromRectAndRadius(
+        squircleRect,
+        Radius.circular(squircleSize * 0.24),
       );
-      canvas.drawCircle(
-        center,
-        discRadius,
-        Paint()..color = Colors.white.withValues(alpha: discFade),
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: center, width: squircleSize + 14.0, height: squircleSize + 14.0),
+          Radius.circular((squircleSize + 14.0) * 0.24),
+        ),
+        Paint()
+          ..color = const Color(0xFF5E0042).withValues(alpha: 0.34 * squircleFade * (1.0 - zoomT))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18.0),
+      );
+      canvas.drawRRect(
+        squircleRRect,
+        Paint()..color = const Color(0xFF0B070E).withValues(alpha: squircleFade),
+      );
+      canvas.drawRRect(
+        squircleRRect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = const Color(0xFF8C1668).withValues(alpha: 0.52 * squircleFade),
       );
     }
 
-    // Black monogram inside disc: spins -140 deg -> 0 on entry, twists +35 deg & zooms past screen corners
-    final zoomTarget = math.max(17.5, diagHalf / (baseDiscRadius * 0.22));
+    // Upright hollow play mark matching Tomo icon gradient (#94166C -> #5E0042)
+    final zoomTarget = math.max(17.5, diagHalf / (baseSquircleSize * 0.14));
     final glyphScale = math.max(0.0, glyphEnter) * (1.0 + glyphPulse) * (1.0 + zoomTarget * zoomT);
-    final enterAngleDeg = -140.0 * (1.0 - _outCubic(_phase(timelineMs, 100.0, 550.0)));
-    final zoomAngleDeg = 35.0 * zoomT;
+    final enterAngleDeg = -18.0 * (1.0 - _outCubic(_phase(timelineMs, 100.0, 520.0)));
+    final zoomAngleDeg = 18.0 * zoomT;
     final totalAngleRad = (enterAngleDeg + zoomAngleDeg) * math.pi / 180.0;
 
     if (glyphScale > 0.01) {
@@ -335,12 +351,17 @@ class _ConvxIntroPainter extends CustomPainter {
       canvas.rotate(totalAngleRad);
       canvas.scale(glyphScale);
 
-      final emblemSize = baseDiscRadius * 0.92;
-      final playPath = _buildWatchPlayMonogram(emblemSize);
+      final emblemHalf = baseSquircleSize * 0.44;
+      final playPath = _buildWatchPlayMonogram(emblemHalf);
+      final gradShader = ui.Gradient.linear(
+        Offset(-emblemHalf, -emblemHalf),
+        Offset(emblemHalf, emblemHalf),
+        const [Color(0xFF94166C), Color(0xFF5E0042)],
+      );
       canvas.drawPath(
         playPath,
         Paint()
-          ..color = const Color(0xFF5E0042)
+          ..shader = gradShader
           ..style = PaintingStyle.fill
           ..isAntiAlias = true,
       );
@@ -383,7 +404,7 @@ class _ConvxIntroPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ConvxIntroPainter oldDelegate) {
+  bool shouldRepaint(covariant _TomoIntroPainter oldDelegate) {
     return oldDelegate.timelineMs != timelineMs;
   }
 }

@@ -228,9 +228,9 @@ class _DesktopHUDState extends State<DesktopHUD> {
                 return ListTile(
                   leading: Icon(
                     isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                    color: isSelected ? AppColors.accent : Colors.white38,
+                    color: isSelected ? AppColors.accentBright : Colors.white38,
                   ),
-                  title: Text(src.quality, style: TextStyle(color: isSelected ? AppColors.accent : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                  title: Text(src.quality, style: TextStyle(color: isSelected ? AppColors.accentBright : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
                   onTap: () {
                     Navigator.pop(ctx);
                     widget.onSelectQuality?.call(src);
@@ -269,9 +269,9 @@ class _DesktopHUDState extends State<DesktopHUD> {
                   return ListTile(
                     leading: Icon(
                       isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                      color: isSelected ? AppColors.accent : Colors.white38,
+                      color: isSelected ? AppColors.accentBright : Colors.white38,
                     ),
-                    title: Text(track, style: TextStyle(color: isSelected ? AppColors.accent : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                    title: Text(track, style: TextStyle(color: isSelected ? AppColors.accentBright : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
                     onTap: () {
                       Navigator.pop(ctx);
                       widget.onSelectAudioTrack?.call(track);
@@ -311,9 +311,9 @@ class _DesktopHUDState extends State<DesktopHUD> {
                   return ListTile(
                     leading: Icon(
                       isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                      color: isSelected ? AppColors.accent : Colors.white38,
+                      color: isSelected ? AppColors.accentBright : Colors.white38,
                     ),
-                    title: Text(s, style: TextStyle(color: isSelected ? AppColors.accent : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                    title: Text(s, style: TextStyle(color: isSelected ? AppColors.accentBright : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
                     onTap: () {
                       Navigator.pop(ctx);
                       widget.onSelectSubtitle?.call(s);

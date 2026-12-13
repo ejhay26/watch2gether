@@ -47,6 +47,7 @@ class PlayerScreen extends StatefulWidget {
   final String? initialServerId;
   final bool startInFullscreen;
   final bool animateFromMiniPlayer;
+  final Rect? startFromRect;
   final String? localSubtitlePath;
 
   const PlayerScreen({
@@ -66,6 +67,7 @@ class PlayerScreen extends StatefulWidget {
     this.initialServerId,
     this.startInFullscreen = false,
     this.animateFromMiniPlayer = false,
+    this.startFromRect,
     this.localSubtitlePath,
   });
 
@@ -87,6 +89,7 @@ class PlayerScreen extends StatefulWidget {
     String? initialServerId,
     bool startInFullscreen = false,
     bool animateFromMiniPlayer = false,
+    Rect? startFromRect,
     String? localSubtitlePath,
   }) {
     return PageRouteBuilder<void>(
@@ -110,10 +113,11 @@ class PlayerScreen extends StatefulWidget {
         initialServerId: initialServerId,
         startInFullscreen: startInFullscreen,
         animateFromMiniPlayer: animateFromMiniPlayer,
+        startFromRect: startFromRect,
         localSubtitlePath: localSubtitlePath,
       ),
       transitionsBuilder: (ctx, animation, secondaryAnimation, child) {
-        if (animateFromMiniPlayer) return child;
+        if (animateFromMiniPlayer || startFromRect != null) return child;
         final curved = CurvedAnimation(parent: animation, curve: AppMotion.easeOut);
         return FadeTransition(opacity: curved, child: child);
       },
@@ -144,7 +148,6 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isMinimizing = false;
   bool _readyToPop = false;
   Rect? _savedPortraitVideoRect;
-  Size? _savedPortraitScreenSize;
   Rect? _savedDesktopVideoRect;
   Rect? _morphStartRect;
   Rect? _minimizeStartRect;
@@ -236,7 +239,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _fullscreenAnimController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 340),
+      reverseDuration: const Duration(milliseconds: 320),
       value: 0.0,
     );
     _minimizeController = AnimationController(
@@ -313,9 +317,19 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     if (widget.startInFullscreen) {
+      if (widget.startFromRect != null) {
+        _morphStartRect = widget.startFromRect;
+        _fullscreenMorphEntering = true;
+        _isFullscreenMorphActive = true;
+        _controlsVisible = false;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_isFullscreen) {
-          _setFullscreenAnimated(true);
+          _setFullscreenAnimated(
+            true,
+            customStartRect: widget.startFromRect,
+            forceStart: widget.startFromRect != null,
+          );
         }
       });
     }
@@ -519,11 +533,19 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _reportPipSourceRect() {
     if (!mounted || kIsWeb || !Platform.isAndroid) return;
     if (_playbackService?.isInAndroidPip ?? false) return;
+    final mq = MediaQuery.of(context);
+    final dpr = mq.devicePixelRatio;
+    if (!_isDesktop && _isFullscreen) {
+      final sz = mq.size;
+      _playbackService?.syncAndroidPipSourceRect(
+        Rect.fromLTWH(0, 0, sz.width * dpr, sz.height * dpr),
+      );
+      return;
+    }
     final ctx = _videoBoundsKey.currentContext;
     if (ctx == null) return;
     final renderObj = ctx.findRenderObject();
     if (renderObj is! RenderBox || !renderObj.hasSize) return;
-    final dpr = MediaQuery.of(context).devicePixelRatio;
     final topLeft = renderObj.localToGlobal(Offset.zero);
     final size = renderObj.size;
     if (size.width <= 0 || size.height <= 0) return;
@@ -805,16 +827,20 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showCastDialog() {
     final searcher = DLNAManager();
+    final needsVirtualRotate = !_isDesktop && _isFullscreen;
     showDialog(
       context: context,
-      builder: (ctx) => _CastTvDialog(
-        searcher: searcher,
-        streamUrl: _currentStreamUrl,
-        title: _currentTitle,
-        onCastStarted: (tvName) {
-          _player.pause();
-          AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
-        },
+      builder: (ctx) => RotatedBox(
+        quarterTurns: needsVirtualRotate ? 1 : 0,
+        child: _CastTvDialog(
+          searcher: searcher,
+          streamUrl: _currentStreamUrl,
+          title: _currentTitle,
+          onCastStarted: (tvName) {
+            _player.pause();
+            AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
+          },
+        ),
       ),
     );
   }
@@ -1574,7 +1600,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final w = (size.width - 360.0).clamp(240.0, size.width);
       return Rect.fromLTWH(0.0, 0.0, w, w * 9.0 / 16.0);
     }
-    final topPad = mq.padding.top;
+    final topPad = mq.padding.top > 0 ? mq.padding.top : mq.viewPadding.top;
     return Rect.fromLTWH(0.0, topPad, size.width, size.width * 9.0 / 16.0);
   }
 
@@ -1590,14 +1616,20 @@ class _PlayerScreenState extends State<PlayerScreen>
     return _computeNonFullscreenPlayerRect(context);
   }
 
-  Future<void> _setFullscreenAnimated(bool enter) async {
-    if (_isFullscreen == enter || _isFullscreenMorphActive || _isMinimizing) return;
+  Future<void> _setFullscreenAnimated(
+    bool enter, {
+    Rect? customStartRect,
+    bool forceStart = false,
+  }) async {
+    if (_isFullscreen == enter || (_isFullscreenMorphActive && !forceStart) || _isMinimizing) {
+      return;
+    }
     final screenSize = MediaQuery.of(context).size;
 
     if (_isDesktop) {
       if (enter) {
-        final startRect = _measureVideoRect();
-        _savedDesktopVideoRect = startRect;
+        final startRect = customStartRect ?? _measureVideoRect();
+        _savedDesktopVideoRect = _computeNonFullscreenPlayerRect(context);
         setState(() {
           _morphStartRect = startRect;
           _fullscreenMorphEntering = true;
@@ -1650,11 +1682,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    // Mobile Continuous Player-Rect Morph (scales, moves, and rotates the video player itself)
+    // Mobile single continuous GPU virtual-landscape morph (zero OS orientation switch or double-rotate)
     if (enter) {
-      final startRect = _measureVideoRect();
-      _savedPortraitVideoRect = startRect;
-      _savedPortraitScreenSize = screenSize;
+      final startRect = customStartRect ?? _measureVideoRect();
+      _savedPortraitVideoRect = _computeNonFullscreenPlayerRect(context);
       setState(() {
         _morphStartRect = startRect;
         _fullscreenMorphEntering = true;
@@ -1664,24 +1695,19 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isPlayerSettingsOpen = false;
       });
 
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await _fullscreenAnimController.forward(from: 0.0);
       if (!mounted) return;
 
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      if (mounted) {
-        setState(() {
-          _isFullscreen = true;
-          _isFullscreenMorphActive = false;
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
-      }
-    } else {
       setState(() {
-        _morphStartRect = Offset.zero & screenSize;
+        _isFullscreen = true;
+        _isFullscreenMorphActive = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
+    } else {
+      _savedPortraitVideoRect ??= _computeNonFullscreenPlayerRect(context);
+      setState(() {
+        _morphStartRect = _savedPortraitVideoRect;
         _fullscreenMorphEntering = false;
         _isFullscreenMorphActive = true;
         _controlsVisible = false;
@@ -1689,7 +1715,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isPlayerSettingsOpen = false;
       });
 
-      await _fullscreenAnimController.forward(from: 0.0);
+      await _fullscreenAnimController.reverse(from: 1.0);
       if (!mounted) return;
 
       await _restoreMobileOrientation();
@@ -1710,16 +1736,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _restoreMobileOrientation() async {
     if (_isDesktop) return;
     try {
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-      ]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      await Future.delayed(const Duration(milliseconds: 100));
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
-        DeviceOrientation.portraitDown,
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
       ]);
     } catch (_) {}
   }
@@ -2541,10 +2560,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                             color: AppColors.surfaceBorder,
                             borderRadius: BorderRadius.circular(3),
                           ),
-                          child: Text(
-                            item.quality ?? 'HD',
-                            style: const TextStyle(color: AppColors.accent, fontSize: 10, fontWeight: FontWeight.bold),
-                          ),
+                            child: Text(
+                              item.quality ?? 'HD',
+                              style: const TextStyle(color: AppColors.accentBright, fontSize: 10, fontWeight: FontWeight.bold),
+                            ),
                         ),
                       ],
                     ),
@@ -2555,6 +2574,62 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         ),
       ),
+    );
+  }
+
+  // --- Mobile Rotated Virtual-Landscape Fullscreen Stage ---
+  Widget _buildMobileRotatedStage(
+    BuildContext stageCtx,
+    RoomService roomService,
+    bool isRoomActive,
+    Widget videoSlot,
+  ) {
+    final showChat = isRoomActive && _isChatOpen;
+    final showEpisodes = _isEpisodesOpen;
+    final hasSidebar = !_isFullscreenMorphActive && _isFullscreen && (showChat || showEpisodes);
+    final logicalWidth = MediaQuery.of(stageCtx).size.width;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        videoSlot,
+        if (hasSidebar) ...[
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() {
+                _isChatOpen = false;
+                _isEpisodesOpen = false;
+              }),
+              child: Container(color: Colors.black54),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: (logicalWidth * 0.44).clamp(280.0, 340.0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface.withValues(alpha: 0.96),
+                border: const Border(left: BorderSide(color: AppColors.surfaceBorder)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    blurRadius: 20,
+                  ),
+                ],
+              ),
+              child: showEpisodes
+                  ? _buildEpisodesDrawer()
+                  : RoomChatDrawer(
+                      roomService: roomService,
+                      onClose: () => setState(() => _isChatOpen = false),
+                    ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -3126,7 +3201,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
 
     final bool isMinimizingOrRestoring = _isMinimizing || _minimizeController.value > 0.0;
-    final bool isAnyMorphActive = isMinimizingOrRestoring || _isFullscreenMorphActive;
 
     Widget buildNonFullscreenBody({Widget? slot}) {
       return LayoutBuilder(
@@ -3223,106 +3297,117 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         },
       );
-    } else if (_isFullscreenMorphActive) {
+    } else if (_isDesktop && _isFullscreenMorphActive) {
       final screenSize = MediaQuery.of(context).size;
       bodyContent = AnimatedBuilder(
         animation: _fullscreenAnimController,
         builder: (context, _) {
           final rawT = _fullscreenAnimController.value.clamp(0.0, 1.0);
           final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(rawT);
+          final startR = _morphStartRect ?? _computeNonFullscreenPlayerRect(context);
+          final endR = _fullscreenMorphEntering
+              ? (Offset.zero & screenSize)
+              : (_savedDesktopVideoRect ?? _computeNonFullscreenPlayerRect(context));
+          final curRect = Rect.lerp(startR, endR, t) ?? endR;
+          final detailsOpacity = _fullscreenMorphEntering
+              ? (1.0 - t * 1.8).clamp(0.0, 1.0)
+              : t;
+          final liftingFromMini = _fullscreenMorphEntering && widget.startFromRect != null;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(
+                child: liftingFromMini
+                    ? Container(color: Colors.black.withValues(alpha: (t * 1.4).clamp(0.0, 1.0)))
+                    : Opacity(
+                        opacity: detailsOpacity,
+                        child: Container(
+                          color: Colors.black,
+                          child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
+                        ),
+                      ),
+              ),
+              Positioned.fromRect(
+                rect: curRect,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(liftingFromMini ? 13.0 * (1.0 - t) : 0.0),
+                  child: videoPlayerBox,
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    } else if (!_isDesktop && (_isFullscreen || _isFullscreenMorphActive)) {
+      // Single unified mobile tree for both continuous morph and settled fullscreen
+      final mq = MediaQuery.of(context);
+      final screenSize = mq.size;
+      final nonFsRect = _computeNonFullscreenPlayerRect(context);
 
-          if (_isDesktop) {
-            final startR = _morphStartRect ?? _computeNonFullscreenPlayerRect(context);
-            final endR = _fullscreenMorphEntering
-                ? (Offset.zero & screenSize)
-                : (_savedDesktopVideoRect ?? _computeNonFullscreenPlayerRect(context));
-            final curRect = Rect.lerp(startR, endR, t) ?? endR;
-            final detailsOpacity = _fullscreenMorphEntering
-                ? (1.0 - t * 1.8).clamp(0.0, 1.0)
-                : t;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
+      bodyContent = AnimatedBuilder(
+        animation: _fullscreenAnimController,
+        builder: (context, _) {
+          final rawT = _isFullscreenMorphActive ? _fullscreenAnimController.value.clamp(0.0, 1.0) : 1.0;
+          final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(rawT);
+          final startR = _fullscreenMorphEntering
+              ? (_morphStartRect ?? nonFsRect)
+              : (_savedPortraitVideoRect ?? nonFsRect);
+          final targetCenter = Offset(screenSize.width / 2.0, screenSize.height / 2.0);
+          final curCenter = Offset.lerp(startR.center, targetCenter, t) ?? targetCenter;
+          final curW = lerpDouble(startR.width, screenSize.height, t) ?? screenSize.height;
+          final curH = lerpDouble(startR.height, screenSize.width, t) ?? screenSize.width;
+          final angle = (math.pi / 2.0) * t;
+          final liftingFromMini = _fullscreenMorphEntering && widget.startFromRect != null;
+          final cornerRadius = liftingFromMini ? 13.0 * (1.0 - t) : 0.0;
+          final detailsOpacity = (1.0 - t * 1.8).clamp(0.0, 1.0);
+          final landscapePadding = EdgeInsets.lerp(
+            EdgeInsets.zero,
+            EdgeInsets.only(left: mq.padding.top, right: mq.padding.bottom),
+            t,
+          )!;
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (liftingFromMini)
                 IgnorePointer(
-                  child: Opacity(
-                    opacity: detailsOpacity,
-                    child: Container(
-                      color: Colors.black,
+                  child: Container(
+                    color: Colors.black.withValues(alpha: (t * 1.4).clamp(0.0, 1.0)),
+                  ),
+                )
+              else ...[
+                Container(color: Colors.black),
+                if (detailsOpacity > 0.0)
+                  IgnorePointer(
+                    child: Opacity(
+                      opacity: detailsOpacity,
                       child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
                     ),
                   ),
-                ),
-                Positioned.fromRect(
-                  rect: curRect,
-                  child: videoPlayerBox,
-                ),
               ],
-            );
-          }
-
-          // Mobile: continuous center glide + physical scale + 90-deg rotation morph
-          if (_fullscreenMorphEntering) {
-            final startR = _morphStartRect ?? _computeNonFullscreenPlayerRect(context);
-            final targetCenter = Offset(screenSize.width / 2.0, screenSize.height / 2.0);
-            final curCenter = Offset.lerp(startR.center, targetCenter, t) ?? targetCenter;
-            final curW = lerpDouble(startR.width, screenSize.height, t) ?? screenSize.height;
-            final curH = lerpDouble(startR.height, screenSize.width, t) ?? screenSize.width;
-            final angle = (math.pi / 2.0) * t;
-            final detailsOpacity = (1.0 - t * 1.8).clamp(0.0, 1.0);
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Container(color: Colors.black),
-                IgnorePointer(
-                  child: Opacity(
-                    opacity: detailsOpacity,
-                    child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
+              Positioned(
+                left: curCenter.dx - curW / 2.0,
+                top: curCenter.dy - curH / 2.0,
+                width: curW,
+                height: curH,
+                child: Transform.rotate(
+                  angle: angle,
+                  child: MediaQuery(
+                    data: mq.copyWith(
+                      size: Size(curW, curH),
+                      padding: landscapePadding,
+                    ),
+                    child: Builder(
+                      builder: (stageCtx) => ClipRRect(
+                        borderRadius: BorderRadius.circular(cornerRadius),
+                        child: _buildMobileRotatedStage(stageCtx, roomService, isRoomActive, videoPlayerBox),
+                      ),
+                    ),
                   ),
                 ),
-                Positioned(
-                  left: curCenter.dx - curW / 2.0,
-                  top: curCenter.dy - curH / 2.0,
-                  width: curW,
-                  height: curH,
-                  child: Transform.rotate(
-                    angle: angle,
-                    child: videoPlayerBox,
-                  ),
-                ),
-              ],
-            );
-          } else {
-            final fallbackW = _savedPortraitScreenSize?.width ?? screenSize.height;
-            final targetPortraitRect = _savedPortraitVideoRect ??
-                Rect.fromLTWH(0.0, 28.0, fallbackW, fallbackW * 9.0 / 16.0);
-            final startCenter = Offset(screenSize.width / 2.0, screenSize.height / 2.0);
-            final endCenter = Offset(
-              (targetPortraitRect.center.dy).clamp(targetPortraitRect.height / 2.0, screenSize.width * 0.5),
-              screenSize.height / 2.0,
-            );
-            final curCenter = Offset.lerp(startCenter, endCenter, t) ?? endCenter;
-            final curW = lerpDouble(screenSize.width, targetPortraitRect.width, t) ?? targetPortraitRect.width;
-            final curH = lerpDouble(screenSize.height, targetPortraitRect.height, t) ?? targetPortraitRect.height;
-            final angle = -(math.pi / 2.0) * t;
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Container(color: Colors.black.withValues(alpha: (1.0 - t * 0.15).clamp(0.0, 1.0))),
-                Positioned(
-                  left: curCenter.dx - curW / 2.0,
-                  top: curCenter.dy - curH / 2.0,
-                  width: curW,
-                  height: curH,
-                  child: Transform.rotate(
-                    angle: angle,
-                    child: videoPlayerBox,
-                  ),
-                ),
-              ],
-            );
-          }
+              ),
+            ],
+          );
         },
       );
     } else if (_isFullscreen) {
@@ -3338,7 +3423,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         await _handleBack();
       },
       child: Scaffold(
-        backgroundColor: isAnyMorphActive ? Colors.transparent : Colors.black,
+        backgroundColor: (isMinimizingOrRestoring || (_fullscreenMorphEntering && _isFullscreenMorphActive && widget.startFromRect != null))
+            ? Colors.transparent
+            : Colors.black,
         body: bodyContent,
       ),
     );
@@ -3512,7 +3599,7 @@ class _CastTvDialogState extends State<_CastTvDialog> {
             setState(() => _scanning = true);
             _startScan();
           },
-          child: const Text('Rescan', style: TextStyle(color: AppColors.accent)),
+          child: const Text('Rescan', style: TextStyle(color: AppColors.accentBright)),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

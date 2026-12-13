@@ -106,7 +106,7 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
-    final notes = widget.releaseInfo.releaseNotes.trim();
+    final notes = AppUpdateService.sanitizeReleaseNotes(widget.releaseInfo.releaseNotes);
     return AlertDialog(
       backgroundColor: AppColors.surfaceElevated,
       shape: RoundedRectangleBorder(

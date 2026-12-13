@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
 import '../../services/api_service.dart';
+import '../components/liquid_glass.dart';
 import '../media/media_overview_modal.dart';
 
 class ExploreScreen extends StatefulWidget {
@@ -96,14 +97,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
   @override
   Widget build(BuildContext context) {
     final items = _filteredResults;
-    final screenWidth = MediaQuery.of(context).size.width;
+    final mq = MediaQuery.of(context);
+    final screenWidth = mq.size.width;
+    final topPad = mq.padding.top;
     final crossAxisCount = screenWidth > 1100 ? 6 : (screenWidth > 750 ? 4 : 3);
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: SafeArea(
+              bottom: false,
+              child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Search Bar with dedicated Submit/Search button
@@ -292,6 +298,18 @@ class _ExploreScreenState extends State<ExploreScreen> {
             ),
           ],
         ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topPad + 16,
+            child: const IgnorePointer(
+              child: FadedBlurAppBarBackground(),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -726,7 +726,7 @@ class DownloadService extends ChangeNotifier {
           taskId: taskId,
         );
         final partFile = File('${job.localFile.path}.part');
-        await partFile.writeAsBytes(segBytes, flush: true);
+        await partFile.writeAsBytes(segBytes);
         await partFile.rename(job.localFile.path);
 
         downloadedBytes += segBytes.length;
@@ -741,7 +741,7 @@ class DownloadService extends ChangeNotifier {
 
     if (taskId != null) _checkAborted(taskId);
     final indexFile = File('${outputDir.path}${Platform.pathSeparator}index.m3u8');
-    await indexFile.writeAsString('${outLines.join('\n')}\n', flush: true);
+    await indexFile.writeAsString('${outLines.join('\n')}\n');
     onProgress?.call(1.0, downloadedBytes, downloadedBytes);
     return indexFile.path;
   }

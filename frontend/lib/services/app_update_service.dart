@@ -40,14 +40,68 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.53';
-  static const int currentBuildNumber = 53;
+  static const String currentVersion = '1.1.54';
+  static const int currentBuildNumber = 54;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
   static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');
 
   String? _downloadedFilePath;
   String? _downloadedVersion;
+
+  /// Strips GitHub release download tables, HTML tags, and markdown clutter
+  /// so the in-app update dialog presents only concise release notes.
+  static String sanitizeReleaseNotes(String raw) {
+    if (raw.trim().isEmpty) return '';
+    final lines = raw.replaceAll('\r\n', '\n').split('\n');
+    final cleaned = <String>[];
+
+    for (int i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      final lower = trimmed.toLowerCase();
+
+      // Stop before download tables or asset sections
+      if (lower.startsWith('### direct application downloads') ||
+          lower.startsWith('## direct application downloads') ||
+          lower == '## downloads' ||
+          lower == '### downloads' ||
+          lower.startsWith('| platform') ||
+          trimmed.startsWith('|---') ||
+          trimmed.startsWith('|:---') ||
+          lower.startsWith('<table')) {
+        break;
+      }
+
+      // Skip redundant top release heading lines ("### What's Changed in v...")
+      if (cleaned.isEmpty &&
+          (lower.startsWith("### what's changed") ||
+              lower.startsWith("## what's changed") ||
+              lower.startsWith("# what's changed"))) {
+        continue;
+      }
+
+      var line = trimmed;
+      line = line.replaceAll(RegExp(r'<[^>]+>'), '');
+      line = line.replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]+\)'), (m) => m.group(1) ?? '');
+      line = line.replaceAll('**', '').replaceAll('__', '').replaceAll('`', '');
+      line = line.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
+      line = line.replaceFirst(RegExp(r'^[-*]\s+'), '• ');
+      line = line.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
+
+      if (line.isEmpty) {
+        if (cleaned.isNotEmpty && cleaned.last.isNotEmpty) {
+          cleaned.add('');
+        }
+        continue;
+      }
+      cleaned.add(line);
+    }
+
+    while (cleaned.isNotEmpty && cleaned.last.isEmpty) {
+      cleaned.removeLast();
+    }
+    return cleaned.join('\n').trim();
+  }
 
   static int compareVersions(String candidate, String baseline) {
     final cClean = candidate.replaceFirst(RegExp(r'^[vV]'), '').split('+').first.trim();
@@ -100,7 +154,8 @@ class AppUpdateService {
         final tag = data['tag_name'].toString().trim();
         final latestClean = tag.replaceFirst(RegExp(r'^[vV]'), '');
         final hasUpdate = compareVersions(latestClean, baselineVersion) > 0;
-        final notes = (data['body']?.toString() ?? '').trim();
+        final rawNotes = (data['body']?.toString() ?? '').trim();
+        final notes = sanitizeReleaseNotes(rawNotes);
 
         final assets = (data['assets'] as List<dynamic>?) ?? const [];
         final preferred = _preferredAssetName();
@@ -162,7 +217,7 @@ class AppUpdateService {
       }
       return AppReleaseInfo(
         version: ver.isEmpty ? baselineVersion : ver,
-        releaseNotes: backendInfo['release_notes']?.toString() ?? '',
+        releaseNotes: sanitizeReleaseNotes(backendInfo['release_notes']?.toString() ?? ''),
         downloadUrl: url,
         assetName: _preferredAssetName(),
         hasUpdate: hasUpdate,
@@ -392,7 +447,11 @@ class AppUpdateService {
         } catch (_) {}
 
         final safeName = info.assetName.isNotEmpty ? info.assetName : _preferredAssetName();
-        savePath = '${dir.path}${Platform.pathSeparator}$safeName';
+        final versionToken = info.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+        final saveName = Platform.isAndroid
+            ? 'tomo-update-v${versionToken.isEmpty ? "latest" : versionToken}.apk'
+            : safeName;
+        savePath = '${dir.path}${Platform.pathSeparator}$saveName';
 
         onProgress?.call(0.01, 'Connecting to GitHub release CDN...');
         await downloadFileToPath(

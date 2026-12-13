@@ -275,5 +275,38 @@ void main() {
       expect(desktopRects.barRect.width, 390.0);
       expect(desktopRects.videoRect.width, 116.0);
     });
+
+    testWidgets('FadedBlurAppBarBackground renders progressive BackdropFilter bands without ShaderMask', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: const Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 110,
+                  child: FadedBlurAppBarBackground(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final blurFinder = find.descendant(
+        of: find.byType(FadedBlurAppBarBackground),
+        matching: find.byType(BackdropFilter),
+      );
+      final shaderFinder = find.descendant(
+        of: find.byType(FadedBlurAppBarBackground),
+        matching: find.byType(ShaderMask),
+      );
+      expect(blurFinder, findsNWidgets(5));
+      expect(shaderFinder, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

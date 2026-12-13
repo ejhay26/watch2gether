@@ -219,24 +219,32 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
     final dlSvc = _tryDownloadService(context);
-    final isMobile = MediaQuery.of(context).size.width < 700;
+    final mq = MediaQuery.of(context);
+    final topPad = mq.padding.top;
+    final isMobile = mq.size.width < 700;
     final dlCount = dlSvc?.tasks.length ?? 0;
     final activeDlCount = dlSvc?.activeCount ?? 0;
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _loadHistory,
-          color: AppColors.accentBright,
-          backgroundColor: AppColors.surfaceElevated,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              // Header App Bar
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 16, isMobile ? 16 : 24, 8),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: RefreshIndicator(
+                onRefresh: _loadHistory,
+                edgeOffset: topPad + 16,
+                color: AppColors.accentBright,
+                backgroundColor: AppColors.surfaceElevated,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    // Header App Bar
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, topPad + 16, isMobile ? 16 : 24, 8),
                   child: Row(
                     children: [
                       Container(
@@ -480,6 +488,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ],
           ),
         ),
+      ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topPad + 24,
+            child: const IgnorePointer(
+              child: FadedBlurAppBarBackground(),
+            ),
+          ),
+        ],
       ),
     );
   }
