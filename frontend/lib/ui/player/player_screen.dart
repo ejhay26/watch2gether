@@ -217,7 +217,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
   bool _isNativeMobileLandscape = false;
-  static const bool _useHybridOsLandscape = true;
+  static const bool _useHybridOsLandscape = false;
   bool _isBuffering = false;
 
   // Episodes & Recommended State
@@ -948,7 +948,23 @@ class _PlayerScreenState extends State<PlayerScreen>
     final audioLower = (srv.audio ?? '').toLowerCase();
 
     String? targetLang;
-    if (idLower.contains('dub-de') || nameLower.contains('killjoy') || audioLower.contains('german')) {
+    if (idLower.contains('dub-tl') || nameLower.contains('tagalog') || nameLower.contains('filipino') || audioLower.contains('tagalog') || audioLower.contains('filipino')) {
+      targetLang = 'tl';
+    } else if (idLower.contains('dub-ko') || nameLower.contains('korean') || audioLower.contains('korean')) {
+      targetLang = 'ko';
+    } else if (idLower.contains('dub-th') || nameLower.contains('thai') || audioLower.contains('thai')) {
+      targetLang = 'th';
+    } else if (idLower.contains('dub-zh') || nameLower.contains('chinese') || nameLower.contains('mandarin') || audioLower.contains('chinese') || audioLower.contains('mandarin')) {
+      targetLang = 'zh';
+    } else if (idLower.contains('dub-id') || nameLower.contains('indonesian') || audioLower.contains('indonesian')) {
+      targetLang = 'id';
+    } else if (idLower.contains('dub-vi') || nameLower.contains('vietnamese') || audioLower.contains('vietnamese')) {
+      targetLang = 'vi';
+    } else if (idLower.contains('dub-ms') || nameLower.contains('malay') || audioLower.contains('malay')) {
+      targetLang = 'ms';
+    } else if (idLower.contains('dub-en') || audioLower.contains('english audio')) {
+      targetLang = 'en';
+    } else if (idLower.contains('dub-de') || nameLower.contains('killjoy') || audioLower.contains('german')) {
       targetLang = 'de';
     } else if (idLower.contains('dub-hi') || nameLower.contains('fade') || audioLower.contains('hindi')) {
       targetLang = 'hi';
@@ -1021,10 +1037,15 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     try {
       final dio = Dio();
+      final streamHeaders = _currentStreamResult?.headers;
+      final reqHeaders = <String, String>{
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        if (streamHeaders != null) ...streamHeaders,
+      };
       final resp = await dio.get<String>(
         fetchUrl,
         options: Options(
-          headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
+          headers: reqHeaders,
           responseType: ResponseType.plain,
           sendTimeout: const Duration(seconds: 15),
           receiveTimeout: const Duration(seconds: 15),
@@ -1116,6 +1137,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       langName = 'Russian';
     } else if (lang == 'hi' || lang == 'hin') {
       langName = 'Hindi';
+    } else if (lang == 'tl' || lang == 'fil' || lang == 'tgl') {
+      langName = 'Filipino / Tagalog';
+    } else if (lang == 'th' || lang == 'tha') {
+      langName = 'Thai';
+    } else if (lang == 'id' || lang == 'ind') {
+      langName = 'Indonesian';
+    } else if (lang == 'vi' || lang == 'vie') {
+      langName = 'Vietnamese';
+    } else if (lang == 'ms' || lang == 'msa' || lang == 'may') {
+      langName = 'Malay';
     } else if (lang.isNotEmpty) {
       langName = lang.toUpperCase();
     }
@@ -1142,11 +1173,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
-    // 2. Alternative server audio feeds (e.g. dubs/subs)
+    // 2. Alternative server audio feeds (e.g. anime dubs/subs + language dub servers)
     bool hasSubServer = false;
     bool hasDubServer = false;
     for (final s in _availableServers) {
       final up = s.name.toUpperCase();
+      final idLower = s.id.toLowerCase();
       if (up.contains('[DUB]') && !hasDubServer) {
         hasDubServer = true;
         const dubLabel = '[DUB] English Dub (Server)';
@@ -1157,6 +1189,13 @@ class _PlayerScreenState extends State<PlayerScreen>
         final subLabel = _isAnime ? '[SUB] Japanese Audio (Server)' : '[SUB] Original Audio (Server)';
         _serverAudioTrackMap[subLabel] = s;
         if (!audioList.contains(subLabel)) audioList.add(subLabel);
+      } else if (idLower.contains('-srv-dub-')) {
+        final cleanName = s.name.trim();
+        final dubLabel = cleanName.toLowerCase().contains('dub') ? cleanName : '$cleanName (Dub)';
+        if (!_serverAudioTrackMap.containsKey(dubLabel)) {
+          _serverAudioTrackMap[dubLabel] = s;
+          if (!audioList.contains(dubLabel)) audioList.add(dubLabel);
+        }
       }
     }
 
@@ -1204,6 +1243,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     setState(() {
       _availableAudioTracks = audioList;
       _availableSubtitles = subList;
+      final activeSrv = _currentServer;
+      if (_currentAudioTrack == 'Default' && activeSrv != null && activeSrv.id.toLowerCase().contains('-srv-dub-')) {
+        final cleanName = activeSrv.name.trim();
+        final dubLabel = cleanName.toLowerCase().contains('dub') ? cleanName : '$cleanName (Dub)';
+        if (_availableAudioTracks.contains(dubLabel)) {
+          _currentAudioTrack = dubLabel;
+        }
+      }
       if ((_currentAudioTrack == 'Default' || !_availableAudioTracks.contains(_currentAudioTrack)) &&
           audioList.isNotEmpty) {
         _currentAudioTrack = audioList.first;
@@ -1506,7 +1553,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    // 2. If it's a server switch (e.g. DUB vs SUB mirror)
+    // 2. If it's a server switch (e.g. DUB vs SUB mirror or Asian/Global dub server)
     if (_serverAudioTrackMap.containsKey(trackLabel)) {
       final srv = _serverAudioTrackMap[trackLabel]!;
       final res = await ApiService().getSources(srv.id, title: _currentTitle);
@@ -1514,16 +1561,22 @@ class _PlayerScreenState extends State<PlayerScreen>
         final preferredQuality = _settingsService?.defaultQuality ?? 'Auto';
         final picked = pickPreferredQualitySource(res.sources, preferredQuality);
         setState(() {
+          _currentServer = srv;
           _currentStreamUrl = picked.url;
           _currentQuality = picked.quality;
           _currentStreamResult = res;
         });
         await _openMediaPreservingSession(picked.url, headers: res.headers);
-        if (mounted) {
-          AppToast.show(context, 'Audio feed switched: $trackLabel', type: ToastType.success);
-        }
+        if (!mounted) return;
+        _autoSelectLanguageAudio(srv);
+        _refreshAudioTracks();
+        AppToast.show(context, 'Audio feed switched: $trackLabel', type: ToastType.success);
         return;
       }
+      if (mounted) {
+        AppToast.show(context, '$trackLabel is unavailable for this title.', type: ToastType.warning);
+      }
+      return;
     }
 
     // Fallback: check tracks directly
@@ -1573,10 +1626,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       try {
         final dio = Dio();
+        final streamHeaders = _currentStreamResult?.headers;
+        final reqHeaders = <String, String>{
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+          if (streamHeaders != null) ...streamHeaders,
+        };
         final resp = await dio.get<String>(
           fetchUrl,
           options: Options(
-            headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
+            headers: reqHeaders,
             responseType: ResponseType.plain,
             sendTimeout: const Duration(seconds: 10),
             receiveTimeout: const Duration(seconds: 10),
@@ -1625,7 +1683,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final w = (size.width - 360.0).clamp(240.0, size.width);
       return Rect.fromLTWH(0.0, 0.0, w, w * 9.0 / 16.0);
     }
-    final topPad = mq.padding.top > 0 ? mq.padding.top : mq.viewPadding.top;
+    final topPad = mq.viewPadding.top > 0 ? mq.viewPadding.top : mq.padding.top;
     return Rect.fromLTWH(0.0, topPad, size.width, size.width * 9.0 / 16.0);
   }
 
@@ -1709,7 +1767,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    // Mobile: Option 3 hybrid virtual-landscape morph + OS landscape jumpcut (or Option 1 virtual stage if disabled)
+    // Mobile: Option 1 single-surface GPU rotated fullscreen morph (or Option 3 hybrid when enabled)
     if (enter) {
       final startRect = customStartRect ?? _measureVideoRect();
       _savedPortraitVideoRect = _computeNonFullscreenPlayerRect(context);
@@ -1723,7 +1781,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isPlayerSettingsOpen = false;
       });
 
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      // Animate morph BEFORE toggling immersiveSticky so MediaQuery.padding/size never jump mid-morph.
       await _fullscreenAnimController.forward(from: 0.0);
       if (!mounted) return;
 
@@ -1746,6 +1804,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isNativeMobileLandscape = enteredNativeLandscape;
       });
       _syncVolumeOrientationState();
+      try {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      } catch (_) {}
+      if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
     } else {
       _savedPortraitVideoRect ??= _computeNonFullscreenPlayerRect(context);
@@ -1764,7 +1826,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       });
       _syncVolumeOrientationState();
 
-      if (wasNativeLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      if (_useHybridOsLandscape && wasNativeLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         await _setAndroidRotationAnimation('jumpcut');
         try {
           await SystemChrome.setPreferredOrientations([
@@ -1775,6 +1837,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (!mounted) return;
       }
 
+      // Complete shrink+unrotate morph BEFORE restoring SystemUiMode.edgeToEdge to prevent inset flicker.
       await _fullscreenAnimController.reverse(from: 1.0);
       if (!mounted) return;
 
@@ -3652,7 +3715,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           final detailsOpacity = (1.0 - t * 1.8).clamp(0.0, 1.0);
           final landscapePadding = EdgeInsets.lerp(
             EdgeInsets.zero,
-            EdgeInsets.only(left: mq.padding.top, right: mq.padding.bottom),
+            EdgeInsets.only(left: mq.viewPadding.top, right: mq.viewPadding.bottom),
             t,
           )!;
 

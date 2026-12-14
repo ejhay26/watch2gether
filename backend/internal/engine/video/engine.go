@@ -9,22 +9,24 @@ import (
 )
 
 type VideoEngine struct {
-	archiveProvider *ArchiveProvider
-	featureProvider *TMDBFeatureProvider
-	castleProvider  *CastleProvider
-	vixsrcProvider  *VixSrcProvider
-	dahmerProvider  *DahmerProvider
-	trackedSources  *TrackedSourceRegistry
+	archiveProvider  *ArchiveProvider
+	featureProvider  *TMDBFeatureProvider
+	castleProvider   *CastleProvider
+	movieboxProvider *MovieBoxProvider
+	vixsrcProvider   *VixSrcProvider
+	dahmerProvider   *DahmerProvider
+	trackedSources   *TrackedSourceRegistry
 }
 
 func NewVideoEngine(tmdbKeys []string) *VideoEngine {
 	return &VideoEngine{
-		archiveProvider: NewArchiveProvider(),
-		featureProvider: NewTMDBFeatureProvider(tmdbKeys),
-		castleProvider:  NewCastleProvider(),
-		vixsrcProvider:  NewVixSrcProvider(tmdbKeys),
-		dahmerProvider:  NewDahmerProvider(tmdbKeys),
-		trackedSources:  NewTrackedSourceRegistry(),
+		archiveProvider:  NewArchiveProvider(),
+		featureProvider:  NewTMDBFeatureProvider(tmdbKeys),
+		castleProvider:   NewCastleProvider(),
+		movieboxProvider: NewMovieBoxProvider(tmdbKeys),
+		vixsrcProvider:   NewVixSrcProvider(tmdbKeys),
+		dahmerProvider:   NewDahmerProvider(tmdbKeys),
+		trackedSources:   NewTrackedSourceRegistry(),
 	}
 }
 
@@ -50,6 +52,13 @@ func (e *VideoEngine) GetServersForContent(episodeID string, title string, inclu
 			Flag:  "ALL",
 			Audio: "Multi-Audio • Fast CDN",
 			Badge: "Primary",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-moviebox", episodeID),
+			Name:  "MovieBox HD",
+			Flag:  "AS",
+			Audio: "Asian & Global • 4K/1080p",
+			Badge: "Asian",
 		},
 		{
 			ID:    fmt.Sprintf("%s-srv-vixsrc", episodeID),
@@ -84,10 +93,58 @@ func (e *VideoEngine) GetServersForContent(episodeID string, title string, inclu
 	}
 	servers = append(servers, []model.Server{
 		{
+			ID:    fmt.Sprintf("%s-srv-dub-en", episodeID),
+			Name:  "English Dub",
+			Flag:  "EN",
+			Audio: "English audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-tl", episodeID),
+			Name:  "Filipino / Tagalog",
+			Flag:  "PH",
+			Audio: "Tagalog / Filipino dub",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-ko", episodeID),
+			Name:  "Korean",
+			Flag:  "KR",
+			Audio: "Korean audio",
+		},
+		{
 			ID:    fmt.Sprintf("%s-srv-dub-ja", episodeID),
 			Name:  "Japanese",
 			Flag:  "JP",
 			Audio: "Japanese audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-th", episodeID),
+			Name:  "Thai",
+			Flag:  "TH",
+			Audio: "Thai audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-zh", episodeID),
+			Name:  "Chinese / Mandarin",
+			Flag:  "CN",
+			Audio: "Chinese audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-id", episodeID),
+			Name:  "Indonesian",
+			Flag:  "ID",
+			Audio: "Indonesian dub",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-vi", episodeID),
+			Name:  "Vietnamese",
+			Flag:  "VN",
+			Audio: "Vietnamese audio",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-dub-ms", episodeID),
+			Name:  "Malay",
+			Flag:  "MY",
+			Audio: "Malay audio",
 		},
 		{
 			ID:    fmt.Sprintf("%s-srv-dub-es", episodeID),
@@ -132,30 +189,48 @@ func (e *VideoEngine) GetServersForContent(episodeID string, title string, inclu
 func resolveServerPreference(serverSuffix string) (order []string, preferredLang string) {
 	s := strings.ToLower(strings.TrimSpace(serverSuffix))
 	switch s {
+	case "moviebox":
+		return []string{"moviebox", "castle", "vixsrc", "dahmer", "flixhq"}, ""
 	case "vixsrc":
-		return []string{"vixsrc", "dahmer", "castle", "flixhq"}, "en"
+		return []string{"vixsrc", "moviebox", "dahmer", "castle", "flixhq"}, ""
 	case "flixhq", "cypher", "2":
-		return []string{"flixhq", "vixsrc", "castle", "dahmer"}, "en"
+		return []string{"flixhq", "moviebox", "vixsrc", "castle", "dahmer"}, ""
 	case "dahmer", "breach", "3":
-		return []string{"dahmer", "vixsrc", "castle", "flixhq"}, "en"
+		return []string{"dahmer", "moviebox", "vixsrc", "castle", "flixhq"}, ""
 	case "neon", "vyse":
-		return []string{"castle", "vixsrc", "dahmer", "flixhq"}, "en"
+		return []string{"castle", "moviebox", "vixsrc", "dahmer", "flixhq"}, ""
+	case "dub-tl":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "tl"
+	case "dub-id":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "id"
+	case "dub-th":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "th"
+	case "dub-ko":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "ko"
+	case "dub-zh":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "zh"
+	case "dub-vi":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "vi"
+	case "dub-ms":
+		return []string{"moviebox-dub", "castle", "moviebox", "vixsrc", "flixhq", "dahmer"}, "ms"
+	case "dub-en":
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "en"
 	case "dub-ja", "jett":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "ja"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "ja"
 	case "dub-es", "omen":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "es"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "es"
 	case "dub-hi", "fade":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "hi"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "hi"
 	case "dub-fr", "chamber":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "fr"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "fr"
 	case "dub-de", "killjoy":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "de"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "de"
 	case "dub-pt", "raze":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "pt"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "pt"
 	case "dub-it":
-		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "it"
+		return []string{"castle", "moviebox-dub", "moviebox", "vixsrc", "flixhq", "dahmer"}, "it"
 	default:
-		return []string{"castle", "vixsrc", "dahmer", "flixhq"}, "en"
+		return []string{"castle", "moviebox", "vixsrc", "dahmer", "flixhq"}, ""
 	}
 }
 
@@ -204,7 +279,7 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 		return res, nil
 	}
 
-	// 2. Try modern multi-provider pipeline (Castle, FlixHQ, DahmerMovies) in selected server order
+	// 2. Try modern multi-provider pipeline (Castle, MovieBox, VixSrc, FlixHQ, DahmerMovies) in selected server order
 	var errs []string
 	if title != "" {
 		order, preferredLang := resolveServerPreference(serverSuffix)
@@ -218,6 +293,26 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 				}
 				if err != nil {
 					errs = append(errs, fmt.Sprintf("Castle: %v", err))
+				}
+
+			case "moviebox-dub":
+				res, err := e.movieboxProvider.SearchAndResolve(ctx, mediaID, title, season, episode, preferredLang, true)
+				if err == nil && res != nil && len(res.Sources) > 0 {
+					e.trackedSources.RecordResolution(title, mediaID, "MovieBoxProvider (Dub)", res)
+					return res, nil
+				}
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("MovieBox Dub: %v", err))
+				}
+
+			case "moviebox":
+				res, err := e.movieboxProvider.SearchAndResolve(ctx, mediaID, title, season, episode, "", false)
+				if err == nil && res != nil && len(res.Sources) > 0 {
+					e.trackedSources.RecordResolution(title, mediaID, "MovieBoxProvider", res)
+					return res, nil
+				}
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("MovieBox: %v", err))
 				}
 
 			case "vixsrc":

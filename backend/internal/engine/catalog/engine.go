@@ -211,6 +211,24 @@ func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string
 	case "anime_series":
 		path = fmt.Sprintf("/discover/tv?with_genres=16&with_original_language=ja&without_genres=10762&first_air_date.gte=%s&air_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", recentAnimeCutoff, today)
 		fallbackType = model.MediaTypeTV
+	case "asian_dramas":
+		path = "/discover/tv?with_original_language=ko|zh|th|tl|id|ja&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=40&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	case "philippine_cinema":
+		path = "/discover/movie?with_origin_country=PH&include_adult=false&vote_count.gte=25&vote_average.gte=6.0&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeMovie
+	case "philippine_series":
+		path = "/discover/tv?with_origin_country=PH&include_adult=false&without_genres=10763,10764,10767&vote_count.gte=5&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	case "korean_dramas":
+		path = "/discover/tv?with_original_language=ko&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=40&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	case "thai_chinese_asian":
+		path = "/discover/tv?with_original_language=th|zh|id&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=20&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeTV
+	case "asian_movies":
+		path = "/discover/movie?with_original_language=ko|tl|th|zh|id|ja&include_adult=false&without_genres=16&primary_release_date.gte=2016-01-01&vote_count.gte=80&sort_by=popularity.desc"
+		fallbackType = model.MediaTypeMovie
 	default:
 		path = "/trending/all/week"
 	}

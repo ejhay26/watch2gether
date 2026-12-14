@@ -60,6 +60,12 @@ class _HomeScreenState extends State<HomeScreen> {
     (category: 'popular_movies', title: 'Popular Movies Now'),
     (category: 'popular_tv', title: 'Trending Series Now'),
     (category: 'anime_series', title: 'Popular Anime Now'),
+    (category: 'asian_dramas', title: 'Asian Dramas & Series'),
+    (category: 'philippine_cinema', title: 'Philippine Cinema'),
+    (category: 'korean_dramas', title: 'Korean Dramas'),
+    (category: 'thai_chinese_asian', title: 'Thai, Chinese & Indonesian'),
+    (category: 'asian_movies', title: 'Asian Films Spotlight'),
+    (category: 'philippine_series', title: 'Philippine Series'),
     (category: 'action_thrillers', title: 'Action & Thrillers'),
     (category: 'scifi_fantasy', title: 'Sci-Fi & Fantasy'),
     (category: 'top_rated_movies', title: 'Critically Acclaimed Films'),
@@ -174,6 +180,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _handleStartupPrompts() {
     if (!mounted) return;
+    if (_items.isEmpty && !_isLoading) {
+      _loadTrending();
+    }
+    if (_discoveryShelves.isEmpty && !_isLoadingNextShelf) {
+      _seedInitialDiscoveryShelves();
+    }
     _checkForAppUpdate();
     final localStore = Provider.of<LocalStoreService>(context, listen: false);
     if (!localStore.hasCustomUsername) {
@@ -206,12 +218,61 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _seedInitialDiscoveryShelves() async {
-    _discoveryShelves.clear();
-    _nextShelfCursor = 0;
-    _consecutiveEmptyShelves = 0;
-    await _loadNextDiscoveryShelf();
-    if (mounted) {
-      await _loadNextDiscoveryShelf();
+    if (_isLoadingNextShelf) return;
+    setState(() {
+      _isLoadingNextShelf = true;
+      _discoveryShelves.clear();
+      _nextShelfCursor = 0;
+      _consecutiveEmptyShelves = 0;
+    });
+
+    const initialCount = 4;
+    final descs = List.generate(initialCount, (i) {
+      final idx = i % _categoryCatalog.length;
+      final page = (i ~/ _categoryCatalog.length) + 1;
+      return (desc: _categoryCatalog[idx], page: page);
+    });
+    _nextShelfCursor = initialCount;
+
+    try {
+      final batches = await Future.wait(
+        descs.map((d) => _api.getDiscoverCategory(d.desc.category, page: d.page)),
+      );
+      if (!mounted) return;
+      int emptyRun = 0;
+      setState(() {
+        for (int i = 0; i < descs.length; i++) {
+          final batch = batches[i];
+          if (batch.isEmpty) {
+            emptyRun++;
+          } else {
+            emptyRun = 0;
+            _discoveryShelves.add((
+              title: descs[i].page > 1 ? '${descs[i].desc.title} • More' : descs[i].desc.title,
+              category: descs[i].desc.category,
+              page: descs[i].page,
+              items: batch,
+            ));
+          }
+        }
+        _consecutiveEmptyShelves = emptyRun;
+        _isLoadingNextShelf = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingNextShelf = false);
+    }
+  }
+
+  void _ensureScrollableViewportFilled() {
+    if (!mounted || _isLoadingNextShelf || _consecutiveEmptyShelves >= 3) return;
+    if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) {
+      return;
+    }
+    if (_discoveryShelves.length >= 6 || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent < 240) {
+      _loadNextDiscoveryShelf();
     }
   }
 
@@ -241,6 +302,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ));
         _isLoadingNextShelf = false;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
     } catch (_) {
       if (mounted) setState(() => _isLoadingNextShelf = false);
     }
@@ -1668,7 +1730,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Positioned.fill(
               child: ProgressiveBlurScrollRegion(
-                topExtent: topPad + kToolbarHeight + 22,
+                topExtent: topPad + kToolbarHeight + 8,
                 sigma: 22.0,
                 child: RefreshIndicator(
                   color: AppColors.accentBright,

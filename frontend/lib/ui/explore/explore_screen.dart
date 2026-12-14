@@ -18,11 +18,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final TextEditingController _searchController = TextEditingController();
   late final FocusNode _focusNode;
   List<MediaItem> _results = [];
+  List<MediaItem> _asianBrowseItems = [];
   bool _isLoading = true;
+  bool _loadingAsianBrowse = false;
   String _activeFilter = 'All';
   String _lastQuery = '';
 
-  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime'];
+  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime', 'Asian'];
 
   @override
   void initState() {
@@ -52,6 +54,48 @@ class _ExploreScreenState extends State<ExploreScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loadAsianBrowseItems() async {
+    if (_loadingAsianBrowse) return;
+    setState(() {
+      _loadingAsianBrowse = true;
+      _isLoading = true;
+    });
+    try {
+      final lists = await Future.wait([
+        ApiService().getDiscoverCategory('asian_dramas'),
+        ApiService().getDiscoverCategory('philippine_cinema'),
+        ApiService().getDiscoverCategory('asian_movies'),
+      ]);
+      final merged = <MediaItem>[];
+      final seen = <String>{};
+      final maxLen = lists.fold<int>(0, (prev, l) => l.length > prev ? l.length : prev);
+      for (int i = 0; i < maxLen; i++) {
+        for (final list in lists) {
+          if (i < list.length) {
+            final it = list[i];
+            if (seen.add(it.id)) {
+              merged.add(it);
+            }
+          }
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _asianBrowseItems = merged;
+          _isLoading = false;
+          _loadingAsianBrowse = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadingAsianBrowse = false;
+        });
+      }
     }
   }
 
@@ -90,6 +134,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
     if (_activeFilter == 'Anime') {
       return _results.where((e) => e.id.startsWith('anime-') || (e.genres ?? []).any((g) => g.toLowerCase().contains('anime'))).toList();
+    }
+    if (_activeFilter == 'Asian' && _lastQuery.isEmpty) {
+      return _asianBrowseItems;
     }
     return _results;
   }
@@ -143,8 +190,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                   icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
                                   onPressed: () {
                                     _searchController.clear();
+                                    _lastQuery = '';
                                     setState(() {});
-                                    _loadInitialExplore();
+                                    if (_activeFilter == 'Asian' && _asianBrowseItems.isEmpty) {
+                                      _loadAsianBrowseItems();
+                                    } else {
+                                      _loadInitialExplore();
+                                    }
                                   },
                                 )
                               : null,
@@ -189,7 +241,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   final f = _filters[idx];
                   final selected = _activeFilter == f;
                   return AnimatedPressable(
-                    onTap: () => setState(() => _activeFilter = f),
+                    onTap: () {
+                      setState(() => _activeFilter = f);
+                      if (f == 'Asian' && _lastQuery.isEmpty && _asianBrowseItems.isEmpty) {
+                        _loadAsianBrowseItems();
+                      }
+                    },
                     child: AnimatedContainer(
                       duration: AppMotion.fast,
                       curve: AppMotion.easeOut,

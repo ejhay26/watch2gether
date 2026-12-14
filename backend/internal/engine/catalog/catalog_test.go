@@ -116,3 +116,62 @@ func TestGetDiscoverCategory_TVAndFallback(t *testing.T) {
 		t.Fatalf("unexpected request paths: %v", paths)
 	}
 }
+
+func TestGetDiscoverCategory_AsianCategories(t *testing.T) {
+	var paths []string
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		queries = append(queries, r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(tmdbListResponse{
+			Results: []tmdbItem{
+				{
+					ID:           303,
+					Title:        "Asian Feature",
+					Name:         "Asian Series",
+					ReleaseDate:  "2024-01-01",
+					FirstAirDate: "2024-01-01",
+					VoteAverage:  8.2,
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	engine := NewCatalogEngine(nil, []string{"test-key"})
+	engine.baseURL = srv.URL
+
+	checks := []struct {
+		category string
+		wantPath string
+		wantType model.MediaType
+		wantQ    string
+	}{
+		{"asian_dramas", "/discover/tv", model.MediaTypeTV, "with_original_language=ko|zh|th|tl|id|ja"},
+		{"philippine_cinema", "/discover/movie", model.MediaTypeMovie, "with_origin_country=PH"},
+		{"philippine_series", "/discover/tv", model.MediaTypeTV, "with_origin_country=PH"},
+		{"korean_dramas", "/discover/tv", model.MediaTypeTV, "with_original_language=ko"},
+		{"thai_chinese_asian", "/discover/tv", model.MediaTypeTV, "with_original_language=th|zh|id"},
+		{"asian_movies", "/discover/movie", model.MediaTypeMovie, "with_original_language=ko|tl|th|zh|id|ja"},
+	}
+
+	for i, c := range checks {
+		items, err := engine.GetDiscoverCategory(context.Background(), c.category, 1)
+		if err != nil {
+			t.Fatalf("%s failed: %v", c.category, err)
+		}
+		if len(items) == 0 {
+			t.Fatalf("%s expected non-empty items", c.category)
+		}
+		if items[0].Type != c.wantType {
+			t.Errorf("%s type = %s, want %s", c.category, items[0].Type, c.wantType)
+		}
+		if paths[i] != c.wantPath {
+			t.Errorf("%s path = %s, want %s", c.category, paths[i], c.wantPath)
+		}
+		if !strings.Contains(queries[i], c.wantQ) {
+			t.Errorf("%s query %q missing %q", c.category, queries[i], c.wantQ)
+		}
+	}
+}

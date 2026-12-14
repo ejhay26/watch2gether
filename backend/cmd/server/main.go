@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.56",
-			"build_number":   56,
-			"release_notes":  "Fixed navigation tab switching freeze, replaced layered header blur with seamless single-pass progressive fade blur, added live carousel progress bar dots, implemented hybrid OS landscape fullscreen on mobile, added real-time circular Dark/Light theme reveal, switched History copy to local device storage, fixed left/right double-tap seek indicators, and took over volume hardware keys with an iOS/HyperOS-style right-side morphing volume bar.",
+			"version":        "1.1.57",
+			"build_number":   57,
+			"release_notes":  "Fixed blank black HomeScreen by replacing custom Scene.toImageSync retained layer with a compositor-safe multi-step progressive header blur, preloaded 4+ discovery shelves on Home with Asian film & drama categories, restored smooth Option 1 GPU fullscreen morphing without orientation flicker, added MovieBox HD provider for Philippine, Korean, Thai, Chinese & Indonesian cinema/dramas with subtitles, and exposed Asian & global dub tracks in the player Audio tab.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

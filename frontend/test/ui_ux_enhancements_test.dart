@@ -11,6 +11,7 @@ import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
 import 'package:watch2gether/ui/components/theme_reveal_shell.dart';
 import 'package:watch2gether/ui/components/volume_hud_overlay.dart';
+import 'package:watch2gether/ui/explore/explore_screen.dart';
 import 'package:watch2gether/ui/media/media_overview_modal.dart';
 import 'package:watch2gether/ui/player/desktop_hud.dart';
 import 'package:watch2gether/ui/player/mobile_gestures.dart';
@@ -602,6 +603,71 @@ void main() {
       volSvc.endDrag();
       await tester.pump(const Duration(seconds: 2));
       expect(volSvc.isVisible, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ProgressiveBlurScrollRegion renders child content visibly in frosted and matte modes', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                Expanded(
+                  child: ProgressiveBlurScrollRegion(
+                    topExtent: 88.0,
+                    sigma: 22.0,
+                    enabled: true,
+                    child: ListView(
+                      children: const [
+                        SizedBox(height: 100),
+                        Text('Frosted Child Visible'),
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ProgressiveBlurScrollRegion(
+                    topExtent: 88.0,
+                    sigma: 22.0,
+                    enabled: false,
+                    child: ListView(
+                      children: const [
+                        SizedBox(height: 100),
+                        Text('Matte Child Visible'),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Frosted Child Visible'), findsOneWidget);
+      expect(find.text('Matte Child Visible'), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsNWidgets(8));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ExploreScreen renders Asian filter pill without overflow or exceptions', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: const ExploreScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('All'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(-180, 0));
+      await tester.pump();
+      expect(find.text('Asian'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

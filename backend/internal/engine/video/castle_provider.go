@@ -476,7 +476,14 @@ func pickCastleTrack(tracks []castleTrack, preferredLang string) (languageID str
 
 	langAlias := map[string][]string{
 		"en": {"en", "eng", "english", "orig"},
+		"tl": {"tl", "fil", "tgl", "tagalog", "filipino"},
+		"ko": {"ko", "kr", "kor", "korean"},
 		"ja": {"ja", "jp", "jpn", "japanese"},
+		"th": {"th", "tha", "thai"},
+		"zh": {"zh", "cn", "cmn", "zho", "chi", "chinese", "mandarin", "cantonese"},
+		"id": {"id", "in", "ind", "indonesian", "bahasa"},
+		"vi": {"vi", "vie", "vietnamese"},
+		"ms": {"ms", "msa", "may", "malay"},
 		"es": {"es", "spa", "spanish"},
 		"hi": {"hi", "hin", "hindi"},
 		"fr": {"fr", "fra", "fre", "french"},
@@ -493,12 +500,12 @@ func pickCastleTrack(tracks []castleTrack, preferredLang string) (languageID str
 		}
 		if aliases, ok := langAlias[target]; ok {
 			for _, a := range aliases {
-				if abb == a || strings.Contains(title, a) {
+				if abb == a || title == a || (len(a) >= 4 && strings.Contains(title, a)) {
 					return true
 				}
 			}
 		}
-		return abb == target || strings.Contains(title, target)
+		return abb == target || title == target || (len(target) >= 4 && strings.Contains(title, target))
 	}
 
 	// 1. Explicit dub language requested

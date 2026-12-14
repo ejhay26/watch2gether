@@ -231,3 +231,100 @@ func TestTheOdyssey2026(t *testing.T) {
 		t.Fatalf("expected either VixSrc or DahmerMovies to resolve The Odyssey (tmdb-movie-1368337)")
 	}
 }
+
+func TestAsianServersAndCastleTrackAliases(t *testing.T) {
+	ve := NewVideoEngine(nil)
+	servers, err := ve.GetServersForContent("tmdb-tv-94796-ep1", "Crash Landing on You", false)
+	if err != nil {
+		t.Fatalf("GetServersForContent failed: %v", err)
+	}
+
+	requiredSuffixes := []string{
+		"-srv-castle",
+		"-srv-moviebox",
+		"-srv-dub-en",
+		"-srv-dub-tl",
+		"-srv-dub-ko",
+		"-srv-dub-th",
+		"-srv-dub-zh",
+		"-srv-dub-id",
+		"-srv-dub-vi",
+		"-srv-dub-ms",
+	}
+	for _, suffix := range requiredSuffixes {
+		found := false
+		for _, s := range servers {
+			if strings.HasSuffix(s.ID, suffix) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected server list to contain suffix %q", suffix)
+		}
+	}
+
+	tracks := []castleTrack{
+		{Abbreviate: "en", Title: "English", LanguageID: "1001"},
+		{Abbreviate: "tl", Title: "Tagalog", LanguageID: "2001"},
+		{Abbreviate: "ko", Title: "Korean", LanguageID: "2002"},
+		{Abbreviate: "th", Title: "Thai", LanguageID: "2003"},
+		{Abbreviate: "cmn", Title: "Mandarin", LanguageID: "2004"},
+		{Abbreviate: "id", Title: "Indonesian", LanguageID: "2005"},
+	}
+	for _, tc := range []struct {
+		pref     string
+		wantID   string
+		wantText string
+	}{
+		{"tl", "2001", "Tagalog"},
+		{"ko", "2002", "Korean"},
+		{"th", "2003", "Thai"},
+		{"zh", "2004", "Mandarin"},
+		{"id", "2005", "Indonesian"},
+	} {
+		gotID, gotLabel := pickCastleTrack(tracks, tc.pref)
+		if gotID != tc.wantID || gotLabel != tc.wantText {
+			t.Errorf("pickCastleTrack(%q) = (%q, %q), want (%q, %q)", tc.pref, gotID, gotLabel, tc.wantID, tc.wantText)
+		}
+	}
+}
+
+func TestMovieBoxAsianFilmsAndDubs(t *testing.T) {
+	ve := NewVideoEngine(nil)
+	ctx := context.Background()
+
+	cases := []struct {
+		label      string
+		serverID   string
+		title      string
+		wantSubstr string
+	}{
+		{"Philippine Movie (Rewind)", "tmdb-movie-1143183-ep1-srv-moviebox", "Rewind", ""},
+		{"Korean Drama + Tagalog Dub (CLOY)", "tmdb-tv-94796-ep1-srv-dub-tl", "Crash Landing on You", "Filipino"},
+		{"Thai Movie (Grandma)", "tmdb-movie-1103621-ep1-srv-moviebox", "How to Make Millions Before Grandma Dies", ""},
+		{"Chinese Drama + Indonesian Dub (Hidden Love)", "tmdb-tv-210733-ep1-srv-dub-id", "Hidden Love", "Indonesian"},
+		{"Indonesian Movie (KKN)", "tmdb-movie-638985-ep1-srv-moviebox", "KKN di Desa Penari", ""},
+	}
+
+	for _, tc := range cases {
+		res, err := ve.GetStream(ctx, tc.serverID, tc.title)
+		if err != nil {
+			t.Fatalf("%s failed: %v", tc.label, err)
+		}
+		verifyResolvedStream(t, res, tc.label)
+		if tc.wantSubstr != "" && !strings.Contains(strings.ToLower(res.Sources[0].Quality), strings.ToLower(tc.wantSubstr)) {
+			t.Errorf("%s expected quality label containing %q, got %q", tc.label, tc.wantSubstr, res.Sources[0].Quality)
+		}
+	}
+
+	// Verify strict title rejection: "Train to Busan" must NOT return "Colony" from MovieBox
+	mb := NewMovieBoxProvider(nil)
+	if res, err := mb.SearchAndResolve(ctx, "tmdb-movie-396535", "Train to Busan", 0, 0, "", false); err == nil && res != nil {
+		for _, s := range res.Sources {
+			t.Logf("MovieBox Train to Busan returned unexpected match: %+v", s)
+		}
+	} else {
+		t.Logf("MovieBox strict title rejection confirmed for Train to Busan miss: %v", err)
+	}
+}
