@@ -1543,6 +1543,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         ? LiquidGlassCard(
             width: 820,
             borderRadius: cardRadius,
+            blurSigma: 14.0,
+            blurBackdrop: true,
             forceLiquidGlass: true,
             child: ConstrainedBox(
               constraints: BoxConstraints(

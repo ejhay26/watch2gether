@@ -20,153 +20,188 @@ class VolumeHudOverlay extends StatelessWidget {
       children: [
         child,
         Consumer<VolumeControlService>(
-          builder: (context, svc, _) {
-            final mq = MediaQuery.of(context);
-            final double trackHeight = (mq.size.height * 0.34).clamp(116.0, 180.0);
-            final double pillWidth = svc.isCondensed ? 10.0 : 34.0;
-            final double radius = svc.isCondensed ? 5.0 : 17.0;
-            final double scaleY = 1.0 + svc.overscroll.abs() * 0.06;
+          builder: (context, svc, _) => _VolumeHudPresenter(service: svc),
+        ),
+      ],
+    );
+  }
+}
 
-            final IconData volIcon = svc.volume <= 0.01
-                ? Icons.volume_off_rounded
-                : (svc.volume < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
+class _VolumeHudPresenter extends StatefulWidget {
+  final VolumeControlService service;
 
-            final Widget barBody = GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragStart: (_) => svc.beginDrag(),
-              onVerticalDragUpdate: (details) =>
-                  svc.updateDragDelta(-details.delta.dy / trackHeight),
-              onVerticalDragEnd: (_) => svc.endDrag(),
-              onVerticalDragCancel: () => svc.endDrag(),
-              onTapUp: (details) {
-                final frac = (1.0 - (details.localPosition.dy / trackHeight)).clamp(0.0, 1.0);
-                svc.setVolume(frac, showHud: true, condense: false);
-              },
-              child: SizedBox(
-                width: 54.0,
-                height: trackHeight,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Transform.scale(
-                    scaleY: scaleY,
-                    alignment: svc.overscroll >= 0
-                        ? Alignment.bottomCenter
-                        : Alignment.topCenter,
-                    child: AnimatedContainer(
-                      key: const Key('volume_hud_pill'),
-                      duration: const Duration(milliseconds: 240),
-                      curve: AppMotion.easeOut,
-                      width: pillWidth,
-                      height: trackHeight,
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(radius),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.36),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: BackdropFilter(
-                        filter: ui.ImageFilter.blur(sigmaX: 20.0, sigmaY: 20.0),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.46),
-                            borderRadius: BorderRadius.circular(radius),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.24),
-                              width: 1.0,
-                            ),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Align(
-                                alignment: Alignment.bottomCenter,
-                                child: FractionallySizedBox(
-                                  widthFactor: 1.0,
-                                  heightFactor: svc.volume.clamp(0.0, 1.0),
-                                  child: Container(
-                                    color: Colors.white.withValues(alpha: 0.94),
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: 10,
-                                left: 0,
-                                right: 0,
-                                child: IgnorePointer(
-                                  child: AnimatedOpacity(
-                                    opacity: svc.isCondensed ? 0.0 : 1.0,
-                                    duration: const Duration(milliseconds: 160),
-                                    child: Center(
-                                      child: Icon(
-                                        volIcon,
-                                        size: 16,
-                                        color: svc.volume > 0.18
-                                            ? Colors.black87
-                                            : Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+  const _VolumeHudPresenter({required this.service});
+
+  @override
+  State<_VolumeHudPresenter> createState() => _VolumeHudPresenterState();
+}
+
+class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
+  bool _mounted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted = widget.service.isVisible;
+  }
+
+  @override
+  void didUpdateWidget(covariant _VolumeHudPresenter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.service.isVisible && !_mounted) {
+      _mounted = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final svc = widget.service;
+    if (!svc.isVisible && !_mounted) {
+      return const SizedBox.shrink();
+    }
+
+    final mq = MediaQuery.of(context);
+    final double trackHeight = (mq.size.height * 0.34).clamp(116.0, 180.0);
+    final double pillWidth = svc.isCondensed ? 10.0 : 34.0;
+    final double radius = svc.isCondensed ? 5.0 : 17.0;
+    final double scaleY = 1.0 + svc.overscroll.abs() * 0.06;
+
+    final IconData volIcon = svc.volume <= 0.01
+        ? Icons.volume_off_rounded
+        : (svc.volume < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
+
+    final Widget barBody = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: (_) => svc.beginDrag(),
+      onVerticalDragUpdate: (details) =>
+          svc.updateDragDelta(-details.delta.dy / trackHeight),
+      onVerticalDragEnd: (_) => svc.endDrag(),
+      onVerticalDragCancel: () => svc.endDrag(),
+      onTapUp: (details) {
+        final frac = (1.0 - (details.localPosition.dy / trackHeight)).clamp(0.0, 1.0);
+        svc.setVolume(frac, showHud: true, condense: false);
+      },
+      child: SizedBox(
+        width: 54.0,
+        height: trackHeight,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Transform.scale(
+            scaleY: scaleY,
+            alignment: svc.overscroll >= 0
+                ? Alignment.bottomCenter
+                : Alignment.topCenter,
+            child: AnimatedContainer(
+              key: const Key('volume_hud_pill'),
+              duration: const Duration(milliseconds: 240),
+              curve: AppMotion.easeOut,
+              width: pillWidth,
+              height: trackHeight,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.36),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.46),
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      width: 1.0,
+                    ),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: FractionallySizedBox(
+                          widthFactor: 1.0,
+                          heightFactor: svc.volume.clamp(0.0, 1.0),
+                          child: Container(
+                            color: Colors.white.withValues(alpha: 0.94),
                           ),
                         ),
                       ),
-                    ),
+                      Positioned(
+                        bottom: 10,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: svc.isCondensed ? 0.0 : 1.0,
+                            duration: const Duration(milliseconds: 160),
+                            child: Center(
+                              child: Icon(
+                                volIcon,
+                                size: 16,
+                                color: svc.volume > 0.18
+                                    ? Colors.black87
+                                    : Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            );
-
-            final Widget positionedHud = svc.isVirtualLandscape
-                ? Positioned(
-                    bottom: math.max(12.0, mq.padding.bottom + 8.0),
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: Transform.rotate(
-                        angle: math.pi / 2,
-                        child: barBody,
-                      ),
-                    ),
-                  )
-                : Positioned(
-                    right: math.max(10.0, mq.padding.right + (svc.isCondensed ? 8.0 : 12.0)),
-                    top: 0,
-                    bottom: 0,
-                    child: Center(child: barBody),
-                  );
-
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(
-                  ignoring: !svc.isVisible,
-                  child: AnimatedOpacity(
-                    opacity: svc.isVisible ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 220),
-                    curve: AppMotion.easeOut,
-                    child: AnimatedSlide(
-                      offset: svc.isVisible ? Offset.zero : const Offset(0.55, 0.0),
-                      duration: const Duration(milliseconds: 280),
-                      curve: AppMotion.easeOut,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [positionedHud],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+            ),
+          ),
         ),
-      ],
+      ),
+    );
+
+    final Widget positionedHud = svc.isVirtualLandscape
+        ? Positioned(
+            bottom: math.max(12.0, mq.padding.bottom + 8.0),
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Transform.rotate(
+                angle: math.pi / 2,
+                child: barBody,
+              ),
+            ),
+          )
+        : Positioned(
+            right: math.max(10.0, mq.padding.right + (svc.isCondensed ? 8.0 : 12.0)),
+            top: 0,
+            bottom: 0,
+            child: Center(child: barBody),
+          );
+
+    return IgnorePointer(
+      ignoring: !svc.isVisible,
+      child: AnimatedOpacity(
+        opacity: svc.isVisible ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 220),
+        curve: AppMotion.easeOut,
+        onEnd: () {
+          if (mounted && !widget.service.isVisible && _mounted) {
+            setState(() => _mounted = false);
+          }
+        },
+        child: AnimatedSlide(
+          offset: svc.isVisible ? Offset.zero : const Offset(0.55, 0.0),
+          duration: const Duration(milliseconds: 280),
+          curve: AppMotion.easeOut,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [positionedHud],
+          ),
+        ),
+      ),
     );
   }
 }

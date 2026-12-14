@@ -1706,11 +1706,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildFloatingMiniPlayer(PlaybackService playbackService) {
-    // Hosted globally in MainNavigationShell across Home, Search, History & Settings
-    return const SizedBox.shrink();
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
@@ -1727,6 +1722,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         body: Stack(
+          fit: StackFit.expand,
           children: [
             Positioned.fill(
               child: ProgressiveBlurScrollRegion(
@@ -2225,8 +2221,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
-            // Floating Mini-Player (PiP on Home screen)
-            _buildFloatingMiniPlayer(playbackService),
           ],
         ),
       ),
@@ -2844,63 +2838,65 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
           ),
         ),
         const SizedBox(height: 6),
-        AnimatedBuilder(
-          animation: _progressController,
-          builder: (context, _) {
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(widget.items.length, (idx) {
-                final active = idx == _currentPage;
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (!_pageController.hasClients) return;
-                    _pageController.animateToPage(
-                      idx,
-                      duration: const Duration(milliseconds: 520),
-                      curve: AppMotion.easeOut,
-                    );
-                    _restartProgress();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 240),
-                      curve: Curves.easeOutCubic,
-                      width: active ? 28 : 6,
-                      height: 5,
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        color: active
-                            ? AppColors.accent.withValues(alpha: 0.28)
-                            : (palette.isDark
-                                ? Colors.white.withValues(alpha: 0.20)
-                                : Colors.black.withValues(alpha: 0.16)),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: active
-                          ? Align(
-                              alignment: Alignment.centerLeft,
-                              child: FractionallySizedBox(
-                                widthFactor: widget.items.length > 1
-                                    ? _progressController.value.clamp(0.0, 1.0)
-                                    : 1.0,
-                                heightFactor: 1.0,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: AppColors.accentBright.withValues(alpha: 0.88),
-                                    borderRadius: BorderRadius.circular(3),
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _progressController,
+            builder: (context, _) {
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(widget.items.length, (idx) {
+                  final active = idx == _currentPage;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (!_pageController.hasClients) return;
+                      _pageController.animateToPage(
+                        idx,
+                        duration: const Duration(milliseconds: 520),
+                        curve: AppMotion.easeOut,
+                      );
+                      _restartProgress();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        width: active ? 28 : 6,
+                        height: 5,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? AppColors.accent.withValues(alpha: 0.28)
+                              : (palette.isDark
+                                  ? Colors.white.withValues(alpha: 0.20)
+                                  : Colors.black.withValues(alpha: 0.16)),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: active
+                            ? Align(
+                                alignment: Alignment.centerLeft,
+                                child: FractionallySizedBox(
+                                  widthFactor: widget.items.length > 1
+                                      ? _progressController.value.clamp(0.0, 1.0)
+                                      : 1.0,
+                                  heightFactor: 1.0,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: AppColors.accentBright.withValues(alpha: 0.88),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ),
-                  ),
-                );
-              }),
-            );
-          },
+                  );
+                }),
+              );
+            },
+          ),
         ),
       ],
     );

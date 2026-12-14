@@ -72,9 +72,9 @@ void main() {
   });
 
   test('AppUpdateService semver comparison handles v prefixes and builds', () {
-    expect(AppUpdateService.compareVersions('v1.1.58', AppUpdateService.currentVersion), greaterThan(0));
-    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+57', AppUpdateService.currentVersion), 0);
-    expect(AppUpdateService.compareVersions('v1.1.56', AppUpdateService.currentVersion), lessThan(0));
+    expect(AppUpdateService.compareVersions('v1.1.59', AppUpdateService.currentVersion), greaterThan(0));
+    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+58', AppUpdateService.currentVersion), 0);
+    expect(AppUpdateService.compareVersions('v1.1.57', AppUpdateService.currentVersion), lessThan(0));
   });
 
   test('AppUpdateService.sanitizeReleaseNotes strips download tables and HTML markup', () {

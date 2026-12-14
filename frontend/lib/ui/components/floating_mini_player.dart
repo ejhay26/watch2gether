@@ -104,7 +104,8 @@ class FloatingMiniPlayer extends StatelessWidget {
       onDismissed: (_) => playbackService.stopFloating(),
       child: LiquidGlassCard(
         borderRadius: 18,
-        blurSigma: 20,
+        blurSigma: 14,
+        blurBackdrop: true,
         height: barHeight,
         child: Column(
           children: [

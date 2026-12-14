@@ -55,7 +55,8 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
         height: navHeight,
         child: LiquidGlassCard(
           borderRadius: borderRadius,
-          blurSigma: 24.0,
+          blurSigma: 14.0,
+          blurBackdrop: true,
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
           child: Stack(
             fit: StackFit.expand,

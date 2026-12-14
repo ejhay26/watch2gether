@@ -114,27 +114,29 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
                     child: const Icon(Icons.person_rounded, color: AppColors.accent, size: 22),
                   ),
                   const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.isFirstBoot ? 'Welcome to Tomo' : 'Your Profile',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.isFirstBoot ? 'Welcome to Tomo' : 'Your Profile',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      Text(
-                        widget.isFirstBoot
-                            ? 'Choose your preferred name for watch parties & chat'
-                            : 'Sovereign Identity • No Account Required',
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
+                        Text(
+                          widget.isFirstBoot
+                              ? 'Choose your preferred name for watch parties & chat'
+                              : 'Sovereign Identity • No Account Required',
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),

@@ -15,6 +15,7 @@ class LiquidGlassCard extends StatelessWidget {
   final double? height;
   final double blurSigma;
   final bool? forceLiquidGlass;
+  final bool blurBackdrop;
 
   const LiquidGlassCard({
     super.key,
@@ -24,8 +25,9 @@ class LiquidGlassCard extends StatelessWidget {
     this.margin,
     this.width,
     this.height,
-    this.blurSigma = 24.0,
+    this.blurSigma = 14.0,
     this.forceLiquidGlass,
+    this.blurBackdrop = false,
   });
 
   bool _resolveFrosted(BuildContext context) {
@@ -63,6 +65,33 @@ class LiquidGlassCard extends StatelessWidget {
       );
     }
 
+    if (!blurBackdrop) {
+      final frostedFill = Color.alphaBlend(palette.glassFill, palette.surface);
+      return Container(
+        width: width,
+        height: height,
+        margin: margin,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: frostedFill,
+          borderRadius: radius,
+          border: Border.all(
+            color: palette.glassBorder,
+            width: 0.85,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: palette.isDark ? 0.28 : 0.08),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: child,
+      );
+    }
+
+    final clampedSigma = blurSigma.clamp(0.0, 16.0);
     return Container(
       width: width,
       height: height,
@@ -72,7 +101,7 @@ class LiquidGlassCard extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: palette.isDark ? 0.36 : 0.10),
-            blurRadius: 18,
+            blurRadius: 16,
             offset: const Offset(0, 6),
           ),
         ],
@@ -80,7 +109,7 @@ class LiquidGlassCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+          filter: ui.ImageFilter.blur(sigmaX: clampedSigma, sigmaY: clampedSigma),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
@@ -99,37 +128,15 @@ class LiquidGlassCard extends StatelessWidget {
   }
 }
 
-/// Seamless top progressive blur over scrollable content.
-/// Keeps [child] untouched in the compositor layer tree and overlays a progressive
-/// multi-step top-anchored Gaussian feather plus soft 6-stop header scrim.
+/// Non-overlapping multi-band progressive blur over scrollable content.
+/// Isolates [child] inside a [RepaintBoundary] and blurs each pixel in [topExtent]
+/// at most once across 3 contiguous slices for 120fps scrolling + smooth header scrim.
 class ProgressiveBlurScrollRegion extends StatelessWidget {
   final Widget child;
   final double topExtent;
   final double sigma;
   final bool? enabled;
   final Color? tintColor;
-
-  static const List<double> _heightFractions = [
-    1.0,
-    0.88,
-    0.76,
-    0.64,
-    0.52,
-    0.40,
-    0.28,
-    0.16,
-  ];
-
-  static const List<double> _sigmaWeights = [
-    0.03,
-    0.05,
-    0.08,
-    0.11,
-    0.14,
-    0.17,
-    0.20,
-    0.22,
-  ];
 
   const ProgressiveBlurScrollRegion({
     super.key,
@@ -154,16 +161,17 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
     final palette = AppColors.of(context);
     final isFrosted = _resolveFrosted(context);
     final resolvedTint = tintColor ?? palette.background.withValues(alpha: palette.isDark ? 0.34 : 0.44);
+    final isolatedChild = RepaintBoundary(child: child);
 
     if (topExtent <= 0) {
-      return child;
+      return isolatedChild;
     }
 
     if (!isFrosted) {
       return Stack(
         fit: StackFit.expand,
         children: [
-          child,
+          isolatedChild,
           Positioned(
             top: 0,
             left: 0,
@@ -195,10 +203,16 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
       palette.background,
     );
 
+    final slices = <({double topFrac, double heightFrac, double sliceSigma})>[
+      (topFrac: 0.0, heightFrac: 0.52, sliceSigma: (sigma * 0.55).clamp(4.0, 12.0)),
+      (topFrac: 0.52, heightFrac: 0.26, sliceSigma: (sigma * 0.25).clamp(2.0, 5.5)),
+      (topFrac: 0.78, heightFrac: 0.22, sliceSigma: (sigma * 0.10).clamp(1.0, 2.2)),
+    ];
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        child,
+        isolatedChild,
         Positioned(
           top: 0,
           left: 0,
@@ -209,21 +223,17 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (sigma > 0)
-                  for (int i = 0; i < _heightFractions.length; i++)
+                  for (final s in slices)
                     Positioned(
-                      top: 0,
+                      top: topExtent * s.topFrac,
                       left: 0,
                       right: 0,
-                      height: topExtent * _heightFractions[i],
+                      height: topExtent * s.heightFrac,
                       child: ClipRect(
                         child: BackdropFilter(
                           filter: ui.ImageFilter.blur(
-                            sigmaX: i == 0
-                                ? (sigma * _sigmaWeights[i]).clamp(0.5, sigma)
-                                : sigma * _sigmaWeights[i],
-                            sigmaY: i == 0
-                                ? (sigma * _sigmaWeights[i]).clamp(0.5, sigma)
-                                : sigma * _sigmaWeights[i],
+                            sigmaX: s.sliceSigma,
+                            sigmaY: s.sliceSigma,
                             tileMode: TileMode.mirror,
                           ),
                           child: const SizedBox.expand(),
@@ -236,9 +246,9 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        scrimBase.withValues(alpha: 0.76),
-                        scrimBase.withValues(alpha: 0.56),
-                        scrimBase.withValues(alpha: 0.34),
+                        scrimBase.withValues(alpha: 0.78),
+                        scrimBase.withValues(alpha: 0.58),
+                        scrimBase.withValues(alpha: 0.36),
                         scrimBase.withValues(alpha: 0.16),
                         scrimBase.withValues(alpha: 0.05),
                         Colors.transparent,

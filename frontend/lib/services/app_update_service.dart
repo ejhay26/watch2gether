@@ -40,8 +40,8 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.57';
-  static const int currentBuildNumber = 57;
+  static const String currentVersion = '1.1.58';
+  static const int currentBuildNumber = 58;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
   static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');

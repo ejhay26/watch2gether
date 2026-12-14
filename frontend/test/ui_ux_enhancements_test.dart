@@ -1,20 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
+import 'package:watch2gether/services/auth_service.dart';
+import 'package:watch2gether/services/download_service.dart';
+import 'package:watch2gether/services/local_store_service.dart';
+import 'package:watch2gether/services/p2p_mesh_service.dart';
+import 'package:watch2gether/services/playback_service.dart';
+import 'package:watch2gether/services/room_service.dart';
+import 'package:watch2gether/services/settings_service.dart';
 import 'package:watch2gether/services/volume_control_service.dart';
 import 'package:watch2gether/ui/components/app_toast.dart';
 import 'package:watch2gether/ui/components/apple_controls.dart';
 import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
+import 'package:watch2gether/ui/components/profile_name_modal.dart';
 import 'package:watch2gether/ui/components/theme_reveal_shell.dart';
 import 'package:watch2gether/ui/components/volume_hud_overlay.dart';
 import 'package:watch2gether/ui/explore/explore_screen.dart';
+import 'package:watch2gether/ui/home_screen.dart';
+import 'package:watch2gether/ui/main_navigation_shell.dart';
 import 'package:watch2gether/ui/media/media_overview_modal.dart';
 import 'package:watch2gether/ui/player/desktop_hud.dart';
 import 'package:watch2gether/ui/player/mobile_gestures.dart';
+import 'package:watch2gether/ui/splash/splash_loading_screen.dart';
 
 void main() {
   group('UI/UX & Model Serialization Tests', () {
@@ -102,7 +115,14 @@ void main() {
                 LiquidGlassCard(
                   borderRadius: 20,
                   forceLiquidGlass: true,
-                  child: Text('Glass On'),
+                  child: Text('Glass Card Fast'),
+                ),
+                SizedBox(height: 12),
+                LiquidGlassCard(
+                  borderRadius: 20,
+                  forceLiquidGlass: true,
+                  blurBackdrop: true,
+                  child: Text('Glass Floating Overlay'),
                 ),
                 SizedBox(height: 12),
                 LiquidGlassCard(
@@ -116,8 +136,10 @@ void main() {
         ),
       );
 
-      expect(find.text('Glass On'), findsOneWidget);
+      expect(find.text('Glass Card Fast'), findsOneWidget);
+      expect(find.text('Glass Floating Overlay'), findsOneWidget);
       expect(find.text('Glass Off'), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -647,7 +669,7 @@ void main() {
 
       expect(find.text('Frosted Child Visible'), findsOneWidget);
       expect(find.text('Matte Child Visible'), findsOneWidget);
-      expect(find.byType(BackdropFilter), findsNWidgets(8));
+      expect(find.byType(BackdropFilter), findsNWidgets(3));
       expect(tester.takeException(), isNull);
     });
 
@@ -668,6 +690,109 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(-180, 0));
       await tester.pump();
       expect(find.text('Asian'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('VolumeHudOverlay unmounts BackdropFilter when hidden', (WidgetTester tester) async {
+      final volSvc = VolumeControlService();
+      addTearDown(volSvc.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<VolumeControlService>.value(
+          value: volSvc,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            builder: (context, child) => VolumeHudOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        ),
+      );
+
+      // Zero BackdropFilters when idle
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      volSvc.handleHardwareVolumeKey(volume: 0.5, delta: 1, repeatCount: 0);
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(volSvc.isVisible, isFalse);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ProfileNameModal renders cleanly at 360px width without RenderFlex overflow', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LocalStoreService().init();
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<LocalStoreService>.value(
+          value: LocalStoreService(),
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const Scaffold(
+              body: ProfileNameModal(isFirstBoot: true),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Welcome to Tomo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('MainNavigationShell renders HomeScreen visibly with non-zero viewport, Tomo header, and zero overflow', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({'custom_username': 'Tester'});
+      await LocalStoreService().init();
+      SplashLoadingScreen.introCompleted.value = true;
+      addTearDown(() => SplashLoadingScreen.introCompleted.value = false);
+
+      final volSvc = VolumeControlService();
+      addTearDown(volSvc.dispose);
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<LocalStoreService>.value(value: LocalStoreService()),
+            ChangeNotifierProvider<AuthService>.value(value: AuthService()),
+            ChangeNotifierProvider<P2PMeshService>.value(value: P2PMeshService()),
+            ChangeNotifierProvider<RoomService>.value(value: RoomService()),
+            ChangeNotifierProvider<PlaybackService>.value(value: PlaybackService()),
+            ChangeNotifierProvider<SettingsService>.value(value: SettingsService()),
+            ChangeNotifierProvider<DownloadService>.value(value: DownloadService()),
+            ChangeNotifierProvider<VolumeControlService>.value(value: volSvc),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const MainNavigationShell(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final homeViewportFinder = find.descendant(
+        of: find.byType(HomeScreen),
+        matching: find.byType(Viewport),
+      );
+      expect(homeViewportFinder, findsOneWidget);
+      final viewportRo = tester.renderObject<RenderViewport>(homeViewportFinder);
+      expect(viewportRo.size.height, greaterThan(400.0));
+      expect(find.text('Discover Categories'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'Tomo'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   });

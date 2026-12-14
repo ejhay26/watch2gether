@@ -23,6 +23,7 @@ class MainNavigationShell extends StatefulWidget {
 
 class _MainNavigationShellState extends State<MainNavigationShell> with WindowListener {
   int _currentIndex = 0;
+  final Set<int> _visibleTabs = {0};
   final FocusNode _exploreSearchFocus = FocusNode();
   bool _isExitPromptOpen = false;
 
@@ -93,21 +94,41 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
     return res ?? false;
   }
 
+  void _selectTab(int nextIndex) {
+    if (_currentIndex == nextIndex) return;
+    setState(() {
+      _visibleTabs.add(_currentIndex);
+      _visibleTabs.add(nextIndex);
+      _currentIndex = nextIndex;
+    });
+  }
+
   Widget _buildAnimatedTab({required int index, required Widget child}) {
     final isActive = _currentIndex == index;
-    return IgnorePointer(
-      ignoring: !isActive,
-      child: AnimatedOpacity(
-        opacity: isActive ? 1.0 : 0.0,
-        duration: AppMotion.fast,
-        curve: AppMotion.easeOut,
-        child: AnimatedScale(
-          scale: isActive ? 1.0 : 0.985,
+    final offstage = !isActive && !_visibleTabs.contains(index);
+    return Offstage(
+      offstage: offstage,
+      child: IgnorePointer(
+        ignoring: !isActive,
+        child: AnimatedOpacity(
+          opacity: isActive ? 1.0 : 0.0,
           duration: AppMotion.fast,
           curve: AppMotion.easeOut,
-          child: TickerMode(
-            enabled: isActive,
-            child: child,
+          onEnd: () {
+            if (mounted && _currentIndex != index && _visibleTabs.contains(index)) {
+              setState(() => _visibleTabs.remove(index));
+            }
+          },
+          child: AnimatedScale(
+            scale: isActive ? 1.0 : 0.985,
+            duration: AppMotion.fast,
+            curve: AppMotion.easeOut,
+            child: RepaintBoundary(
+              child: TickerMode(
+                enabled: isActive,
+                child: child,
+              ),
+            ),
           ),
         ),
       ),
@@ -116,109 +137,111 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
 
   @override
   Widget build(BuildContext context) {
-    final playbackService = Provider.of<PlaybackService>(context);
-
-    // If Android shrunk into system PiP while the mini-player was active,
-    // display the video surface edge-to-edge inside the PiP window.
-    if (!kIsWeb &&
-        Platform.isAndroid &&
-        playbackService.isInAndroidPip &&
-        playbackService.isFloating &&
-        playbackService.controller != null) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: Center(
-          child: Video(
-            controller: playbackService.controller!,
-            controls: NoVideoControls,
-          ),
-        ),
-      );
-    }
-
-    // When user expands system PiP back into the app, restore straight into landscape fullscreen.
-    if (playbackService.pipExpandedRequested && playbackService.isFloating) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && playbackService.pipExpandedRequested && playbackService.isFloating) {
-          playbackService.clearPipExpandedRequest();
-          FloatingMiniPlayer.restoreToPlayer(
-            context,
-            playbackService,
-            startInFullscreen: true,
-          );
-        }
-      });
-    }
-
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (_currentIndex != 0) {
-          setState(() => _currentIndex = 0);
-          return;
-        }
-        final quit = await _confirmExit();
-        if (quit) {
-          await SystemNavigator.pop();
-        }
-      },
-      child: Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Stack(
-        children: [
-          // Primary screen tabs with preserved state and smooth Apple fade/scale transitions
-          Stack(
-            fit: StackFit.expand,
-            children: [
-              _buildAnimatedTab(
-                index: 0,
-                child: HomeScreen(onNavigateHistory: () => setState(() => _currentIndex = 2)),
-              ),
-              _buildAnimatedTab(
-                index: 1,
-                child: ExploreScreen(searchFocusNode: _exploreSearchFocus),
-              ),
-              _buildAnimatedTab(
-                index: 2,
-                child: HistoryScreen(onNavigateHome: () => setState(() => _currentIndex = 0)),
-              ),
-              _buildAnimatedTab(
-                index: 3,
-                child: const SettingsScreen(),
-              ),
-            ],
-          ),
-
-          // Floating Navigation Bottom Bar with optimal bottom offset
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 12,
-            child: SafeArea(
-              top: false,
-              child: FloatingNavBar(
-                currentIndex: _currentIndex,
-                onTap: (idx) {
-                  if (idx == 1 && _currentIndex == 1) {
-                    _exploreSearchFocus.requestFocus();
-                  } else {
-                    setState(() => _currentIndex = idx);
-                  }
-                },
+    return Selector<PlaybackService, ({bool inPip, bool pipExpand})>(
+      selector: (_, p) => (
+        inPip: p.isInAndroidPip && p.isFloating && p.controller != null,
+        pipExpand: p.pipExpandedRequested && p.isFloating,
+      ),
+      builder: (context, pipState, _) {
+        if (!kIsWeb && Platform.isAndroid && pipState.inPip) {
+          final playbackService = Provider.of<PlaybackService>(context, listen: false);
+          return Scaffold(
+            backgroundColor: Colors.black,
+            body: Center(
+              child: Video(
+                controller: playbackService.controller!,
+                controls: NoVideoControls,
               ),
             ),
-          ),
+          );
+        }
 
-          // Floating Mini-Player (Persistent across all tabs, search, and navigation, floating above nav bar)
-          Consumer<PlaybackService>(
-            builder: (context, playbackService, _) {
-              return FloatingMiniPlayer(playbackService: playbackService);
-            },
+        if (pipState.pipExpand) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final playbackService = Provider.of<PlaybackService>(context, listen: false);
+            if (mounted && playbackService.pipExpandedRequested && playbackService.isFloating) {
+              playbackService.clearPipExpandedRequest();
+              FloatingMiniPlayer.restoreToPlayer(
+                context,
+                playbackService,
+                startInFullscreen: true,
+              );
+            }
+          });
+        }
+
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) async {
+            if (didPop) return;
+            if (_currentIndex != 0) {
+              _selectTab(0);
+              return;
+            }
+            final quit = await _confirmExit();
+            if (quit) {
+              await SystemNavigator.pop();
+            }
+          },
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Primary screen tabs with preserved state and isolated repaint boundaries
+                Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildAnimatedTab(
+                      index: 0,
+                      child: HomeScreen(onNavigateHistory: () => _selectTab(2)),
+                    ),
+                    _buildAnimatedTab(
+                      index: 1,
+                      child: ExploreScreen(searchFocusNode: _exploreSearchFocus),
+                    ),
+                    _buildAnimatedTab(
+                      index: 2,
+                      child: HistoryScreen(onNavigateHome: () => _selectTab(0)),
+                    ),
+                    _buildAnimatedTab(
+                      index: 3,
+                      child: const SettingsScreen(),
+                    ),
+                  ],
+                ),
+
+                // Floating Navigation Bottom Bar with optimal bottom offset
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 12,
+                  child: SafeArea(
+                    top: false,
+                    child: FloatingNavBar(
+                      currentIndex: _currentIndex,
+                      onTap: (idx) {
+                        if (idx == 1 && _currentIndex == 1) {
+                          _exploreSearchFocus.requestFocus();
+                        } else {
+                          _selectTab(idx);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+
+                // Floating Mini-Player (Persistent across all tabs, search, and navigation, floating above nav bar)
+                Consumer<PlaybackService>(
+                  builder: (context, playbackService, _) {
+                    return FloatingMiniPlayer(playbackService: playbackService);
+                  },
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
-      ),
+        );
+      },
     );
   }
 }

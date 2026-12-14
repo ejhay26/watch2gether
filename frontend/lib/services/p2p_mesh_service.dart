@@ -30,6 +30,20 @@ class P2PMeshService extends ChangeNotifier {
   List<String> _availableIps = [];
   int _port = 8888;
   bool _isHost = false;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) {
+      super.notifyListeners();
+    }
+  }
 
   RoomStateData? _state;
   final List<Participant> _participants = [];
