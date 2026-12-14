@@ -71,31 +71,7 @@ func (r *TrackedSourceRegistry) seedVerifiedCatalog() {
 		Notes: "High-speed authentic 1080p film presentation without anime collision",
 	})
 
-	// 2. The Odyssey (2016) - Verified Feature Film (82 mins)
-	r.RegisterPinned(TrackedFilmSource{
-		MediaID:  "the-odyssey",
-		Title:    "The Odyssey",
-		Year:     "2016",
-		Provider: "FlixHQ (Vidmoly Master HLS)",
-		Status:   "VERIFIED_WORKING",
-		Sources: []model.Source{
-			{
-				URL:     "https://prx-1590-for.vmnow.online/hls2/04/02472/ewpdci20040x_n/master.m3u8",
-				Quality: "1080p HD (Server 1 - Vidmoly)",
-				IsM3U8:  true,
-			},
-		},
-		Subtitles: []model.Subtitle{
-			{URL: "https://srt.vidmoly.me/srt/02472/ewpdci20040x_Romanian.vtt", Lang: "English [CC]"},
-		},
-		Headers: map[string]string{
-			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-			"Referer":    "https://flixhq.ws/",
-		},
-		Notes: "Direct theatrical release (02472), strictly excluding 22-min helicopter documentary (02662)",
-	})
-
-	// 3. Obsession (1949/1976) - Master Presentation
+	// 2. Obsession (1949/1976) - Master Presentation
 	r.RegisterPinned(TrackedFilmSource{
 		MediaID:  "obsession",
 		Title:    "Obsession",
@@ -133,20 +109,24 @@ func (r *TrackedSourceRegistry) GetPinned(title string, mediaID string) (*Tracke
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	if title != "" {
-		if f, ok := r.pinnedFilms[normalizeKey(title)]; ok {
-			return &f, true
-		}
-	}
-
 	cleanID := mediaID
 	parts := strings.Split(mediaID, "-")
 	if len(parts) >= 3 {
 		cleanID = parts[2]
 	}
 
-	if f, ok := r.pinnedFilms[normalizeKey(cleanID)]; ok {
-		return &f, true
+	if cleanID != "" {
+		if f, ok := r.pinnedFilms[normalizeKey(cleanID)]; ok {
+			return &f, true
+		}
+	}
+
+	if title != "" {
+		if f, ok := r.pinnedFilms[normalizeKey(title)]; ok {
+			if cleanID == "" || f.MediaID == "" || normalizeKey(f.MediaID) == normalizeKey(cleanID) {
+				return &f, true
+			}
+		}
 	}
 
 	return nil, false

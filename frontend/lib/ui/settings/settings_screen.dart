@@ -14,6 +14,7 @@ import '../../services/p2p_mesh_service.dart';
 import '../../services/playback_service.dart';
 import '../../services/settings_service.dart';
 import '../components/app_toast.dart';
+import '../components/apple_controls.dart';
 import '../components/in_app_update_dialog.dart';
 import '../components/liquid_glass.dart';
 import 'playback_settings_screen.dart';
@@ -49,7 +50,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadAppInfo();
+    _initCompanionStatus();
     P2PMeshService().detectLocalIp();
+  }
+
+  Future<void> _initCompanionStatus() async {
+    await ApiService().autoDetectBaseUrl();
+    if (!mounted) return;
+    final effectiveBackendUrl = ApiService().baseUrl.isNotEmpty
+        ? ApiService().baseUrl
+        : LocalStoreService().companionBackendUrl;
+    await _testCompanionPing(effectiveBackendUrl);
   }
 
   Future<void> _loadAppInfo() async {
@@ -535,40 +546,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     children: [
                       // Companion Go Backend URL
-                      ListTile(
-                        leading: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.blueAccent.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.dns_rounded, color: Colors.blueAccent, size: 20),
-                        ),
-                        title: const Text('Companion Scraper Backend', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
-                        subtitle: Text(
-                          '${localStore.companionBackendUrl} ${(_pingResult != null ? "• $_pingResult" : "")}',
-                          style: TextStyle(
-                            color: _pingResult != null && _pingResult!.startsWith('Online') ? Colors.greenAccent : AppColors.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: _isTestingPing
-                                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
-                                  : const Icon(Icons.network_ping_rounded, color: Colors.white60, size: 20),
-                              tooltip: 'Ping Backend',
-                              onPressed: _isTestingPing ? null : () => _testCompanionPing(localStore.companionBackendUrl),
+                      Builder(
+                        builder: (context) {
+                          final effectiveBackendUrl = ApiService().baseUrl.isNotEmpty
+                              ? ApiService().baseUrl
+                              : localStore.companionBackendUrl;
+                          return ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.blueAccent.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.dns_rounded, color: Colors.blueAccent, size: 20),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.settings_suggest_rounded, color: AppColors.accentBright, size: 20),
-                              tooltip: 'Edit Server URL',
-                              onPressed: () => _showEditBackendDialog(localStore.companionBackendUrl),
+                            title: const Text('Companion Scraper Backend', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                            subtitle: Text(
+                              '$effectiveBackendUrl ${(_pingResult != null ? "• $_pingResult" : "")}',
+                              style: TextStyle(
+                                color: _pingResult != null && _pingResult!.startsWith('Online') ? Colors.greenAccent : AppColors.textSecondary,
+                                fontSize: 12,
+                              ),
                             ),
-                          ],
-                        ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: _isTestingPing
+                                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
+                                      : const Icon(Icons.network_ping_rounded, color: Colors.white60, size: 20),
+                                  tooltip: 'Ping Backend',
+                                  onPressed: _isTestingPing ? null : () => _testCompanionPing(effectiveBackendUrl),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.settings_suggest_rounded, color: AppColors.accentBright, size: 20),
+                                  tooltip: 'Edit Server URL',
+                                  onPressed: () => _showEditBackendDialog(effectiveBackendUrl),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                       const Divider(color: Colors.white10, height: 1, indent: 56),
 
@@ -1112,14 +1130,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
       subtitle: Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
-      trailing: Switch(
+      trailing: AppleToggleSwitch(
         value: value,
-        activeThumbColor: AppColors.accentBright,
-        activeTrackColor: AppColors.accent,
-        onChanged: (val) {
-          HapticFeedback.selectionClick();
-          onChanged(val);
-        },
+        onChanged: onChanged,
       ),
     );
   }

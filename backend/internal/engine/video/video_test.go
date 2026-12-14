@@ -199,4 +199,35 @@ https://cdn.example.com/720p/index.m3u8
 	if !strings.HasPrefix(variants[3].Quality, "360p") {
 		t.Fatalf("unexpected 360p variant: %+v", variants[3])
 	}
+
+	muxedAudioMaster := `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES,URI="audio/en/index.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,AUDIO="audio"
+720p/index.m3u8
+`
+	if got := ParseHLSMasterVariants(muxedAudioMaster, "https://vixsrc.to/playlist/123"); len(got) != 0 {
+		t.Fatalf("expected nil for muxed audio master playlist, got %d variants", len(got))
+	}
+}
+
+func TestTheOdyssey2026(t *testing.T) {
+	ve := NewVideoEngine(nil)
+
+	vixStream, err := ve.GetStream(context.Background(), "tmdb-movie-1368337-ep1-srv-vixsrc", "The Odyssey")
+	if err != nil {
+		t.Logf("VixSrc Odyssey notice: %v", err)
+	} else {
+		verifyResolvedStream(t, vixStream, "The Odyssey VixSrc")
+	}
+
+	dahmerStream, err := ve.GetStream(context.Background(), "tmdb-movie-1368337-ep1-srv-dahmer", "The Odyssey")
+	if err != nil {
+		t.Logf("Dahmer Odyssey notice: %v", err)
+	} else {
+		verifyResolvedStream(t, dahmerStream, "The Odyssey DahmerMovies")
+	}
+
+	if vixStream == nil && dahmerStream == nil {
+		t.Fatalf("expected either VixSrc or DahmerMovies to resolve The Odyssey (tmdb-movie-1368337)")
+	}
 }

@@ -1673,7 +1673,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
-                    child: SizedBox(height: topPad + kToolbarHeight + 6),
+                    child: SizedBox(height: topPad + kToolbarHeight + 14),
                   ),
                   // Row 1: Top Popular Today Auto-Cycling Carousel
                   if (_items.isNotEmpty)
@@ -2027,7 +2027,7 @@ class _HomeScreenState extends State<HomeScreen> {
               top: 0,
               left: 0,
               right: 0,
-              height: topPad + kToolbarHeight + 28,
+              height: topPad + kToolbarHeight + 18,
               child: const IgnorePointer(
                 child: FadedBlurAppBarBackground(),
               ),
@@ -2572,8 +2572,8 @@ class _PopularCarouselState extends State<_PopularCarousel> {
       final next = (_currentPage + 1) % widget.items.length;
       _pageController.animateToPage(
         next,
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutCubic,
+        duration: const Duration(milliseconds: 780),
+        curve: AppMotion.easeOut,
       );
     });
   }

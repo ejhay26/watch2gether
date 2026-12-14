@@ -55,7 +55,19 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
   void initState() {
     super.initState();
     SplashLoadingScreen.introCompleted.value = false;
-    _ticker = createTicker(_onTick)..start();
+    _ticker = createTicker(_onTick);
+    final isDesktopColdStart = widget.homeOverride == null &&
+        !kIsWeb &&
+        (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    if (isDesktopColdStart) {
+      Future.delayed(const Duration(milliseconds: 120), () {
+        if (mounted && !_introFinished && !_ticker.isActive) {
+          _ticker.start();
+        }
+      });
+    } else {
+      _ticker.start();
+    }
     _startServerSequence();
   }
 

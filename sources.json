@@ -1,8 +1,9 @@
 {
-  "version": "1.1.50",
-  "updated_at": "2026-12-12T21:20:00Z",
+  "version": "1.1.55",
+  "updated_at": "2026-12-14T10:00:00Z",
   "providers": {
     "castle_domain": "https://api.hlowb.com",
+    "vixsrc_domain": "https://vixsrc.to",
     "flixhq_domain": "https://flixhq.ws",
     "flixhq_to_domain": "https://flixhq.to",
     "hianime_domain": "https://hianime.fm",

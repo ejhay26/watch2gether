@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
@@ -42,16 +43,17 @@ class AppRadii {
 }
 
 class AppMotion {
-  // Emil Kowalski & Apple Design Fluid Curve Specifications
-  static const Curve easeOut = Cubic(0.23, 1.0, 0.32, 1.0); // Strong ease-out for responsive UI
-  static const Curve easeInOut = Cubic(0.77, 0.0, 0.175, 1.0); // Strong ease-in-out for morphing
-  static const Curve easeDrawer = Cubic(0.32, 0.72, 0.0, 1.0); // iOS sheet & drawer curve
+  // Dramatic iOS fluid motion curves with deep deceleration tails
+  static const Curve easeOut = Cubic(0.16, 1.0, 0.30, 1.0);
+  static const Curve easeInOut = Cubic(0.65, 0.0, 0.35, 1.0);
+  static const Curve easeDrawer = Cubic(0.22, 1.0, 0.36, 1.0);
 
-  // Durations (strictly keeping UI interactions snappy & responsive)
-  static const Duration press = Duration(milliseconds: 110);
-  static const Duration fast = Duration(milliseconds: 150);
-  static const Duration normal = Duration(milliseconds: 210);
-  static const Duration modal = Duration(milliseconds: 260);
+  // Slower, expressive timing specifications
+  static const Duration press = Duration(milliseconds: 160);
+  static const Duration fast = Duration(milliseconds: 280);
+  static const Duration normal = Duration(milliseconds: 420);
+  static const Duration modal = Duration(milliseconds: 480);
+  static const Duration dramatic = Duration(milliseconds: 580);
 }
 
 class AnimatedPressable extends StatefulWidget {
@@ -104,6 +106,41 @@ class AppTheme {
 
     return base.copyWith(
       scaffoldBackgroundColor: AppColors.background,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.white.withValues(alpha: 0.05),
+      hoverColor: Colors.white.withValues(alpha: 0.04),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+        },
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: AppColors.surfaceBorder),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      sliderTheme: SliderThemeData(
+        trackHeight: 4.0,
+        activeTrackColor: AppColors.accentBright,
+        inactiveTrackColor: Colors.white.withValues(alpha: 0.16),
+        thumbColor: Colors.white,
+        overlayColor: Colors.transparent,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5),
+      ),
       colorScheme: const ColorScheme.dark(
         primary: AppColors.accent,
         secondary: AppColors.accentBright,

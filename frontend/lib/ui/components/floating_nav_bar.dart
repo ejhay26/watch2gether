@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import '../../constants/theme.dart';
 import 'liquid_glass.dart';
 
-class FloatingNavBar extends StatelessWidget {
+class FloatingNavBar extends StatefulWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
 
@@ -16,22 +16,38 @@ class FloatingNavBar extends StatelessWidget {
   });
 
   @override
+  State<FloatingNavBar> createState() => _FloatingNavBarState();
+}
+
+class _FloatingNavBarState extends State<FloatingNavBar> {
+  int? _pressedIndex;
+
+  static const _items = [
+    (index: 0, icon: Icons.home_rounded, label: 'Home'),
+    (index: 1, icon: Icons.search_rounded, label: 'Explore'),
+    (index: 2, icon: Icons.history_rounded, label: 'History'),
+    (index: 3, icon: Icons.tune_rounded, label: 'Settings'),
+  ];
+
+  @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 600;
     final isDesktop = !isMobile && (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
-    
-    // Proportional dimensions: sleek and comfortable across mobile and desktop
+
     final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
     final double navHeight = isDesktop ? 60.0 : 66.0;
     final double borderRadius = navHeight / 2.0;
     final double iconSize = isDesktop ? 19.0 : 21.0;
-    final double fontSize = isDesktop ? 10.5 : 10.5;
-    final double itemSpacing = 2.0;
+    const double fontSize = 10.5;
+    const double itemSpacing = 2.0;
     final double pillRadius = isDesktop ? 18.0 : 22.0;
     final EdgeInsets itemMargin = isDesktop
         ? const EdgeInsets.symmetric(horizontal: 2.5, vertical: 1.5)
         : const EdgeInsets.symmetric(horizontal: 3.0, vertical: 1.5);
+
+    final activeIdx = widget.currentIndex.clamp(0, _items.length - 1);
+    final pillAlignment = Alignment(-1.0 + (2.0 * activeIdx / (_items.length - 1)), 0.0);
 
     return Center(
       child: SizedBox(
@@ -39,53 +55,46 @@ class FloatingNavBar extends StatelessWidget {
         height: navHeight,
         child: LiquidGlassCard(
           borderRadius: borderRadius,
-          blurSigma: 20.0,
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-          child: Row(
+          blurSigma: 24.0,
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              _buildNavItem(
-                context: context,
-                index: 0,
-                icon: Icons.home_rounded,
-                label: 'Home',
-                iconSize: iconSize,
-                fontSize: fontSize,
-                itemSpacing: itemSpacing,
-                pillRadius: pillRadius,
-                itemMargin: itemMargin,
+              // Fluid sliding Apple-style dark magenta indicator pill
+              AnimatedAlign(
+                duration: const Duration(milliseconds: 480),
+                curve: AppMotion.easeOut,
+                alignment: pillAlignment,
+                child: FractionallySizedBox(
+                  widthFactor: 1.0 / _items.length,
+                  heightFactor: 1.0,
+                  child: Container(
+                    margin: itemMargin,
+                    decoration: BoxDecoration(
+                      color: AppColors.accent.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(pillRadius),
+                      border: Border.all(
+                        color: AppColors.accentBright.withValues(alpha: 0.50),
+                        width: 0.9,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              _buildNavItem(
-                context: context,
-                index: 1,
-                icon: Icons.search_rounded,
-                label: 'Explore',
-                iconSize: iconSize,
-                fontSize: fontSize,
-                itemSpacing: itemSpacing,
-                pillRadius: pillRadius,
-                itemMargin: itemMargin,
-              ),
-              _buildNavItem(
-                context: context,
-                index: 2,
-                icon: Icons.history_rounded,
-                label: 'History',
-                iconSize: iconSize,
-                fontSize: fontSize,
-                itemSpacing: itemSpacing,
-                pillRadius: pillRadius,
-                itemMargin: itemMargin,
-              ),
-              _buildNavItem(
-                context: context,
-                index: 3,
-                icon: Icons.tune_rounded,
-                label: 'Settings',
-                iconSize: iconSize,
-                fontSize: fontSize,
-                itemSpacing: itemSpacing,
-                pillRadius: pillRadius,
-                itemMargin: itemMargin,
+              Row(
+                children: [
+                  for (final item in _items)
+                    _buildNavItem(
+                      index: item.index,
+                      icon: item.icon,
+                      label: item.label,
+                      iconSize: iconSize,
+                      fontSize: fontSize,
+                      itemSpacing: itemSpacing,
+                      pillRadius: pillRadius,
+                      itemMargin: itemMargin,
+                    ),
+                ],
               ),
             ],
           ),
@@ -95,7 +104,6 @@ class FloatingNavBar extends StatelessWidget {
   }
 
   Widget _buildNavItem({
-    required BuildContext context,
     required int index,
     required IconData icon,
     required String label,
@@ -105,33 +113,33 @@ class FloatingNavBar extends StatelessWidget {
     required double pillRadius,
     required EdgeInsets itemMargin,
   }) {
-    final isSelected = currentIndex == index;
+    final isSelected = widget.currentIndex == index;
+    final isPressed = _pressedIndex == index;
 
     return Expanded(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(pillRadius),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap(index);
-          },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressedIndex = index),
+        onTapUp: (_) => setState(() => _pressedIndex = null),
+        onTapCancel: () => setState(() => _pressedIndex = null),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onTap(index);
+        },
+        child: AnimatedScale(
+          scale: isPressed ? 0.92 : 1.0,
+          duration: AppMotion.press,
+          curve: AppMotion.easeOut,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
+            duration: const Duration(milliseconds: 220),
+            curve: AppMotion.easeOut,
             margin: itemMargin,
             decoration: BoxDecoration(
-              // Symmetrical selected pill bubble matching 60-30-10 dark magenta theme
-              color: isSelected
-                  ? AppColors.accent.withValues(alpha: 0.76)
+              // Ultra-subtle tactile feedback instead of bright Material InkWell white splash
+              color: isPressed
+                  ? Colors.white.withValues(alpha: 0.05)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(pillRadius),
-              border: Border.all(
-                color: isSelected
-                    ? AppColors.accentBright.withValues(alpha: 0.55)
-                    : Colors.transparent,
-                width: 0.9,
-              ),
             ),
             child: Center(
               child: FittedBox(
@@ -145,7 +153,7 @@ class FloatingNavBar extends StatelessWidget {
                       size: iconSize,
                       color: isSelected
                           ? Colors.white
-                          : Colors.white.withValues(alpha: 0.80),
+                          : Colors.white.withValues(alpha: 0.78),
                       shadows: AppColors.frostedTextShadows,
                     ),
                     SizedBox(height: itemSpacing),
@@ -159,7 +167,7 @@ class FloatingNavBar extends StatelessWidget {
                         fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                         color: isSelected
                             ? Colors.white
-                            : Colors.white.withValues(alpha: 0.80),
+                            : Colors.white.withValues(alpha: 0.78),
                         shadows: AppColors.frostedTextShadows,
                         letterSpacing: 0.2,
                       ),

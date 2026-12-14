@@ -62,6 +62,10 @@ class ApiService {
         final socket = await Socket.connect('127.0.0.1', 8080, timeout: const Duration(milliseconds: 250));
         socket.destroy();
         updateBaseUrl('http://127.0.0.1:8080');
+        final store = LocalStoreService();
+        if (store.companionBackendUrl == 'http://10.0.2.2:8080' || store.companionBackendUrl.isEmpty) {
+          await store.updateCompanionBackendUrl('http://127.0.0.1:8080');
+        }
         return;
       } catch (_) {}
 

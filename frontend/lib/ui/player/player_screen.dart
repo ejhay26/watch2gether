@@ -250,7 +250,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
     _settingsDrawerController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 260),
+      duration: const Duration(milliseconds: 420),
     );
     _currentStreamUrl = widget.streamUrl;
     _currentTitle = widget.title;
@@ -455,10 +455,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_nativePlayerConfigured) return;
     if (_player.platform is NativePlayer) {
       try {
-        await (_player.platform as NativePlayer).setProperty(
+        final np = _player.platform as NativePlayer;
+        await np.setProperty(
           'demuxer-lavf-o',
           'allowed_extensions=ALL',
         );
+        final audioLower = _currentAudioTrack.toLowerCase();
+        final serverIdLower = (_currentServer?.id ?? _currentEpisodeId ?? '').toLowerCase();
+        if (!audioLower.contains('japanese') && !serverIdLower.contains('-srv-dub-')) {
+          await np.setProperty('alang', 'en,eng,english');
+        }
         _nativePlayerConfigured = true;
       } catch (_) {}
     }
@@ -1648,6 +1654,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         await windowManager.setFullScreen(true);
         await windowManager.focus();
         if (!mounted) return;
+        _fullscreenAnimController.duration = const Duration(milliseconds: 480);
         await _fullscreenAnimController.forward(from: 0.0);
         if (mounted) {
           setState(() {
@@ -1671,6 +1678,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           _wasMaximizedBeforeFullscreen = false;
         }
         if (!mounted) return;
+        _fullscreenAnimController.duration = const Duration(milliseconds: 480);
         await _fullscreenAnimController.forward(from: 0.0);
         if (mounted) {
           setState(() {
@@ -2699,8 +2707,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
         ),
         AnimatedContainer(
-          duration: const Duration(milliseconds: 280),
-          curve: Curves.easeInOut,
+          duration: const Duration(milliseconds: 420),
+          curve: AppMotion.easeOut,
           width: hasSidebar ? 360 : 0,
           decoration: const BoxDecoration(
             color: AppColors.surface,

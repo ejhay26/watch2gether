@@ -18,10 +18,11 @@ type RemoteSourceConfig struct {
 var (
 	sourceCfgMu     sync.RWMutex
 	activeSourceCfg = RemoteSourceConfig{
-		Version:   "1.1.50",
+		Version:   "1.1.55",
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 		Providers: map[string]string{
 			"castle_domain":         "https://api.hlowb.com",
+			"vixsrc_domain":         "https://vixsrc.to",
 			"flixhq_domain":         "https://flixhq.ws",
 			"flixhq_to_domain":      "https://flixhq.to",
 			"hianime_domain":        "https://hianime.fm",

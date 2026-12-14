@@ -118,3 +118,22 @@ func TestManagerWithMockServer(t *testing.T) {
 		t.Errorf("Expected movie-mock-123 in search results")
 	}
 }
+
+func TestLiveActionNeverFallsBackToHiAnime(t *testing.T) {
+	mgr := NewManager("")
+	srvs, err := mgr.GetServersWithTitle("tmdb-movie-1368337-ep1", "The Odyssey")
+	if err != nil {
+		t.Fatalf("GetServersWithTitle failed: %v", err)
+	}
+	for _, s := range srvs {
+		if s.ID == "tmdb-movie-1368337-ep1-srv-hianime" {
+			t.Fatalf("expected HiAnime server to be excluded for live-action film The Odyssey")
+		}
+	}
+	if mgr.isLikelyAnime("tmdb-movie-1368337-ep1", "The Odyssey") {
+		t.Fatalf("expected isLikelyAnime=false for The Odyssey")
+	}
+	if !mgr.isLikelyAnime("tmdb-movie-428707-ep1", "Kuroko's Basketball the Movie: Last Game") {
+		t.Fatalf("expected isLikelyAnime=true for Kuroko's Basketball animated movie")
+	}
+}

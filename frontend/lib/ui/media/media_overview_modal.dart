@@ -29,7 +29,7 @@ class MediaOverviewModal extends StatefulWidget {
       barrierDismissible: true,
       barrierLabel: 'Media Overview',
       barrierColor: Colors.black.withOpacity(0.8),
-      transitionDuration: const Duration(milliseconds: 240),
+      transitionDuration: AppMotion.modal,
       pageBuilder: (ctx, anim1, anim2) => MediaOverviewModal(item: item),
       transitionBuilder: (ctx, anim, secondaryAnim, child) {
         final curve = CurvedAnimation(parent: anim, curve: AppMotion.easeOut);
@@ -37,7 +37,7 @@ class MediaOverviewModal extends StatefulWidget {
         final isMobile = screenWidth < 550;
         if (isMobile) {
           return SlideTransition(
-            position: Tween<Offset>(begin: const Offset(0, 0.08), end: Offset.zero).animate(curve),
+            position: Tween<Offset>(begin: const Offset(0, 0.09), end: Offset.zero).animate(curve),
             child: FadeTransition(
               opacity: curve,
               child: child,
@@ -45,7 +45,7 @@ class MediaOverviewModal extends StatefulWidget {
           );
         }
         return ScaleTransition(
-          scale: Tween<double>(begin: 0.95, end: 1.0).animate(curve),
+          scale: Tween<double>(begin: 0.93, end: 1.0).animate(curve),
           child: FadeTransition(
             opacity: curve,
             child: child,
@@ -146,7 +146,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final id = widget.item.id;
     if (id.startsWith('anime-')) return true;
     final genres = _details?.genres ?? widget.item.genres ?? [];
-    if (genres.any((g) => g.toLowerCase().contains('anime'))) return true;
+    if (genres.any((g) => g.toLowerCase().contains('anim'))) return true;
     final year = widget.item.year ?? '';
     return year.toLowerCase().contains('anime');
   }
@@ -534,7 +534,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     List<Server> allServers,
     String title,
   ) async {
-    final primaryPool = allServers.where((s) => !s.id.contains('-srv-dub-')).toList();
+    final primaryPool = allServers
+        .where((s) => !s.id.contains('-srv-dub-') && (_isAnime || !s.id.contains('-srv-hianime')))
+        .toList();
     final candidates = (primaryPool.isNotEmpty ? primaryPool : allServers).take(6).toList();
     if (candidates.isEmpty) {
       return (server: null, result: null, error: 'No streaming sources available.');

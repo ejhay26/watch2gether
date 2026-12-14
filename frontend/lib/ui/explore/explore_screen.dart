@@ -304,7 +304,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             top: 0,
             left: 0,
             right: 0,
-            height: topPad + 16,
+            height: topPad + 18,
             child: const IgnorePointer(
               child: FadedBlurAppBarBackground(),
             ),

@@ -193,10 +193,21 @@ func PickBestMatch(items []model.MediaItem, query string) *model.MediaItem {
 			score += 120
 		}
 
+		cSigCount := 0
 		for _, ct := range cTokens {
 			if !qSet[ct] && ct != "the" && ct != "movie" {
 				score -= 8
 			}
+			if ct != "the" && ct != "movie" {
+				cSigCount++
+			}
+		}
+		if cSigCount == 0 {
+			cSigCount = len(cTokens)
+		}
+		// Reject loose partial substring matches on short 1-2 word titles like "Odyssey".
+		if len(qTokens) <= 2 && (matched == 0 || cSigCount == 0 || float64(matched)/float64(cSigCount) < 0.6) {
+			continue
 		}
 
 		if score > bestScore {
@@ -205,7 +216,7 @@ func PickBestMatch(items []model.MediaItem, query string) *model.MediaItem {
 		}
 	}
 
-	if bestIdx >= 0 && bestScore > 0 {
+	if bestIdx >= 0 && bestScore > 40 {
 		matched := items[bestIdx]
 		return &matched
 	}

@@ -55,7 +55,21 @@ class AppToast {
         bottom: MediaQuery.of(ctx).padding.bottom + 24,
         left: horizontalMargin,
         right: horizontalMargin,
-        child: Material(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 420),
+          curve: AppMotion.easeOut,
+          builder: (context, t, child) => Opacity(
+            opacity: t.clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(0, (1.0 - t) * 18),
+              child: Transform.scale(
+                scale: 0.96 + (0.04 * t),
+                child: child,
+              ),
+            ),
+          ),
+          child: Material(
           color: Colors.transparent,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -157,6 +171,7 @@ class AppToast {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

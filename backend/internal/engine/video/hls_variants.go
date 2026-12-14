@@ -32,6 +32,10 @@ func ParseHLSMasterVariants(playlistBody string, masterURL string) []model.Sourc
 	if !strings.Contains(playlistBody, "#EXT-X-STREAM-INF") {
 		return nil
 	}
+	// Preserve master playlists with separate demuxed audio renditions so audio tracks are not stripped.
+	if strings.Contains(strings.ToUpper(playlistBody), "#EXT-X-MEDIA:TYPE=AUDIO") {
+		return nil
+	}
 
 	baseURL, baseErr := url.Parse(strings.TrimSpace(masterURL))
 	lines := strings.Split(strings.ReplaceAll(playlistBody, "\r\n", "\n"), "\n")

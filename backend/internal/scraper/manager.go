@@ -473,6 +473,48 @@ func cleanAnimeSearchTitle(t string) string {
 	return strings.TrimSpace(t)
 }
 
+func extractBaseMediaID(id string) string {
+	base := strings.TrimSpace(id)
+	if idx := strings.Index(base, "-srv-"); idx != -1 {
+		base = base[:idx]
+	}
+	if idx := strings.Index(base, "-ep"); idx != -1 {
+		base = base[:idx]
+	} else if idx := strings.Index(base, "-s"); idx != -1 {
+		base = base[:idx]
+	}
+	return base
+}
+
+func (m *Manager) isLikelyAnime(id, title string) bool {
+	baseID := extractBaseMediaID(id)
+	if strings.HasPrefix(baseID, "anime-") {
+		return true
+	}
+
+	if m.catalogEngine != nil && (strings.HasPrefix(baseID, "tmdb-movie-") || strings.HasPrefix(baseID, "tmdb-tv-")) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		details, err := m.catalogEngine.GetDetails(ctx, baseID)
+		cancel()
+		if err == nil && details != nil && len(details.Genres) > 0 {
+			if strings.EqualFold(string(details.Type), "anime") {
+				return true
+			}
+			for _, g := range details.Genres {
+				if strings.Contains(strings.ToLower(g), "anim") {
+					return true
+				}
+			}
+			return false
+		}
+	}
+
+	if strings.HasPrefix(baseID, "tmdb-movie-") || strings.HasPrefix(baseID, "movie-") {
+		return strings.Contains(strings.ToLower(title), "anime")
+	}
+	return strings.Contains(strings.ToLower(title), "anime")
+}
+
 func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server, error) {
 	if strings.HasPrefix(episodeId, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -483,11 +525,12 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 		return m.demo.GetServers(episodeId)
 	}
 
+	includeAnime := m.isLikelyAnime(episodeId, title)
 	isMovie := strings.HasPrefix(episodeId, "tmdb-movie-") || strings.HasPrefix(episodeId, "movie-") || strings.HasPrefix(episodeId, "archive-")
 
-	// If it is explicitly a movie, NEVER query the anime engine! Movies belong strictly to videoEngine!
+	// If it is explicitly a movie, only include anime server when TMDB metadata indicates animation/anime.
 	if isMovie {
-		srvs, err := m.videoEngine.GetServers(episodeId, title)
+		srvs, err := m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
 		if err == nil && len(srvs) > 0 {
 			return srvs, nil
 		}
@@ -495,18 +538,18 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 		if err == nil && len(srvs) > 0 {
 			return srvs, nil
 		}
-		return m.videoEngine.GetServers(episodeId, title)
+		return m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
 	}
 
 	// For TV series / general media:
 	var combined []Server
-	srvs, err := m.videoEngine.GetServers(episodeId, title)
+	srvs, err := m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
 	if err == nil && len(srvs) > 0 {
 		combined = append(combined, srvs...)
 	}
 
 	// Only query anime engine if this is a verified anime TV series
-	if m.animeEngine != nil && title != "" {
+	if includeAnime && m.animeEngine != nil && title != "" {
 		cleanTitle := cleanAnimeSearchTitle(title)
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		animeItems, aErr := m.animeEngine.Search(ctx, cleanTitle)
@@ -547,7 +590,7 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 	if err == nil && len(srvs) > 0 {
 		return srvs, nil
 	}
-	return m.videoEngine.GetServers(episodeId, title)
+	return m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
 }
 
 func (m *Manager) GetStream(serverId string) (*StreamResult, error) {
@@ -655,17 +698,21 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 
 	var errs []string
 
-	// Dedicated HiAnime server selected by user
+	// Dedicated HiAnime server selected by user (restricted to anime/animated titles)
 	if strings.HasSuffix(serverId, "-srv-hianime") {
-		if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
-			m.enrichSubtitles(ctx, animeStream, serverId, title)
-			return animeStream, nil
-		} else if aErr != nil {
-			errs = append(errs, aErr.Error())
+		if m.isLikelyAnime(serverId, title) {
+			if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
+				m.enrichSubtitles(ctx, animeStream, serverId, title)
+				return animeStream, nil
+			} else if aErr != nil {
+				errs = append(errs, aErr.Error())
+			}
+		} else {
+			errs = append(errs, "hianime skipped for non-anime title")
 		}
 	}
 
-	// Primary VideoEngine pipeline (Pinned, Archive, Castle, FlixHQ, DahmerMovies, Dynamic Archive)
+	// Primary VideoEngine pipeline (Pinned, Archive, Castle, VixSrc, FlixHQ, DahmerMovies, Dynamic Archive)
 	stream, vErr := m.videoEngine.GetStream(ctx, serverId, title)
 	if vErr == nil && stream != nil && len(stream.Sources) > 0 {
 		m.enrichSubtitles(ctx, stream, serverId, title)
@@ -675,8 +722,8 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 		errs = append(errs, vErr.Error())
 	}
 
-	// Fallback to HiAnime for animated films and TV series when VideoEngine providers fail
-	if !strings.HasSuffix(serverId, "-srv-hianime") {
+	// Fallback to HiAnime ONLY for anime/animated films and series when VideoEngine providers fail
+	if !strings.HasSuffix(serverId, "-srv-hianime") && m.isLikelyAnime(serverId, title) {
 		if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
 			m.enrichSubtitles(ctx, animeStream, serverId, title)
 			return animeStream, nil

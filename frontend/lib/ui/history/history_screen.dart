@@ -494,7 +494,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             top: 0,
             left: 0,
             right: 0,
-            height: topPad + 24,
+            height: topPad + 20,
             child: const IgnorePointer(
               child: FadedBlurAppBarBackground(),
             ),

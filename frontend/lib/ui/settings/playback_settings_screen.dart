@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/settings_service.dart';
+import '../components/apple_controls.dart';
 import '../components/liquid_glass.dart';
 import '../components/subtitle_adjustment_controls.dart';
 
@@ -478,14 +479,9 @@ class PlaybackSettingsScreen extends StatelessWidget {
       ),
       title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
       subtitle: Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
-      trailing: Switch(
+      trailing: AppleToggleSwitch(
         value: value,
-        activeThumbColor: AppColors.accentBright,
-        activeTrackColor: AppColors.accent,
-        onChanged: (val) {
-          HapticFeedback.selectionClick();
-          onChanged(val);
-        },
+        onChanged: onChanged,
       ),
     );
   }

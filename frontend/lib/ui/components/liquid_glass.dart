@@ -25,7 +25,7 @@ class LiquidGlassCard extends StatelessWidget {
     this.margin,
     this.width,
     this.height,
-    this.blurSigma = 18.0,
+    this.blurSigma = 24.0,
     this.forceLiquidGlass,
   });
 
@@ -84,11 +84,11 @@ class LiquidGlassCard extends StatelessWidget {
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
-              // Uniform translucent dark plum scrim keeps labels solid even over white posters
-              color: const Color(0xFF130B17).withValues(alpha: 0.56),
+              // High-transparency frosted obsidian scrim keeping icons & copy sharp
+              color: const Color(0xFF130B17).withValues(alpha: 0.24),
               borderRadius: radius,
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.11),
+                color: Colors.white.withValues(alpha: 0.14),
                 width: 0.85,
               ),
             ),
@@ -100,24 +100,15 @@ class LiquidGlassCard extends StatelessWidget {
   }
 }
 
-/// Progressive Apple-style faded frosted blur backdrop for scrolled content passing under top bars.
-/// Stacks multiple [BackdropFilter] bands of decreasing height instead of wrapping [BackdropFilter]
-/// inside [ShaderMask], which breaks backdrop sampling on Skia/Impeller.
+/// Single-pass Apple-style frosted blur header with a pure alpha-feather tail below.
+/// Avoids multi-band BackdropFilter stacking seams while preserving crisp legibility.
 class FadedBlurAppBarBackground extends StatelessWidget {
   final double blurSigma;
 
   const FadedBlurAppBarBackground({
     super.key,
-    this.blurSigma = 22.0,
+    this.blurSigma = 24.0,
   });
-
-  static const List<({double heightFactor, double sigmaFraction})> _progressiveBands = [
-    (heightFactor: 1.00, sigmaFraction: 0.10),
-    (heightFactor: 0.84, sigmaFraction: 0.22),
-    (heightFactor: 0.68, sigmaFraction: 0.36),
-    (heightFactor: 0.50, sigmaFraction: 0.52),
-    (heightFactor: 0.32, sigmaFraction: 0.72),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -135,9 +126,9 @@ class FadedBlurAppBarBackground extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: useFrosted
               ? [
-                  AppColors.background.withValues(alpha: 0.90),
-                  AppColors.background.withValues(alpha: 0.72),
-                  AppColors.background.withValues(alpha: 0.32),
+                  AppColors.background.withValues(alpha: 0.78),
+                  AppColors.background.withValues(alpha: 0.56),
+                  AppColors.background.withValues(alpha: 0.22),
                   Colors.transparent,
                 ]
               : [
@@ -146,7 +137,7 @@ class FadedBlurAppBarBackground extends StatelessWidget {
                   AppColors.background.withValues(alpha: 0.45),
                   Colors.transparent,
                 ],
-          stops: const [0.0, 0.50, 0.78, 1.0],
+          stops: const [0.0, 0.52, 0.82, 1.0],
         ),
       ),
     );
@@ -155,28 +146,31 @@ class FadedBlurAppBarBackground extends StatelessWidget {
       return scrimGradient;
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (final band in _progressiveBands)
-          Align(
-            alignment: Alignment.topCenter,
-            child: FractionallySizedBox(
-              widthFactor: 1.0,
-              heightFactor: band.heightFactor,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 110.0;
+        final fadeTail = (maxH * 0.22).clamp(6.0, 18.0);
+        final blurHeight = (maxH - fadeTail).clamp(0.0, maxH);
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: blurHeight,
               child: ClipRect(
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: (blurSigma * band.sigmaFraction).clamp(0.5, 24.0),
-                    sigmaY: (blurSigma * band.sigmaFraction).clamp(0.5, 24.0),
-                  ),
+                  filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
                   child: const SizedBox.expand(),
                 ),
               ),
             ),
-          ),
-        scrimGradient,
-      ],
+            scrimGradient,
+          ],
+        );
+      },
     );
   }
 }

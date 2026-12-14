@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
 import 'package:watch2gether/ui/components/app_toast.dart';
+import 'package:watch2gether/ui/components/apple_controls.dart';
 import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
@@ -48,11 +49,10 @@ void main() {
     });
 
     test('AppMotion design engineering specifications adhere to heuristics', () {
-      // Emil Kowalski & Apple motion rules:
-      // Snappy micro-interactions (< 300ms)
-      expect(AppMotion.fast.inMilliseconds, lessThanOrEqualTo(200));
-      expect(AppMotion.normal.inMilliseconds, lessThanOrEqualTo(300));
-      expect(AppMotion.modal.inMilliseconds, lessThanOrEqualTo(300));
+      // Slower, expressive iOS fluid timing curves
+      expect(AppMotion.fast.inMilliseconds, lessThanOrEqualTo(320));
+      expect(AppMotion.normal.inMilliseconds, lessThanOrEqualTo(480));
+      expect(AppMotion.modal.inMilliseconds, lessThanOrEqualTo(550));
 
       // Ease out curves with smooth deceleration
       expect(AppMotion.easeOut, isA<Cubic>());
@@ -276,7 +276,7 @@ void main() {
       expect(desktopRects.videoRect.width, 116.0);
     });
 
-    testWidgets('FadedBlurAppBarBackground renders progressive BackdropFilter bands without ShaderMask', (WidgetTester tester) async {
+    testWidgets('FadedBlurAppBarBackground renders single-pass BackdropFilter without ShaderMask', (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme(),
@@ -304,8 +304,30 @@ void main() {
         of: find.byType(FadedBlurAppBarBackground),
         matching: find.byType(ShaderMask),
       );
-      expect(blurFinder, findsNWidgets(5));
+      expect(blurFinder, findsOneWidget);
       expect(shaderFinder, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AppleToggleSwitch toggles state on tap', (WidgetTester tester) async {
+      bool toggled = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => AppleToggleSwitch(
+                value: toggled,
+                onChanged: (val) => setState(() => toggled = val),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(AppleToggleSwitch));
+      await tester.pumpAndSettle();
+      expect(toggled, isTrue);
       expect(tester.takeException(), isNull);
     });
   });

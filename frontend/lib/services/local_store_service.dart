@@ -165,12 +165,8 @@ class LocalStoreService extends ChangeNotifier {
       if (savedUrl != null && savedUrl.isNotEmpty) {
         _companionBackendUrl = savedUrl;
       } else {
-        // Defaults: Localhost on Desktop, loopback/lan on Android
-        if (!kIsWeb && Platform.isWindows) {
-          _companionBackendUrl = 'http://127.0.0.1:8080';
-        } else {
-          _companionBackendUrl = 'http://10.0.2.2:8080';
-        }
+        // Embedded Go companion runs on loopback port 8080 across native platforms.
+        _companionBackendUrl = 'http://127.0.0.1:8080';
       }
       _meshDirectPort = prefs.getInt(_keyDirectMeshPort) ?? 8888;
 

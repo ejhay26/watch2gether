@@ -12,6 +12,7 @@ type VideoEngine struct {
 	archiveProvider *ArchiveProvider
 	featureProvider *TMDBFeatureProvider
 	castleProvider  *CastleProvider
+	vixsrcProvider  *VixSrcProvider
 	dahmerProvider  *DahmerProvider
 	trackedSources  *TrackedSourceRegistry
 }
@@ -21,6 +22,7 @@ func NewVideoEngine(tmdbKeys []string) *VideoEngine {
 		archiveProvider: NewArchiveProvider(),
 		featureProvider: NewTMDBFeatureProvider(tmdbKeys),
 		castleProvider:  NewCastleProvider(),
+		vixsrcProvider:  NewVixSrcProvider(tmdbKeys),
 		dahmerProvider:  NewDahmerProvider(tmdbKeys),
 		trackedSources:  NewTrackedSourceRegistry(),
 	}
@@ -36,13 +38,25 @@ func (e *VideoEngine) GetTrackedRegistry() *TrackedSourceRegistry {
 
 // GetServers generates distinct, dynamically labeled real providers & dub options for this media item.
 func (e *VideoEngine) GetServers(episodeID string, title string) ([]model.Server, error) {
-	return []model.Server{
+	return e.GetServersForContent(episodeID, title, true)
+}
+
+// GetServersForContent builds server options and omits HiAnime for non-anime films and series.
+func (e *VideoEngine) GetServersForContent(episodeID string, title string, includeAnime bool) ([]model.Server, error) {
+	servers := []model.Server{
 		{
 			ID:    fmt.Sprintf("%s-srv-castle", episodeID),
 			Name:  "Castle HD",
 			Flag:  "ALL",
 			Audio: "Multi-Audio • Fast CDN",
 			Badge: "Primary",
+		},
+		{
+			ID:    fmt.Sprintf("%s-srv-vixsrc", episodeID),
+			Name:  "VixSrc HD",
+			Flag:  "HD",
+			Audio: "Multi-Audio • Subtitles",
+			Badge: "HLS",
 		},
 		{
 			ID:    fmt.Sprintf("%s-srv-flixhq", episodeID),
@@ -58,13 +72,17 @@ func (e *VideoEngine) GetServers(episodeID string, title string) ([]model.Server
 			Audio: "BluRay / WebDL Direct",
 			Badge: "Direct",
 		},
-		{
+	}
+	if includeAnime {
+		servers = append(servers, model.Server{
 			ID:    fmt.Sprintf("%s-srv-hianime", episodeID),
 			Name:  "HiAnime",
 			Flag:  "JP",
 			Audio: "Anime Sub / Dub",
 			Badge: "Anime",
-		},
+		})
+	}
+	servers = append(servers, []model.Server{
 		{
 			ID:    fmt.Sprintf("%s-srv-dub-ja", episodeID),
 			Name:  "Japanese",
@@ -107,34 +125,37 @@ func (e *VideoEngine) GetServers(episodeID string, title string) ([]model.Server
 			Flag:  "IT",
 			Audio: "Italian audio",
 		},
-	}, nil
+	}...)
+	return servers, nil
 }
 
 func resolveServerPreference(serverSuffix string) (order []string, preferredLang string) {
 	s := strings.ToLower(strings.TrimSpace(serverSuffix))
 	switch s {
+	case "vixsrc":
+		return []string{"vixsrc", "dahmer", "castle", "flixhq"}, "en"
 	case "flixhq", "cypher", "2":
-		return []string{"flixhq", "castle", "dahmer"}, "en"
+		return []string{"flixhq", "vixsrc", "castle", "dahmer"}, "en"
 	case "dahmer", "breach", "3":
-		return []string{"dahmer", "castle", "flixhq"}, "en"
+		return []string{"dahmer", "vixsrc", "castle", "flixhq"}, "en"
 	case "neon", "vyse":
-		return []string{"castle", "dahmer", "flixhq"}, "en"
+		return []string{"castle", "vixsrc", "dahmer", "flixhq"}, "en"
 	case "dub-ja", "jett":
-		return []string{"castle", "flixhq", "dahmer"}, "ja"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "ja"
 	case "dub-es", "omen":
-		return []string{"castle", "flixhq", "dahmer"}, "es"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "es"
 	case "dub-hi", "fade":
-		return []string{"castle", "flixhq", "dahmer"}, "hi"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "hi"
 	case "dub-fr", "chamber":
-		return []string{"castle", "flixhq", "dahmer"}, "fr"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "fr"
 	case "dub-de", "killjoy":
-		return []string{"castle", "flixhq", "dahmer"}, "de"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "de"
 	case "dub-pt", "raze":
-		return []string{"castle", "flixhq", "dahmer"}, "pt"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "pt"
 	case "dub-it":
-		return []string{"castle", "flixhq", "dahmer"}, "it"
+		return []string{"castle", "vixsrc", "flixhq", "dahmer"}, "it"
 	default:
-		return []string{"castle", "flixhq", "dahmer"}, "en"
+		return []string{"castle", "vixsrc", "dahmer", "flixhq"}, "en"
 	}
 }
 
@@ -197,6 +218,16 @@ func (e *VideoEngine) GetStream(ctx context.Context, serverID string, title stri
 				}
 				if err != nil {
 					errs = append(errs, fmt.Sprintf("Castle: %v", err))
+				}
+
+			case "vixsrc":
+				res, err := e.vixsrcProvider.ResolveStream(ctx, mediaID, title, season, episode)
+				if err == nil && res != nil && len(res.Sources) > 0 {
+					e.trackedSources.RecordResolution(title, mediaID, "VixSrcProvider", res)
+					return res, nil
+				}
+				if err != nil {
+					errs = append(errs, fmt.Sprintf("VixSrc: %v", err))
 				}
 
 			case "flixhq":

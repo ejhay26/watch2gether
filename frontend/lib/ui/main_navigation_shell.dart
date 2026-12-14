@@ -93,6 +93,27 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
     return res ?? false;
   }
 
+  Widget _buildAnimatedTab({required int index, required Widget child}) {
+    final isActive = _currentIndex == index;
+    return IgnorePointer(
+      ignoring: !isActive,
+      child: TickerMode(
+        enabled: isActive,
+        child: AnimatedOpacity(
+          opacity: isActive ? 1.0 : 0.0,
+          duration: AppMotion.normal,
+          curve: AppMotion.easeOut,
+          child: AnimatedScale(
+            scale: isActive ? 1.0 : 0.985,
+            duration: AppMotion.normal,
+            curve: AppMotion.easeOut,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final playbackService = Provider.of<PlaybackService>(context);
@@ -146,14 +167,26 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
-          // Primary screen tabs with preserved state
-          IndexedStack(
-            index: _currentIndex,
+          // Primary screen tabs with preserved state and smooth Apple fade/scale transitions
+          Stack(
+            fit: StackFit.expand,
             children: [
-              HomeScreen(onNavigateHistory: () => setState(() => _currentIndex = 2)),
-              ExploreScreen(searchFocusNode: _exploreSearchFocus),
-              HistoryScreen(onNavigateHome: () => setState(() => _currentIndex = 0)),
-              const SettingsScreen(),
+              _buildAnimatedTab(
+                index: 0,
+                child: HomeScreen(onNavigateHistory: () => setState(() => _currentIndex = 2)),
+              ),
+              _buildAnimatedTab(
+                index: 1,
+                child: ExploreScreen(searchFocusNode: _exploreSearchFocus),
+              ),
+              _buildAnimatedTab(
+                index: 2,
+                child: HistoryScreen(onNavigateHome: () => setState(() => _currentIndex = 0)),
+              ),
+              _buildAnimatedTab(
+                index: 3,
+                child: const SettingsScreen(),
+              ),
             ],
           ),
 

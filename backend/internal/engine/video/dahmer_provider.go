@@ -7,12 +7,63 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ejhay26/watch2gether/backend/internal/model"
 )
+
+var reDahmerSize = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*(gb|mb|tb)`)
+
+func parseDahmerSizeGB(text string) float64 {
+	m := reDahmerSize.FindStringSubmatch(text)
+	if len(m) < 3 {
+		return 0
+	}
+	val, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0
+	}
+	switch strings.ToLower(m[2]) {
+	case "mb":
+		return val / 1024.0
+	case "tb":
+		return val * 1024.0
+	default:
+		return val
+	}
+}
+
+func dahmerStreamPriority(name, title string) (rank int, sizeGB float64) {
+	combined := strings.ToLower(name + " " + title)
+	sizeGB = parseDahmerSizeGB(combined)
+	isRemux := strings.Contains(combined, "remux")
+	isHuge := sizeGB >= 20.0
+	is1080 := strings.Contains(combined, "1080p")
+	is720 := strings.Contains(combined, "720p")
+	is4k := strings.Contains(combined, "2160p") || strings.Contains(combined, "4k")
+
+	switch {
+	case is1080 && !isHuge && !isRemux:
+		return 0, sizeGB
+	case is720 && !isHuge && !isRemux:
+		return 1, sizeGB
+	case is1080 && !isRemux:
+		return 2, sizeGB
+	case is4k && !isHuge && !isRemux:
+		return 3, sizeGB
+	case !isHuge && !isRemux:
+		return 4, sizeGB
+	case !isRemux:
+		return 5, sizeGB
+	default:
+		return 6, sizeGB
+	}
+}
 
 // DahmerProvider resolves direct 1080p BluRay/WEB-DL MKV/MP4 streams via Stremio-style IMDb lookup.
 type DahmerProvider struct {
@@ -137,7 +188,7 @@ func (p *DahmerProvider) ResolveDirectStream(ctx context.Context, mediaID, title
 	}
 
 	apiKey := p.apiKeys[0]
-	rawCfg := fmt.Sprintf("https://a.111477.xyz/:A11::tmdb=%s::limit=3", apiKey)
+	rawCfg := fmt.Sprintf("https://a.111477.xyz/:A11::tmdb=%s::limit=8", apiKey)
 	tag := base64.StdEncoding.EncodeToString([]byte(rawCfg))
 
 	var endpoint string
@@ -178,11 +229,24 @@ func (p *DahmerProvider) ResolveDirectStream(ctx context.Context, mediaID, title
 		return nil, fmt.Errorf("dahmer: 0 streams for %s", imdbID)
 	}
 
+	// Prioritize fast, lightweight 1080p/720p streams (<20 GB) ahead of multi-dozen GB 4K remuxes.
+	sort.SliceStable(stremio.Streams, func(i, j int) bool {
+		ri, si := dahmerStreamPriority(stremio.Streams[i].Name, stremio.Streams[i].Title)
+		rj, sj := dahmerStreamPriority(stremio.Streams[j].Name, stremio.Streams[j].Title)
+		if ri != rj {
+			return ri < rj
+		}
+		if si > 0 && sj > 0 && si != sj {
+			return si < sj
+		}
+		return false
+	})
+
 	var sources []model.Source
 	var lastProbeErr error
 	checked := 0
 	for _, s := range stremio.Streams {
-		if checked >= 3 {
+		if len(sources) >= 3 || checked >= 5 {
 			break
 		}
 		if strings.TrimSpace(s.URL) == "" {

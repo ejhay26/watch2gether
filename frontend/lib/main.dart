@@ -14,6 +14,7 @@ import 'services/p2p_mesh_service.dart';
 import 'services/room_service.dart';
 import 'services/playback_service.dart';
 import 'services/settings_service.dart';
+import 'ui/components/apple_controls.dart';
 import 'ui/splash/splash_loading_screen.dart';
 
 void main() async {
@@ -34,6 +35,7 @@ void main() async {
         size: Size(1280, 720),
         minimumSize: Size(800, 500),
         center: true,
+        backgroundColor: Colors.black,
         title: 'Tomo',
       ),
       () async {
@@ -68,6 +70,7 @@ class Watch2GetherApp extends StatelessWidget {
       title: 'Tomo',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme(),
+      scrollBehavior: const AppleScrollBehavior(),
       home: const SplashLoadingScreen(),
     );
   }
