@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart' hide SubtitleTrack;
 import '../../services/settings_service.dart';
+import '../components/liquid_glass.dart';
 import 'player_settings_modal.dart';
 
 class DesktopHUD extends StatefulWidget {
@@ -173,68 +174,54 @@ class _DesktopHUDState extends State<DesktopHUD> {
   }
 
   void _showMobileSettingsSheet(BuildContext context) {
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       builder: (ctx) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header handle
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Quality tile
-                if (widget.streamResult != null && widget.streamResult!.sources.isNotEmpty)
-                  ListTile(
-                    leading: const Icon(Icons.tune_rounded, color: AppColors.accent),
-                    title: const Text('Video Quality', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    subtitle: Text(widget.currentQuality, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _showQualitySubSheet(context);
-                    },
-                  ),
-
-                // Audio Dub tile
+        final palette = AppColors.of(ctx);
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Quality tile
+              if (widget.streamResult != null && widget.streamResult!.sources.isNotEmpty)
                 ListTile(
-                  leading: const Icon(Icons.audiotrack_rounded, color: AppColors.accent),
-                  title: const Text('Audio Dub / Language', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: Text(widget.currentAudioTrack, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                  leading: const Icon(Icons.tune_rounded, color: AppColors.accentBright),
+                  title: Text('Video Quality', style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold)),
+                  subtitle: Text(widget.currentQuality, style: TextStyle(color: palette.textSecondary, fontSize: 12)),
+                  trailing: Icon(Icons.chevron_right_rounded, color: palette.iconMuted),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _showAudioSubSheet(context);
+                    _showQualitySubSheet(context);
                   },
                 ),
 
-                // Subtitles tile
-                ListTile(
-                  leading: const Icon(Icons.subtitles_rounded, color: AppColors.accent),
-                  title: const Text('Subtitles / Captions', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                  subtitle: Text(widget.currentSubtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _showSubtitleSubSheet(context);
-                  },
-                ),
-              ],
-            ),
+              // Audio Dub tile
+              ListTile(
+                leading: const Icon(Icons.audiotrack_rounded, color: AppColors.accentBright),
+                title: Text('Audio Dub / Language', style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold)),
+                subtitle: Text(widget.currentAudioTrack, style: TextStyle(color: palette.textSecondary, fontSize: 12)),
+                trailing: Icon(Icons.chevron_right_rounded, color: palette.iconMuted),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showAudioSubSheet(context);
+                },
+              ),
+
+              // Subtitles tile
+              ListTile(
+                leading: const Icon(Icons.subtitles_rounded, color: AppColors.accentBright),
+                title: Text('Subtitles / Captions', style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold)),
+                subtitle: Text(widget.currentSubtitle, style: TextStyle(color: palette.textSecondary, fontSize: 12)),
+                trailing: Icon(Icons.chevron_right_rounded, color: palette.iconMuted),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showSubtitleSubSheet(context);
+                },
+              ),
+            ],
           ),
         );
       },
@@ -243,32 +230,70 @@ class _DesktopHUDState extends State<DesktopHUD> {
 
   void _showQualitySubSheet(BuildContext context) {
     if (widget.streamResult == null || widget.streamResult!.sources.isEmpty) return;
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       builder: (ctx) {
-        return SafeArea(
+        final palette = AppColors.of(ctx);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text('Select Quality', style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            ...widget.streamResult!.sources.map((src) {
+              final isSelected = src.quality == widget.currentQuality || (widget.currentQuality == 'Auto' && src == widget.streamResult!.sources.first);
+              return ListTile(
+                leading: Icon(
+                  isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  color: isSelected ? AppColors.accentBright : palette.iconMuted,
+                ),
+                title: Text(src.quality, style: TextStyle(color: isSelected ? AppColors.accentBright : palette.textPrimary, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  widget.onSelectQuality?.call(src);
+                },
+              );
+            }),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showAudioSubSheet(BuildContext context) {
+    final tracks = widget.availableAudioTracks.isNotEmpty
+        ? widget.availableAudioTracks
+        : ['Audio 1: English (Stereo)', 'Audio 2: Multi-Audio'];
+    showAppGlassSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      builder: (ctx) {
+        final palette = AppColors.of(ctx);
+        return SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('Select Quality', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('Select Audio Track', style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold)),
               ),
-              ...widget.streamResult!.sources.map((src) {
-                final isSelected = src.quality == widget.currentQuality || (widget.currentQuality == 'Auto' && src == widget.streamResult!.sources.first);
+              ...tracks.map((track) {
+                final isSelected = track == widget.currentAudioTrack || (widget.currentAudioTrack == 'Default' && track.contains('1'));
                 return ListTile(
                   leading: Icon(
                     isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                    color: isSelected ? AppColors.accentBright : Colors.white38,
+                    color: isSelected ? AppColors.accentBright : palette.iconMuted,
                   ),
-                  title: Text(src.quality, style: TextStyle(color: isSelected ? AppColors.accentBright : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                  title: Text(track, style: TextStyle(color: isSelected ? AppColors.accentBright : palette.textPrimary, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
                   onTap: () {
                     Navigator.pop(ctx);
-                    widget.onSelectQuality?.call(src);
+                    widget.onSelectAudioTrack?.call(track);
                   },
                 );
               }),
@@ -279,84 +304,40 @@ class _DesktopHUDState extends State<DesktopHUD> {
     );
   }
 
-  void _showAudioSubSheet(BuildContext context) {
-    final tracks = widget.availableAudioTracks.isNotEmpty
-        ? widget.availableAudioTracks
-        : ['Audio 1: English (Stereo)', 'Audio 2: Multi-Audio'];
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Select Audio Track', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
-                ...tracks.map((track) {
-                  final isSelected = track == widget.currentAudioTrack || (widget.currentAudioTrack == 'Default' && track.contains('1'));
-                  return ListTile(
-                    leading: Icon(
-                      isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                      color: isSelected ? AppColors.accentBright : Colors.white38,
-                    ),
-                    title: Text(track, style: TextStyle(color: isSelected ? AppColors.accentBright : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      widget.onSelectAudioTrack?.call(track);
-                    },
-                  );
-                }),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   void _showSubtitleSubSheet(BuildContext context) {
     final subs = widget.availableSubtitles.isNotEmpty
         ? widget.availableSubtitles
         : ['Off', 'English [CC]', 'Spanish', 'French', 'German'];
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       builder: (ctx) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Select Subtitles', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                ),
-                ...subs.map((s) {
-                  final isSelected = s == widget.currentSubtitle || (widget.currentSubtitle == 'Off' && s == 'Off');
-                  return ListTile(
-                    leading: Icon(
-                      isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                      color: isSelected ? AppColors.accentBright : Colors.white38,
-                    ),
-                    title: Text(s, style: TextStyle(color: isSelected ? AppColors.accentBright : Colors.white, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      widget.onSelectSubtitle?.call(s);
-                    },
-                  );
-                }),
-              ],
-            ),
+        final palette = AppColors.of(ctx);
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('Select Subtitles', style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              ...subs.map((s) {
+                final isSelected = s == widget.currentSubtitle || (widget.currentSubtitle == 'Off' && s == 'Off');
+                return ListTile(
+                  leading: Icon(
+                    isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                    color: isSelected ? AppColors.accentBright : palette.iconMuted,
+                  ),
+                  title: Text(s, style: TextStyle(color: isSelected ? AppColors.accentBright : palette.textPrimary, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    widget.onSelectSubtitle?.call(s);
+                  },
+                );
+              }),
+            ],
           ),
         );
       },

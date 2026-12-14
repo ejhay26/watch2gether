@@ -157,8 +157,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: topPad + 24,
-              sigma: 20.0,
+              topExtent: topPad + 64,
+              sigma: 18.0,
+              edgeIntensity: 0.08,
               child: SafeArea(
                 bottom: false,
                 child: Column(

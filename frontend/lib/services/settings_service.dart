@@ -20,6 +20,15 @@ class SettingsService extends ChangeNotifier {
   static const String _keySubDelaySeconds = 'settings_sub_delay_seconds';
   static const String _keyAutoPipEnabled = 'settings_auto_pip_enabled';
   static const String _keyDarkMode = 'settings_dark_mode';
+  static const String _keyLgBlur = 'settings_lg_blur';
+  static const String _keyLgDepth = 'settings_lg_depth';
+  static const String _keyLgDispersion = 'settings_lg_dispersion';
+  static const String _keyLgMagnification = 'settings_lg_magnification';
+
+  static const double defaultLiquidGlassBlur = 2.2;
+  static const double defaultLiquidGlassDepth = 1.26;
+  static const double defaultLiquidGlassDispersion = 2.4;
+  static const double defaultLiquidGlassMagnification = 1.04;
 
   UiSurfaceStyle _surfaceStyle = UiSurfaceStyle.frosted;
   bool _autoSyncParty = true;
@@ -36,6 +45,10 @@ class SettingsService extends ChangeNotifier {
   double _subtitleDelaySeconds = 0.0;
   bool _autoPipEnabled = true;
   bool _darkMode = true;
+  double _liquidGlassBlur = defaultLiquidGlassBlur;
+  double _liquidGlassDepth = defaultLiquidGlassDepth;
+  double _liquidGlassDispersion = defaultLiquidGlassDispersion;
+  double _liquidGlassMagnification = defaultLiquidGlassMagnification;
   bool _isLoaded = false;
 
   UiSurfaceStyle get surfaceStyle => _surfaceStyle;
@@ -56,17 +69,37 @@ class SettingsService extends ChangeNotifier {
   double get subtitleDelaySeconds => _subtitleDelaySeconds;
   bool get autoPipEnabled => _autoPipEnabled;
   bool get darkMode => _darkMode;
+  double get liquidGlassBlur => _liquidGlassBlur;
+  double get liquidGlassDepth => _liquidGlassDepth;
+  double get liquidGlassDispersion => _liquidGlassDispersion;
+  double get liquidGlassMagnification => _liquidGlassMagnification;
   bool get isLoaded => _isLoaded;
 
   SettingsService({
     bool? initialDarkMode,
     UiSurfaceStyle? initialSurfaceStyle,
+    double? initialLiquidGlassBlur,
+    double? initialLiquidGlassDepth,
+    double? initialLiquidGlassDispersion,
+    double? initialLiquidGlassMagnification,
   }) {
     if (initialDarkMode != null) {
       _darkMode = initialDarkMode;
     }
     if (initialSurfaceStyle != null) {
       _surfaceStyle = initialSurfaceStyle;
+    }
+    if (initialLiquidGlassBlur != null) {
+      _liquidGlassBlur = initialLiquidGlassBlur.clamp(0.0, 10.0);
+    }
+    if (initialLiquidGlassDepth != null) {
+      _liquidGlassDepth = initialLiquidGlassDepth.clamp(1.0, 1.5);
+    }
+    if (initialLiquidGlassDispersion != null) {
+      _liquidGlassDispersion = initialLiquidGlassDispersion.clamp(0.0, 8.0);
+    }
+    if (initialLiquidGlassMagnification != null) {
+      _liquidGlassMagnification = initialLiquidGlassMagnification.clamp(1.0, 1.15);
     }
     _loadSettings();
   }
@@ -93,6 +126,11 @@ class SettingsService extends ChangeNotifier {
       _subtitleDelaySeconds = prefs.getDouble(_keySubDelaySeconds) ?? 0.0;
       _autoPipEnabled = prefs.getBool(_keyAutoPipEnabled) ?? true;
       _darkMode = prefs.getBool(_keyDarkMode) ?? true;
+      _liquidGlassBlur = (prefs.getDouble(_keyLgBlur) ?? defaultLiquidGlassBlur).clamp(0.0, 10.0);
+      _liquidGlassDepth = (prefs.getDouble(_keyLgDepth) ?? defaultLiquidGlassDepth).clamp(1.0, 1.5);
+      _liquidGlassDispersion = (prefs.getDouble(_keyLgDispersion) ?? defaultLiquidGlassDispersion).clamp(0.0, 8.0);
+      _liquidGlassMagnification =
+          (prefs.getDouble(_keyLgMagnification) ?? defaultLiquidGlassMagnification).clamp(1.0, 1.15);
       _isLoaded = true;
       notifyListeners();
 
@@ -123,6 +161,10 @@ class SettingsService extends ChangeNotifier {
         _subtitleDelaySeconds = remote.subtitleDelaySeconds;
         _autoPipEnabled = remote.autoPipEnabled;
         _darkMode = remote.darkMode;
+        _liquidGlassBlur = remote.liquidGlassBlur.clamp(0.0, 10.0);
+        _liquidGlassDepth = remote.liquidGlassDepth.clamp(1.0, 1.5);
+        _liquidGlassDispersion = remote.liquidGlassDispersion.clamp(0.0, 8.0);
+        _liquidGlassMagnification = remote.liquidGlassMagnification.clamp(1.0, 1.15);
 
         // Cache locally
         final prefs = await SharedPreferences.getInstance();
@@ -142,6 +184,10 @@ class SettingsService extends ChangeNotifier {
         await prefs.setDouble(_keySubDelaySeconds, _subtitleDelaySeconds);
         await prefs.setBool(_keyAutoPipEnabled, _autoPipEnabled);
         await prefs.setBool(_keyDarkMode, _darkMode);
+        await prefs.setDouble(_keyLgBlur, _liquidGlassBlur);
+        await prefs.setDouble(_keyLgDepth, _liquidGlassDepth);
+        await prefs.setDouble(_keyLgDispersion, _liquidGlassDispersion);
+        await prefs.setDouble(_keyLgMagnification, _liquidGlassMagnification);
 
         notifyListeners();
       }
@@ -294,6 +340,57 @@ class SettingsService extends ChangeNotifier {
     _pushToRemote();
   }
 
+  Future<void> setLiquidGlassBlur(double value) async {
+    final clamped = ((value * 10).round() / 10.0).clamp(0.0, 10.0);
+    if (_liquidGlassBlur == clamped) return;
+    _liquidGlassBlur = clamped;
+    notifyListeners();
+    await _persistDouble(_keyLgBlur, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> setLiquidGlassDepth(double value) async {
+    final clamped = ((value * 100).round() / 100.0).clamp(1.0, 1.5);
+    if (_liquidGlassDepth == clamped) return;
+    _liquidGlassDepth = clamped;
+    notifyListeners();
+    await _persistDouble(_keyLgDepth, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> setLiquidGlassDispersion(double value) async {
+    final clamped = ((value * 10).round() / 10.0).clamp(0.0, 8.0);
+    if (_liquidGlassDispersion == clamped) return;
+    _liquidGlassDispersion = clamped;
+    notifyListeners();
+    await _persistDouble(_keyLgDispersion, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> setLiquidGlassMagnification(double value) async {
+    final clamped = ((value * 100).round() / 100.0).clamp(1.0, 1.15);
+    if (_liquidGlassMagnification == clamped) return;
+    _liquidGlassMagnification = clamped;
+    notifyListeners();
+    await _persistDouble(_keyLgMagnification, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> resetLiquidGlassDefaults() async {
+    _liquidGlassBlur = defaultLiquidGlassBlur;
+    _liquidGlassDepth = defaultLiquidGlassDepth;
+    _liquidGlassDispersion = defaultLiquidGlassDispersion;
+    _liquidGlassMagnification = defaultLiquidGlassMagnification;
+    notifyListeners();
+    await Future.wait([
+      _persistDouble(_keyLgBlur, _liquidGlassBlur),
+      _persistDouble(_keyLgDepth, _liquidGlassDepth),
+      _persistDouble(_keyLgDispersion, _liquidGlassDispersion),
+      _persistDouble(_keyLgMagnification, _liquidGlassMagnification),
+    ]);
+    _pushToRemote();
+  }
+
   Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -326,6 +423,10 @@ class SettingsService extends ChangeNotifier {
       subtitleDelaySeconds: _subtitleDelaySeconds,
       autoPipEnabled: _autoPipEnabled,
       darkMode: _darkMode,
+      liquidGlassBlur: _liquidGlassBlur,
+      liquidGlassDepth: _liquidGlassDepth,
+      liquidGlassDispersion: _liquidGlassDispersion,
+      liquidGlassMagnification: _liquidGlassMagnification,
     );
     ApiService().saveUserSettings(model);
   }

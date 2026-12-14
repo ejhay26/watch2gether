@@ -753,20 +753,24 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isChatOpen = false;
         _isEpisodesOpen = false;
       });
-      showModalBottomSheet(
+      showAppGlassSheet<void>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (sheetCtx) => FractionallySizedBox(
-          heightFactor: 0.70,
-          child: _buildPlayerSettingsModalWidget(
-            tab: tab,
-            isBottomSheet: true,
-            onSelectServer: (srv) {
-              Navigator.of(sheetCtx).pop();
-              _loadServerAndStream(srv);
-            },
-            onClose: () => Navigator.of(sheetCtx).pop(),
+        grabber: true,
+        padding: EdgeInsets.zero,
+        builder: (sheetCtx) => Theme(
+          data: AppTheme.darkTheme(),
+          child: SizedBox(
+            height: MediaQuery.of(sheetCtx).size.height * 0.68,
+            child: _buildPlayerSettingsModalWidget(
+              tab: tab,
+              isBottomSheet: true,
+              onSelectServer: (srv) {
+                Navigator.of(sheetCtx).pop();
+                _loadServerAndStream(srv);
+              },
+              onClose: () => Navigator.of(sheetCtx).pop(),
+            ),
           ),
         ),
       );
@@ -854,18 +858,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _showCastDialog() {
     final searcher = DLNAManager();
     final needsVirtualRotate = !_isDesktop && _isFullscreen;
-    showDialog(
+    showAppGlassDialog<void>(
       context: context,
       builder: (ctx) => RotatedBox(
         quarterTurns: needsVirtualRotate ? 1 : 0,
-        child: _CastTvDialog(
-          searcher: searcher,
-          streamUrl: _currentStreamUrl,
-          title: _currentTitle,
-          onCastStarted: (tvName) {
-            _player.pause();
-            AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
-          },
+        child: Theme(
+          data: AppTheme.darkTheme(),
+          child: _CastTvDialog(
+            searcher: searcher,
+            streamUrl: _currentStreamUrl,
+            title: _currentTitle,
+            onCastStarted: (tvName) {
+              _player.pause();
+              AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
+            },
+          ),
         ),
       ),
     );
@@ -2334,20 +2341,22 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _openMobileChatSheet(RoomService roomService) {
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      grabber: true,
+      padding: EdgeInsets.zero,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.65,
-          child: RoomChatDrawer(
-            roomService: roomService,
-            onClose: () => Navigator.pop(ctx),
+        child: Theme(
+          data: AppTheme.darkTheme(),
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.62,
+            child: RoomChatDrawer(
+              roomService: roomService,
+              embeddedInSheet: true,
+              onClose: () => Navigator.pop(ctx),
+            ),
           ),
         ),
       ),
@@ -2720,65 +2729,64 @@ class _PlayerScreenState extends State<PlayerScreen>
     bool playForParty = false;
 
     if (roomService.isInParty) {
-      final shouldParty = await showDialog<bool>(
+      final shouldParty = await showAppGlassDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
-          title: Text('Switch to "${item.title}"?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-          content: Text(
-            'You are currently watching "$_currentTitle". Switch for the whole party or watch alone?',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('Keep Watching', style: TextStyle(color: Colors.white54)),
+        builder: (ctx) => Theme(
+          data: AppTheme.darkTheme(),
+          child: buildAppAlertDialog(
+            context: ctx,
+            title: Text('Switch to "${item.title}"?'),
+            content: Text(
+              'You are currently watching "$_currentTitle". Switch for the whole party or watch alone?',
             ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Watch Alone', style: TextStyle(color: Colors.white70)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            actions: [
+              buildAppDialogAction(
+                context: ctx,
+                label: 'Keep Watching',
+                onPressed: () => Navigator.of(ctx).pop(null),
               ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Play for Party', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
+              buildAppDialogAction(
+                context: ctx,
+                label: 'Watch Alone',
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+              buildAppDialogAction(
+                context: ctx,
+                label: 'Play for Party',
+                isPrimary: true,
+                onPressed: () => Navigator.of(ctx).pop(true),
+              ),
+            ],
+          ),
         ),
       );
       if (shouldParty == null) return;
       playForParty = shouldParty;
     } else {
-      final confirmSwitch = await showDialog<bool>(
+      final confirmSwitch = await showAppGlassDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
-          title: const Text('Switch video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-          content: Text(
-            'You are currently watching "$_currentTitle". Switch to "${item.title}"?',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Keep Watching', style: TextStyle(color: Colors.white70)),
+        builder: (ctx) => Theme(
+          data: AppTheme.darkTheme(),
+          child: buildAppAlertDialog(
+            context: ctx,
+            title: const Text('Switch video?'),
+            content: Text(
+              'You are currently watching "$_currentTitle". Switch to "${item.title}"?',
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            actions: [
+              buildAppDialogAction(
+                context: ctx,
+                label: 'Keep Watching',
+                onPressed: () => Navigator.of(ctx).pop(false),
               ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Switch Video', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
+              buildAppDialogAction(
+                context: ctx,
+                label: 'Switch Video',
+                isPrimary: true,
+                onPressed: () => Navigator.of(ctx).pop(true),
+              ),
+            ],
+          ),
         ),
       );
       if (confirmSwitch != true) return;
@@ -3609,7 +3617,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                     opacity: barReveal,
                     child: LiquidGlassCard(
                       borderRadius: 18,
-                      blurSigma: 14,
                       height: targets.barHeight,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(targets.thumbWidth + 14, 10, 16, 10),
@@ -3850,15 +3857,12 @@ class _CastTvDialogState extends State<_CastTvDialog> {
   @override
   Widget build(BuildContext context) {
     final entries = _devices.entries.toList();
-    return AlertDialog(
-      backgroundColor: AppColors.surfaceElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: AppColors.surfaceBorder),
-      ),
+    return buildAppAlertDialog(
+      context: context,
+      width: 340,
       title: Row(
         children: [
-          const Icon(Icons.cast_connected_rounded, color: AppColors.accent, size: 22),
+          const Icon(Icons.cast_connected_rounded, color: AppColors.accentBright, size: 22),
           const SizedBox(width: 10),
           const Expanded(
             child: Text('Cast to TV', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
@@ -3867,101 +3871,101 @@ class _CastTvDialogState extends State<_CastTvDialog> {
             const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright),
             ),
         ],
       ),
-      content: SizedBox(
-        width: 340,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!kIsWeb && Platform.isMacOS)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
-                ),
-                child: const Text(
-                  'macOS Tip: You can also use Control Center → Screen Mirroring / AirPlay for Apple TV.',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!kIsWeb && Platform.isMacOS)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
               ),
-            if (entries.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  _scanning
-                      ? 'Scanning local Wi-Fi for Smart TVs & DLNA receivers...'
-                      : 'No DLNA TVs found on Wi-Fi. Make sure your TV is on the same network.',
-                  style: const TextStyle(color: Colors.white60, fontSize: 13),
-                ),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 240),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: entries.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (ctx, idx) {
-                    final key = entries[idx].key;
-                    final dev = entries[idx].value;
-                    final name = dev.info.friendlyName.isNotEmpty ? dev.info.friendlyName : key;
-                    final isConnecting = _connectingId == key;
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.white10),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.tv_rounded, color: AppColors.accent, size: 20),
-                        title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
-                        subtitle: Text(dev.info.deviceType, style: const TextStyle(color: Colors.white38, fontSize: 11), overflow: TextOverflow.ellipsis),
-                        trailing: isConnecting
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
-                            : const Icon(Icons.play_arrow_rounded, color: Colors.white70),
-                        onTap: isConnecting
-                            ? null
-                            : () async {
-                                setState(() => _connectingId = key);
-                                try {
-                                  await dev.setUrl(widget.streamUrl, title: widget.title);
-                                  await dev.play();
-                                  if (ctx.mounted) Navigator.of(ctx).pop();
-                                  widget.onCastStarted(name);
-                                } catch (e) {
-                                  if (mounted) {
-                                    setState(() => _connectingId = null);
-                                    AppToast.show(context, 'Cast failed: $e', type: ToastType.error);
-                                  }
+              child: const Text(
+                'macOS Tip: You can also use Control Center -> Screen Mirroring / AirPlay for Apple TV.',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+          if (entries.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                _scanning
+                    ? 'Scanning local Wi-Fi for Smart TVs & DLNA receivers...'
+                    : 'No DLNA TVs found on Wi-Fi. Make sure your TV is on the same network.',
+                style: const TextStyle(color: Colors.white60, fontSize: 13),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: entries.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (ctx, idx) {
+                  final key = entries[idx].key;
+                  final dev = entries[idx].value;
+                  final name = dev.info.friendlyName.isNotEmpty ? dev.info.friendlyName : key;
+                  final isConnecting = _connectingId == key;
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.white10),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.tv_rounded, color: AppColors.accentBright, size: 20),
+                      title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      subtitle: Text(dev.info.deviceType, style: const TextStyle(color: Colors.white38, fontSize: 11), overflow: TextOverflow.ellipsis),
+                      trailing: isConnecting
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright))
+                          : const Icon(Icons.play_arrow_rounded, color: Colors.white70),
+                      onTap: isConnecting
+                          ? null
+                          : () async {
+                              setState(() => _connectingId = key);
+                              try {
+                                await dev.setUrl(widget.streamUrl, title: widget.title);
+                                await dev.play();
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                                widget.onCastStarted(name);
+                              } catch (e) {
+                                if (mounted) {
+                                  setState(() => _connectingId = null);
+                                  AppToast.show(context, 'Cast failed: $e', type: ToastType.error);
                                 }
-                              },
-                      ),
-                    );
-                  },
-                ),
+                              }
+                            },
+                    ),
+                  );
+                },
               ),
-          ],
-        ),
+            ),
+        ],
       ),
       actions: [
-        TextButton(
+        buildAppDialogAction(
+          context: context,
+          label: 'Rescan',
+          isPrimary: true,
           onPressed: () {
             setState(() => _scanning = true);
             _startScan();
           },
-          child: const Text('Rescan', style: TextStyle(color: AppColors.accentBright)),
         ),
-        TextButton(
+        buildAppDialogAction(
+          context: context,
+          label: 'Close',
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close', style: TextStyle(color: Colors.white54)),
         ),
       ],
     );

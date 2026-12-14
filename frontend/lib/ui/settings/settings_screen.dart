@@ -358,8 +358,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: topPad + 24,
-              sigma: 20.0,
+              topExtent: topPad + 68,
+              sigma: 18.0,
+              edgeIntensity: 0.08,
               child: SafeArea(
                 top: false,
                 bottom: false,
@@ -412,7 +413,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 20),
 
                 // 1. Peer Identity & Local Sovereignty Card
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -538,7 +539,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // 2. Section: Mesh Network & P2P Topology
                 _buildSectionHeader('Mesh Network & Companion Node'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Column(
@@ -625,7 +626,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // 3. Section: Persistent Circles (Linked Devices & Friends)
                 _buildSectionHeader('Persistent Circles (Device Groupings)'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -736,7 +737,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (isDesktop) ...[
                   _buildSectionHeader('Desktop & Display Options'),
                   const SizedBox(height: 10),
-                  LiquidGlassCard(
+                  AppleGroupedContainer(
                     borderRadius: 18,
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
@@ -767,7 +768,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (isMobile) ...[
                   _buildSectionHeader('Mobile & Picture-in-Picture'),
                   const SizedBox(height: 10),
-                  LiquidGlassCard(
+                  AppleGroupedContainer(
                     borderRadius: 18,
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Column(
@@ -829,7 +830,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // 4.5 Section: Appearance & Visual Style
                 _buildSectionHeader('Appearance'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
@@ -848,7 +849,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             );
                           }
                           return ThemeSwitcher.withTheme(
-                            clipper: const ThemeSwitcherCircleClipper(),
+                            clipper: const TopRightThemeCircleClipper(),
                             builder: (switchCtx, switcher, _) => _buildToggleTile(
                               icon: Icons.dark_mode_rounded,
                               iconColor: palette.accentBright,
@@ -868,6 +869,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       Divider(color: palette.divider, height: 1, indent: 56),
                       _buildSurfaceStyleSelector(settings, palette),
+                      AnimatedSize(
+                        duration: AppMotion.fast,
+                        curve: AppMotion.easeOut,
+                        child: settings.surfaceStyle == UiSurfaceStyle.liquidGlass
+                            ? _buildLiquidGlassTuningSection(settings, palette)
+                            : const SizedBox.shrink(),
+                      ),
                     ],
                   ),
                 ),
@@ -876,7 +884,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // 5. Section: Playback Preferences
                 _buildSectionHeader('Playback'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
@@ -956,7 +964,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // App Updates & Live Source Patches
                 _buildSectionHeader('App Updates & Live Sources'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: AppRadii.lg,
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
@@ -1237,20 +1245,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               );
 
-              if (style == UiSurfaceStyle.liquidGlass) {
-                return LiquidGlassCard(
-                  width: barWidth,
-                  height: 38,
-                  borderRadius: 19,
-                  blurSigma: 8.0,
-                  blurBackdrop: true,
-                  interactiveFlex: true,
-                  forceSurfaceStyle: UiSurfaceStyle.liquidGlass,
-                  padding: const EdgeInsets.all(3),
-                  child: trackContent,
-                );
-              }
-
               return Container(
                 width: barWidth,
                 height: 38,
@@ -1258,11 +1252,150 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 decoration: BoxDecoration(
                   color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(19),
-                  border: Border.all(color: palette.surfaceBorder),
+                  border: style == UiSurfaceStyle.solid ? Border.all(color: palette.surfaceBorder) : null,
                 ),
                 child: trackContent,
               );
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiquidGlassTuningSection(SettingsService settings, AppPalette palette) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Divider(color: palette.divider, height: 1, indent: 56),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: palette.accentBright.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.blur_on_rounded, color: palette.accentBright, size: 20),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Liquid Glass Optics',
+                          style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          'Tune blur, depth refraction, fringe, and lens zoom live.',
+                          style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      settings.resetLiquidGlassDefaults();
+                    },
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: palette.accentBright,
+                    ),
+                    child: const Text('Reset', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _buildGlassTuningSliderRow(
+                palette: palette,
+                label: 'Glass Blur',
+                valueText: settings.liquidGlassBlur.toStringAsFixed(1),
+                value: settings.liquidGlassBlur,
+                min: 0.0,
+                max: 10.0,
+                divisions: 20,
+                onChanged: settings.setLiquidGlassBlur,
+              ),
+              _buildGlassTuningSliderRow(
+                palette: palette,
+                label: 'Refraction Depth',
+                valueText: '${settings.liquidGlassDepth.toStringAsFixed(2)}x',
+                value: settings.liquidGlassDepth,
+                min: 1.0,
+                max: 1.5,
+                divisions: 25,
+                onChanged: settings.setLiquidGlassDepth,
+              ),
+              _buildGlassTuningSliderRow(
+                palette: palette,
+                label: 'Chromatic Dispersion',
+                valueText: settings.liquidGlassDispersion.toStringAsFixed(1),
+                value: settings.liquidGlassDispersion,
+                min: 0.0,
+                max: 8.0,
+                divisions: 16,
+                onChanged: settings.setLiquidGlassDispersion,
+              ),
+              _buildGlassTuningSliderRow(
+                palette: palette,
+                label: 'Lens Magnification',
+                valueText: '${settings.liquidGlassMagnification.toStringAsFixed(2)}x',
+                value: settings.liquidGlassMagnification,
+                min: 1.0,
+                max: 1.15,
+                divisions: 15,
+                onChanged: settings.setLiquidGlassMagnification,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGlassTuningSliderRow({
+    required AppPalette palette,
+    required String label,
+    required String valueText,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double> onChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: TextStyle(color: palette.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                valueText,
+                style: TextStyle(color: palette.accentBright, fontSize: 12.5, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          AppleSlider(
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChanged: onChanged,
           ),
         ],
       ),

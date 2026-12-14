@@ -2,6 +2,7 @@
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/auth_service.dart';
+import '../components/liquid_glass.dart';
 
 class AuthModal extends StatefulWidget {
   final String? promptMessage;
@@ -14,9 +15,9 @@ class AuthModal extends StatefulWidget {
   });
 
   static Future<bool> show(BuildContext context, {String? promptMessage}) async {
-    final res = await showDialog<bool>(
+    final res = await showAppGlassDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.8),
+      barrierColor: Colors.black.withValues(alpha: 0.78),
       builder: (_) => AuthModal(promptMessage: promptMessage),
     );
     return res ?? false;
@@ -180,42 +181,24 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 500;
-
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 16 : 24,
-        vertical: 24,
-      ),
-      child: Center(
-        child: Container(
-          width: 440,
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.9,
+    return buildAppGlassDialogContainer(
+      context: context,
+      width: 440,
+      borderRadius: 24,
+      padding: EdgeInsets.zero,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
           ),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withOpacity(0.1)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.8),
-                blurRadius: 40,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+          child: Theme(
+            data: AppTheme.darkTheme(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                   // Header
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 20, 14, 10),
@@ -511,7 +494,6 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                     },
                   ),
                 ],
-              ),
             ),
           ),
         ),

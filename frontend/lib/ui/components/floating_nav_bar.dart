@@ -19,7 +19,8 @@ class FloatingNavBar extends StatefulWidget {
 
   /// Builds `liquid_glass_easy`'s dual-pipeline animated morph-pill tab host when
   /// [UiSurfaceStyle.liquidGlass] is active so dragging/tapping across tabs warps
-  /// the glass pill smoothly on both Impeller (iOS/macOS) and Skia (Android/Windows/Linux).
+  /// the glass pill smoothly with hardware Impeller shaders on Android/iOS/macOS
+  /// and Skia capture fallback on Windows/Linux.
   static Widget buildLiquidGlassHost({
     required BuildContext context,
     required int currentIndex,
@@ -28,71 +29,12 @@ class FloatingNavBar extends StatefulWidget {
     required Widget body,
     Widget? chromeChild,
   }) {
-    final mq = MediaQuery.of(context);
-    final screenWidth = mq.size.width;
-    final isMobile = screenWidth < 600;
-    final isDesktop =
-        !isMobile && (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
-    final palette = AppColors.of(context);
-
-    final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
-    final double navHeight = isDesktop ? 60.0 : 66.0;
-    final bool useImpeller = !kIsWeb && (Platform.isIOS || Platform.isMacOS);
-
-    final bar = LiquidGlassTabBar(
-      items: const [
-        LiquidGlassTabBarItem(icon: Icons.home_rounded, label: 'Home'),
-        LiquidGlassTabBarItem(icon: Icons.search_rounded, label: 'Explore'),
-        LiquidGlassTabBarItem(icon: Icons.history_rounded, label: 'History'),
-        LiquidGlassTabBarItem(icon: Icons.tune_rounded, label: 'Settings'),
-      ],
-      selectedIndex: currentIndex.clamp(0, 3),
+    return _LiquidGlassNavHost(
+      currentIndex: currentIndex,
       onChanged: onChanged,
       onReselected: onReselected,
-      width: navWidth,
-      height: navHeight,
-      margin: const EdgeInsets.only(bottom: 12),
-      itemStyle: LiquidGlassTabItemStyle(
-        selectedColor: Colors.white,
-        unselectedColor: palette.isDark
-            ? Colors.white.withValues(alpha: 0.78)
-            : palette.textPrimary.withValues(alpha: 0.78),
-        iconSize: isDesktop ? 19.0 : 21.0,
-        underGlassIconSize: isDesktop ? 22.0 : 24.0,
-        labelFontSize: 10.5,
-        underGlassLabelFontSize: 10.5,
-        iconLabelGap: 2.0,
-      ),
-      pillStyle: LiquidGlassTabPillStyle(
-        mode: LiquidGlassPillMode.both,
-        animated: true,
-        color: AppColors.accent.withValues(alpha: 0.74),
-        growHeight: 6.0,
-        growWidth: 10.0,
-        blur: 4.0,
-        refractionIndex: 1.04,
-        refractionWidth: 18.0,
-        dispersion: 1.1,
-      ),
-      style: LiquidGlassStyle(
-        shape: LiquidGlassShape.roundedRectangle(cornerRadius: navHeight / 2.0),
-        specular: const LiquidGlassLight.specular(thickness: 4.0, intensity: 0.9),
-        glow: const LiquidGlassLight.glow(thickness: 8.0, intensity: 0.5),
-        color: palette.glassFill,
-        blur: 10.0,
-        refractionIndex: 1.10,
-        refractionWidth: 16.0,
-      ),
-    );
-
-    return bar.buildGlassPillBar(
       body: body,
       chromeChild: chromeChild,
-      bottomInset: mq.padding.bottom,
-      pixelRatio: 0.5,
-      useSync: true,
-      useImpellerBackdrop: useImpeller,
-      backgroundColor: palette.background,
     );
   }
 
@@ -100,15 +42,170 @@ class FloatingNavBar extends StatefulWidget {
   State<FloatingNavBar> createState() => _FloatingNavBarState();
 }
 
+const _navItemsSpec = [
+  (index: 0, icon: Icons.home_rounded, label: 'Home'),
+  (index: 1, icon: Icons.search_rounded, label: 'Explore'),
+  (index: 2, icon: Icons.history_rounded, label: 'History'),
+  (index: 3, icon: Icons.tune_rounded, label: 'Settings'),
+];
+
+class _LiquidGlassNavHost extends StatefulWidget {
+  final int currentIndex;
+  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onReselected;
+  final Widget body;
+  final Widget? chromeChild;
+
+  const _LiquidGlassNavHost({
+    required this.currentIndex,
+    required this.onChanged,
+    this.onReselected,
+    required this.body,
+    this.chromeChild,
+  });
+
+  @override
+  State<_LiquidGlassNavHost> createState() => _LiquidGlassNavHostState();
+}
+
+class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
+  int _bounceTick = 0;
+
+  @override
+  void didUpdateWidget(covariant _LiquidGlassNavHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentIndex != oldWidget.currentIndex) {
+      _bounceTick++;
+    }
+  }
+
+  void _handleSelect(int idx) {
+    setState(() => _bounceTick++);
+    widget.onChanged(idx);
+  }
+
+  void _handleReselect(int idx) {
+    HapticFeedback.selectionClick();
+    setState(() => _bounceTick++);
+    widget.onReselected?.call(idx);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final screenWidth = mq.size.width;
+    final isMobile = screenWidth < 600;
+    final isDesktop =
+        !isMobile && (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
+    final palette = AppColors.of(context);
+    final tuning = resolveAppLiquidGlassTuning(context);
+
+    final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
+    final double navHeight = isDesktop ? 60.0 : 66.0;
+    final activeIdx = widget.currentIndex.clamp(0, _navItemsSpec.length - 1);
+
+    final bar = LiquidGlassTabBar(
+      items: [
+        for (final item in _navItemsSpec)
+          LiquidGlassTabBarItem(
+            icon: item.icon,
+            label: item.label,
+            iconBuilder: (_, glyph) => _BouncyNavGlyph(
+              tabIndex: item.index,
+              icon: item.icon,
+              color: glyph.color,
+              size: glyph.size,
+              isActiveTab: activeIdx == item.index,
+              bounceTick: _bounceTick,
+            ),
+          ),
+      ],
+      selectedIndex: activeIdx,
+      onChanged: _handleSelect,
+      onReselected: _handleReselect,
+      width: navWidth,
+      height: navHeight,
+      margin: const EdgeInsets.only(bottom: 12),
+      swell: const LiquidGlassTabBarSwell(
+        scale: 0.055,
+        grip: 0.85,
+        stiffness: 340,
+        damping: 19,
+        releaseDamping: 13,
+      ),
+      itemStyle: LiquidGlassTabItemStyle(
+        selectedColor: Colors.white,
+        unselectedColor: palette.isDark
+            ? Colors.white.withValues(alpha: 0.80)
+            : palette.textPrimary.withValues(alpha: 0.80),
+        iconSize: isDesktop ? 19.0 : 21.0,
+        underGlassIconSize: isDesktop ? 23.0 : 25.0,
+        labelFontSize: 10.5,
+        underGlassLabelFontSize: 10.5,
+        iconLabelGap: 2.0,
+      ),
+      pillStyle: LiquidGlassTabPillStyle(
+        mode: LiquidGlassPillMode.both,
+        animated: true,
+        color: AppColors.accent.withValues(alpha: 0.62),
+        growHeight: 9.0,
+        growWidth: 14.0,
+        blur: (tuning.blur * 0.4).clamp(0.0, 3.0),
+        refractionIndex: (tuning.depth * 1.04).clamp(1.04, 1.5),
+        refractionWidth: 22.0,
+        magnification: (tuning.magnification + 0.03).clamp(1.0, 1.18),
+        dispersion: (tuning.dispersion * 1.1).clamp(0.0, 10.0),
+        motion: const LiquidGlassLensMotionSpec(
+          sampleWindow: 0.28,
+          sensitivity: 0.00009,
+          maxDeformation: 0.16,
+          responseTime: 0.16,
+        ),
+        behavior: const LiquidGlassTabPillBehavior(
+          travelDuration: 0.44,
+          travelBounce: 0.26,
+          liftDuration: 0.22,
+          liftBounce: 0.14,
+          landingWobbleStrength: 2.3,
+        ),
+      ),
+      style: resolveAppLiquidGlassStyle(
+        context,
+        cornerRadius: navHeight / 2.0,
+        darkTintAlpha: 0.22,
+        lightTintAlpha: 0.38,
+      ),
+    );
+
+    // Omit useImpellerBackdrop so hardware Impeller GPU refraction runs on Android, iOS & macOS.
+    return bar.buildGlassPillBar(
+      body: widget.body,
+      chromeChild: widget.chromeChild,
+      bottomInset: mq.padding.bottom,
+      pixelRatio: 0.5,
+      useSync: true,
+      backgroundColor: palette.background,
+    );
+  }
+}
+
 class _FloatingNavBarState extends State<FloatingNavBar> {
   int? _pressedIndex;
+  int _bounceTick = 0;
 
-  static const _items = [
-    (index: 0, icon: Icons.home_rounded, label: 'Home'),
-    (index: 1, icon: Icons.search_rounded, label: 'Explore'),
-    (index: 2, icon: Icons.history_rounded, label: 'History'),
-    (index: 3, icon: Icons.tune_rounded, label: 'Settings'),
-  ];
+  @override
+  void didUpdateWidget(covariant FloatingNavBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentIndex != oldWidget.currentIndex) {
+      _bounceTick++;
+    }
+  }
+
+  void _onItemTap(int index) {
+    HapticFeedback.selectionClick();
+    setState(() => _bounceTick++);
+    widget.onTap(index);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -130,27 +227,36 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
         ? const EdgeInsets.symmetric(horizontal: 2.5, vertical: 1.5)
         : const EdgeInsets.symmetric(horizontal: 3.0, vertical: 1.5);
 
-    final activeIdx = widget.currentIndex.clamp(0, _items.length - 1);
+    final activeIdx = widget.currentIndex.clamp(0, _navItemsSpec.length - 1);
 
     if (styleMode == UiSurfaceStyle.liquidGlass) {
       return Center(
         child: LiquidGlassTabBar(
-          items: const [
-            LiquidGlassTabBarItem(icon: Icons.home_rounded, label: 'Home'),
-            LiquidGlassTabBarItem(icon: Icons.search_rounded, label: 'Explore'),
-            LiquidGlassTabBarItem(icon: Icons.history_rounded, label: 'History'),
-            LiquidGlassTabBarItem(icon: Icons.tune_rounded, label: 'Settings'),
+          items: [
+            for (final item in _navItemsSpec)
+              LiquidGlassTabBarItem(
+                icon: item.icon,
+                label: item.label,
+                iconBuilder: (_, glyph) => _BouncyNavGlyph(
+                  tabIndex: item.index,
+                  icon: item.icon,
+                  color: glyph.color,
+                  size: glyph.size,
+                  isActiveTab: activeIdx == item.index,
+                  bounceTick: _bounceTick,
+                ),
+              ),
           ],
           selectedIndex: activeIdx,
-          onChanged: widget.onTap,
-          onReselected: widget.onTap,
+          onChanged: _onItemTap,
+          onReselected: _onItemTap,
           width: navWidth,
           height: navHeight,
           itemStyle: LiquidGlassTabItemStyle(
             selectedColor: Colors.white,
             unselectedColor: palette.isDark
-                ? Colors.white.withValues(alpha: 0.78)
-                : palette.textPrimary.withValues(alpha: 0.78),
+                ? Colors.white.withValues(alpha: 0.80)
+                : palette.textPrimary.withValues(alpha: 0.80),
             iconSize: iconSize,
             labelFontSize: fontSize,
             iconLabelGap: itemSpacing,
@@ -158,22 +264,21 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           pillStyle: LiquidGlassTabPillStyle(
             mode: LiquidGlassPillMode.none,
             animated: true,
-            color: AppColors.accent.withValues(alpha: 0.74),
+            color: AppColors.accent.withValues(alpha: 0.68),
+            animationDuration: const Duration(milliseconds: 460),
+            animationCurve: const Cubic(0.34, 1.32, 0.64, 1.0),
           ),
-          style: LiquidGlassStyle(
-            shape: LiquidGlassShape.roundedRectangle(cornerRadius: borderRadius),
-            specular: const LiquidGlassLight.specular(thickness: 4.0, intensity: 0.9),
-            glow: const LiquidGlassLight.glow(thickness: 8.0, intensity: 0.5),
-            color: palette.glassFill,
-            blur: 10.0,
-            refractionIndex: 1.08,
-            refractionWidth: 16.0,
+          style: resolveAppLiquidGlassStyle(
+            context,
+            cornerRadius: borderRadius,
+            darkTintAlpha: 0.22,
+            lightTintAlpha: 0.38,
           ),
         ),
       );
     }
 
-    final pillAlignment = Alignment(-1.0 + (2.0 * activeIdx / (_items.length - 1)), 0.0);
+    final pillAlignment = Alignment(-1.0 + (2.0 * activeIdx / (_navItemsSpec.length - 1)), 0.0);
 
     return Center(
       child: SizedBox(
@@ -187,13 +292,13 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Fluid sliding Apple-style dark magenta indicator pill
+              // Bouncy overshooting Apple-style dark magenta indicator pill
               AnimatedAlign(
-                duration: const Duration(milliseconds: 480),
-                curve: AppMotion.easeOut,
+                duration: const Duration(milliseconds: 460),
+                curve: const Cubic(0.34, 1.32, 0.64, 1.0),
                 alignment: pillAlignment,
                 child: FractionallySizedBox(
-                  widthFactor: 1.0 / _items.length,
+                  widthFactor: 1.0 / _navItemsSpec.length,
                   heightFactor: 1.0,
                   child: Container(
                     margin: itemMargin,
@@ -210,7 +315,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
               ),
               Row(
                 children: [
-                  for (final item in _items)
+                  for (final item in _navItemsSpec)
                     _buildNavItem(
                       index: item.index,
                       icon: item.icon,
@@ -254,12 +359,9 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
         onTapDown: (_) => setState(() => _pressedIndex = index),
         onTapUp: (_) => setState(() => _pressedIndex = null),
         onTapCancel: () => setState(() => _pressedIndex = null),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          widget.onTap(index);
-        },
+        onTap: () => _onItemTap(index),
         child: AnimatedScale(
-          scale: isPressed ? 0.92 : 1.0,
+          scale: isPressed ? 0.88 : 1.0,
           duration: AppMotion.press,
           curve: AppMotion.easeOut,
           child: AnimatedContainer(
@@ -279,10 +381,13 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      icon,
+                    _BouncyNavGlyph(
+                      tabIndex: index,
+                      icon: icon,
                       size: iconSize,
                       color: isSelected ? Colors.white : unselectedColor,
+                      isActiveTab: isSelected,
+                      bounceTick: _bounceTick,
                       shadows: fgShadows,
                     ),
                     SizedBox(height: itemSpacing),
@@ -305,6 +410,155 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Springy icon glyph that squashes, hops upward, and kicks with tab-specific character
+/// whenever its tab becomes active or is re-tapped.
+class _BouncyNavGlyph extends StatefulWidget {
+  final int tabIndex;
+  final IconData icon;
+  final Color color;
+  final double size;
+  final bool isActiveTab;
+  final int bounceTick;
+  final List<Shadow>? shadows;
+
+  const _BouncyNavGlyph({
+    required this.tabIndex,
+    required this.icon,
+    required this.color,
+    required this.size,
+    required this.isActiveTab,
+    required this.bounceTick,
+    this.shadows,
+  });
+
+  @override
+  State<_BouncyNavGlyph> createState() => _BouncyNavGlyphState();
+}
+
+class _BouncyNavGlyphState extends State<_BouncyNavGlyph>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scaleAnim;
+  late final Animation<double> _dyAnim;
+  late Animation<double> _angleAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+
+    _scaleAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 0.80).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 14,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 0.80, end: 1.24).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 34,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.24, end: 0.94).chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 24,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 0.94, end: 1.0).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 28,
+      ),
+    ]).animate(_controller);
+
+    _dyAnim = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: -4.5).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 38,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: -4.5, end: 0.8).chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 32,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 0.8, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 30,
+      ),
+    ]).animate(_controller);
+
+    _angleAnim = _buildAngleAnimation(widget.tabIndex);
+  }
+
+  Animation<double> _buildAngleAnimation(int tabIndex) {
+    final (double a1, double a2, double a3) = switch (tabIndex) {
+      0 => (-0.08, 0.05, 0.0), // Home gentle rock
+      1 => (-0.18, 0.14, -0.05), // Explore glass wiggle
+      2 => (-0.42, 0.08, 0.0), // History rewind tick
+      _ => (0.22, -0.10, 0.0), // Settings dial rock
+    };
+    return TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: a1).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 34,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: a1, end: a2).chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 30,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: a2, end: a3).chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 18,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: a3, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 18,
+      ),
+    ]).animate(_controller);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BouncyNavGlyph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tabIndex != oldWidget.tabIndex) {
+      _angleAnim = _buildAngleAnimation(widget.tabIndex);
+    }
+    final becameActive = widget.isActiveTab && !oldWidget.isActiveTab;
+    final retappedActive = widget.isActiveTab && widget.bounceTick != oldWidget.bounceTick;
+    if (becameActive || retappedActive) {
+      _controller.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return Transform.translate(
+          offset: Offset(0, _dyAnim.value),
+          child: Transform.rotate(
+            angle: _angleAnim.value,
+            child: Transform.scale(
+              scale: _scaleAnim.value,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: Icon(
+        widget.icon,
+        size: widget.size,
+        color: widget.color,
+        shadows: widget.shadows,
       ),
     );
   }

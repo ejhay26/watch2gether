@@ -17,11 +17,14 @@ class PlaybackSettingsScreen extends StatelessWidget {
     final settings = Provider.of<SettingsService>(context);
     final palette = AppColors.of(context);
     final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-    final screenWidth = MediaQuery.of(context).size.width;
+    final mq = MediaQuery.of(context);
+    final screenWidth = mq.size.width;
+    final topPad = mq.padding.top;
     final isMobile = screenWidth < 650 || (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
 
     return Scaffold(
       backgroundColor: palette.background,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -40,22 +43,28 @@ class PlaybackSettingsScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                isMobile ? 16 : 24,
-                8,
-                isMobile ? 16 : 24,
-                32,
-              ),
-              children: [
+      body: ProgressiveBlurScrollRegion(
+        topExtent: topPad + kToolbarHeight + 48,
+        sigma: 18.0,
+        edgeIntensity: 0.085,
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  isMobile ? 16 : 24,
+                  topPad + kToolbarHeight + 12,
+                  isMobile ? 16 : 24,
+                  32,
+                ),
+                children: [
                 // Section 1: Seeking & Gestures
                 _buildSectionHeader(context, 'Seeking & Gestures'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -142,21 +151,12 @@ class PlaybackSettingsScreen extends StatelessWidget {
                         }).toList(),
                       ),
                       const SizedBox(height: 12),
-                      SliderTheme(
-                        data: SliderThemeData(
-                          activeTrackColor: palette.accentBright,
-                          inactiveTrackColor: palette.surfaceBorder,
-                          thumbColor: Colors.white,
-                          overlayColor: AppColors.accent.withValues(alpha: 0.2),
-                          trackHeight: 4,
-                        ),
-                        child: Slider(
-                          value: settings.seekDurationSeconds.toDouble().clamp(5.0, 30.0),
-                          min: 5,
-                          max: 30,
-                          divisions: 5,
-                          onChanged: (val) => settings.setSeekDurationSeconds(val.round()),
-                        ),
+                      AppleSlider(
+                        value: settings.seekDurationSeconds.toDouble().clamp(5.0, 30.0),
+                        min: 5,
+                        max: 30,
+                        divisions: 5,
+                        onChanged: (val) => settings.setSeekDurationSeconds(val.round()),
                       ),
                     ],
                   ),
@@ -166,7 +166,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 // Section 2: HUD & Control Visibility
                 _buildSectionHeader(context, 'HUD & Control Visibility'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -246,7 +246,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 // Section 3: Subtitles Styling & Preferences
                 _buildSectionHeader(context, 'Subtitle Preferences & Appearance'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -276,7 +276,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 // Section 3.5: Stream Quality & Data Saver
                 _buildSectionHeader(context, 'Stream Quality & Data Saver'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -372,7 +372,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 // Section 4: Continuous Playback & Engine
                 _buildSectionHeader(context, 'Continuous Playback & Engine'),
                 const SizedBox(height: 10),
-                LiquidGlassCard(
+                AppleGroupedContainer(
                   borderRadius: 18,
                   padding: const EdgeInsets.all(8),
                   child: Column(
@@ -415,6 +415,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

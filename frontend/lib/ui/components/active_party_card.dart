@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +8,7 @@ import '../../services/local_store_service.dart';
 import '../../services/room_service.dart';
 import '../player/player_screen.dart';
 import 'app_toast.dart';
+import 'liquid_glass.dart';
 import 'profile_name_modal.dart';
 
 class ActivePartyCard extends StatelessWidget {
@@ -71,35 +71,15 @@ class ActivePartyCard extends StatelessWidget {
     final hostIp = roomService.hostIpAddress ?? '127.0.0.1';
     final palette = AppColors.of(context);
 
-    return Container(
+    return LiquidGlassCard(
+      borderRadius: 18,
+      blurBackdrop: true,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: palette.surface.withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: hasStream ? AppColors.accent.withValues(alpha: 0.6) : palette.surfaceBorder,
-          width: hasStream ? 1.5 : 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: hasStream
-                ? AppColors.accent.withValues(alpha: 0.15)
-                : Colors.black.withValues(alpha: palette.isDark ? 0.3 : 0.10),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
                 // 1. Party Header Row
                 Row(
                   children: [
@@ -505,9 +485,6 @@ class ActivePartyCard extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }

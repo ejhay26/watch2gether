@@ -486,292 +486,303 @@ class _HomeScreenState extends State<HomeScreen> {
     bool isCreating = false;
     bool isLanMode = false;
 
-    showGeneralDialog(
+    showAppGlassDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Watch Party',
-      barrierColor: Colors.black.withOpacity(0.75),
-      transitionDuration: const Duration(milliseconds: 240),
-      transitionBuilder: (ctx, anim, secondaryAnim, child) {
-        final curve = CurvedAnimation(parent: anim, curve: AppMotion.easeOut);
-        return ScaleTransition(
-          scale: Tween<double>(begin: 0.95, end: 1.0).animate(curve),
-          child: FadeTransition(
-            opacity: curve,
-            child: child,
-          ),
-        );
-      },
-      pageBuilder: (ctx, anim1, anim2) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF161928),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Colors.white12),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.groups_rounded, color: AppColors.accent, size: 22),
-              SizedBox(width: 10),
-              Text("Watch Party", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-              Spacer(),
-              Icon(Icons.lock_rounded, color: Colors.greenAccent, size: 16),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Mode Toggle Bar (Online Worldwide vs Local LAN)
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0C0E1A),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white12),
-                  ),
-                  child: Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final palette = AppColors.of(context);
+          final fieldFill = (palette.isDark ? Colors.black : Colors.white).withValues(alpha: 0.28);
+          return buildAppGlassDialogContainer(
+            context: context,
+            width: 440,
+            borderRadius: 26,
+            padding: const EdgeInsets.all(22),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setDialogState(() => isLanMode = false),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: !isLanMode ? AppColors.accent : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.public_rounded, size: 15, color: !isLanMode ? Colors.white : Colors.white70),
-                                const SizedBox(width: 6),
-                                Text(
-                                  "Worldwide Cloud",
-                                  style: TextStyle(
-                                    color: !isLanMode ? Colors.white : Colors.white70,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      const Icon(Icons.groups_rounded, color: AppColors.accentBright, size: 22),
+                      const SizedBox(width: 10),
+                      Text(
+                        "Watch Party",
+                        style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 18),
                       ),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => setDialogState(() => isLanMode = true),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            decoration: BoxDecoration(
-                              color: isLanMode ? AppColors.accent : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.wifi_rounded, size: 15, color: isLanMode ? Colors.white : Colors.white70),
-                                const SizedBox(width: 6),
-                                Text(
-                                  "Local LAN",
-                                  style: TextStyle(
-                                    color: isLanMode ? Colors.white : Colors.white70,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      const Spacer(),
+                      const Icon(Icons.lock_rounded, color: Colors.greenAccent, size: 16),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 20),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.of(ctx).pop(),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-
-                Text(
-                  !isLanMode
-                      ? "Watch together with friends anywhere in the world on 4G/5G or Wi-Fi using short 6-character room codes. Encrypted end-to-end with AES-256."
-                      : "Direct peer-to-peer playback sync over your local Wi-Fi network without requiring internet. Encrypted with AES-256.",
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.0, height: 1.35),
-                ),
-                const SizedBox(height: 14),
-
-                // Display Name Input Field
-                const Text(
-                  "YOUR DISPLAY NAME",
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: nameController,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.accent, size: 18),
-                    hintText: "Enter your name",
-                    hintStyle: const TextStyle(color: Colors.white38),
-                    filled: true,
-                    fillColor: const Color(0xFF0F111D),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Host LAN Network Indicator (Shown only in LAN mode)
-                if (isLanMode && roomService.availableHostIps.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  // Mode Toggle Bar (Online Worldwide vs Local LAN)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0F111D),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white10),
+                      color: fieldFill,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: palette.glassBorder),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.wifi_rounded, color: Colors.greenAccent, size: 16),
-                        const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            "Physical LAN IP: ${roomService.hostIpAddress ?? roomService.availableHostIps.first}",
-                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'monospace'),
-                            overflow: TextOverflow.ellipsis,
+                          child: GestureDetector(
+                            onTap: () => setDialogState(() => isLanMode = false),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: !isLanMode ? AppColors.accent : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.public_rounded, size: 15, color: !isLanMode ? Colors.white : palette.textSecondary),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    "Worldwide Cloud",
+                                    style: TextStyle(
+                                      color: !isLanMode ? Colors.white : palette.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setDialogState(() => isLanMode = true),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isLanMode ? AppColors.accent : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.wifi_rounded, size: 15, color: isLanMode ? Colors.white : palette.textSecondary),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    "Local LAN",
+                                    style: TextStyle(
+                                      color: isLanMode ? Colors.white : palette.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 12),
+
+                  Text(
+                    !isLanMode
+                        ? "Watch together with friends anywhere in the world on 4G/5G or Wi-Fi using short 6-character room codes. Encrypted end-to-end with AES-256."
+                        : "Direct peer-to-peer playback sync over your local Wi-Fi network without requiring internet. Encrypted with AES-256.",
+                    style: TextStyle(color: palette.textSecondary, fontSize: 12.0, height: 1.35),
+                  ),
                   const SizedBox(height: 14),
-                ],
 
-                // Start Party Button
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  // Display Name Input Field
+                  Text(
+                    "YOUR DISPLAY NAME",
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.8,
+                    ),
                   ),
-                  icon: isCreating
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : Icon(!isLanMode ? Icons.public_rounded : Icons.add_circle_outline_rounded, size: 20),
-                  label: Text(
-                    isCreating
-                        ? "Initializing Encrypted Party..."
-                        : (!isLanMode ? "Host Worldwide Party" : "Host Local LAN Party"),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: nameController,
+                    style: TextStyle(color: palette.textPrimary, fontSize: 14),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.accentBright, size: 18),
+                      hintText: "Enter your name",
+                      hintStyle: TextStyle(color: palette.textMuted),
+                      filled: true,
+                      fillColor: fieldFill,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
                   ),
-                  onPressed: isCreating ? null : () async {
-                    final customName = nameController.text.trim();
-                    if (customName.isNotEmpty) {
-                      localStore.updateUsername(customName);
-                    }
-                    setDialogState(() => isCreating = true);
-                    final code = await roomService.startParty(
-                      username: customName.isNotEmpty ? customName : localStore.username,
-                      userId: localStore.peerId,
-                      title: "Watch Party",
-                      forceLan: isLanMode,
-                    );
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    if (code != null && mounted) {
-                      AppToast.show(
-                        context,
-                        "Party created! Share code: $code",
-                        type: ToastType.success,
-                      );
-                    }
-                  },
-                ),
+                  const SizedBox(height: 14),
 
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Row(
-                    children: [
-                      Expanded(child: Divider(color: Colors.white12)),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10),
-                        child: Text("OR JOIN PARTY", style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                  // Host LAN Network Indicator (Shown only in LAN mode)
+                  if (isLanMode && roomService.availableHostIps.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: fieldFill,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: palette.glassBorder),
                       ),
-                      Expanded(child: Divider(color: Colors.white12)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.wifi_rounded, color: Colors.greenAccent, size: 16),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              "Physical LAN IP: ${roomService.hostIpAddress ?? roomService.availableHostIps.first}",
+                              style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'monospace'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
+                  // Start Party Button
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: isCreating
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Icon(!isLanMode ? Icons.public_rounded : Icons.add_circle_outline_rounded, size: 20),
+                    label: Text(
+                      isCreating
+                          ? "Initializing Encrypted Party..."
+                          : (!isLanMode ? "Host Worldwide Party" : "Host Local LAN Party"),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                    onPressed: isCreating
+                        ? null
+                        : () async {
+                            final customName = nameController.text.trim();
+                            if (customName.isNotEmpty) {
+                              localStore.updateUsername(customName);
+                            }
+                            setDialogState(() => isCreating = true);
+                            final code = await roomService.startParty(
+                              username: customName.isNotEmpty ? customName : localStore.username,
+                              userId: localStore.peerId,
+                              title: "Watch Party",
+                              forceLan: isLanMode,
+                            );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (code != null && mounted) {
+                              AppToast.show(
+                                context,
+                                "Party created! Share code: $code",
+                                type: ToastType.success,
+                              );
+                            }
+                          },
+                  ),
+
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      children: [
+                        Expanded(child: Divider(color: palette.divider)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text("OR JOIN PARTY", style: TextStyle(color: palette.textMuted, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                        ),
+                        Expanded(child: Divider(color: palette.divider)),
+                      ],
+                    ),
+                  ),
+
+                  // Join Code or IP Input
+                  TextField(
+                    controller: controller,
+                    autofocus: false,
+                    textCapitalization: TextCapitalization.characters,
+                    maxLength: 28,
+                    textInputAction: TextInputAction.go,
+                    onSubmitted: (_) async {
+                      final customName = nameController.text.trim();
+                      if (customName.isNotEmpty) {
+                        localStore.updateUsername(customName);
+                      }
+                      final code = controller.text.trim().toUpperCase();
+                      if (code.isNotEmpty) {
+                        Navigator.of(ctx).pop();
+                        await _handleJoinPartyCode(code);
+                      }
+                    },
+                    style: const TextStyle(
+                      color: AppColors.accentBright,
+                      fontSize: 15,
+                      letterSpacing: 1.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: "ROOM CODE (e.g. SKY-942) OR IP",
+                      hintStyle: TextStyle(color: palette.textMuted, fontSize: 13, letterSpacing: 0.5),
+                      counterText: "",
+                      prefixIcon: Icon(Icons.pin_rounded, color: palette.textSecondary, size: 18),
+                      filled: true,
+                      fillColor: fieldFill,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton(
+                          child: Text("Cancel", style: TextStyle(color: palette.textSecondary)),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: palette.textPrimary,
+                            side: BorderSide(color: palette.glassBorder),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          child: const Text("Join Party", style: TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: () async {
+                            final customName = nameController.text.trim();
+                            if (customName.isNotEmpty) {
+                              localStore.updateUsername(customName);
+                            }
+                            final code = controller.text.trim().toUpperCase();
+                            if (code.isNotEmpty) {
+                              Navigator.of(ctx).pop();
+                              await _handleJoinPartyCode(code);
+                            }
+                          },
+                        ),
+                      ),
                     ],
                   ),
-                ),
-
-                // Join Code or IP Input
-                TextField(
-                  controller: controller,
-                  autofocus: false,
-                  textCapitalization: TextCapitalization.characters,
-                  maxLength: 28,
-                  textInputAction: TextInputAction.go,
-                  onSubmitted: (_) async {
-                    final customName = nameController.text.trim();
-                    if (customName.isNotEmpty) {
-                      localStore.updateUsername(customName);
-                    }
-                    final code = controller.text.trim().toUpperCase();
-                    if (code.isNotEmpty) {
-                      Navigator.of(ctx).pop();
-                      await _handleJoinPartyCode(code);
-                    }
-                  },
-                  style: const TextStyle(
-                    color: AppColors.accent,
-                    fontSize: 15,
-                    letterSpacing: 1.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: "ROOM CODE (e.g. SKY-942) OR IP",
-                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 13, letterSpacing: 0.5),
-                    counterText: "",
-                    prefixIcon: const Icon(Icons.pin_rounded, color: AppColors.textSecondary, size: 18),
-                    filled: true,
-                    fillColor: const Color(0xFF0F111D),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: const Text("Join Party", style: TextStyle(fontWeight: FontWeight.bold)),
-                  onPressed: () async {
-                    final customName = nameController.text.trim();
-                    if (customName.isNotEmpty) {
-                      localStore.updateUsername(customName);
-                    }
-                    final code = controller.text.trim().toUpperCase();
-                    if (code.isNotEmpty) {
-                      Navigator.of(ctx).pop();
-                      await _handleJoinPartyCode(code);
-                    }
-                  },
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              child: const Text("Cancel", style: TextStyle(color: AppColors.textSecondary)),
-              onPressed: () => Navigator.of(ctx).pop(),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -783,155 +794,149 @@ class _HomeScreenState extends State<HomeScreen> {
     final port = localStore.meshDirectPort;
     final peerId = localStore.peerId;
 
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
       builder: (ctx) {
-        return SafeArea(
-          child: Container(
-            margin: const EdgeInsets.all(16),
-            child: LiquidGlassCard(
-              borderRadius: 24,
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+        final palette = AppColors.of(ctx);
+        final cardFill = (palette.isDark ? Colors.black : Colors.white).withValues(alpha: 0.25);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.hub_rounded, color: AppColors.accentBright, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.hub_rounded, color: AppColors.accent, size: 24),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              "Peer-to-Peer Mesh Node",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 17,
-                              ),
-                            ),
-                            Text(
-                              mode == MeshConnectionMode.directLanHost
-                                  ? "Hosting Direct LAN Mesh Room"
-                                  : mode == MeshConnectionMode.directLanClient
-                                      ? "Connected to LAN Peer Node"
-                                      : "Local Sovereign Standalone Node",
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        "Peer-to-Peer Mesh Node",
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.white60),
-                        onPressed: () => Navigator.of(ctx).pop(),
+                      Text(
+                        mode == MeshConnectionMode.directLanHost
+                            ? "Hosting Direct LAN Mesh Room"
+                            : mode == MeshConnectionMode.directLanClient
+                                ? "Connected to LAN Peer Node"
+                                : "Local Sovereign Standalone Node",
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F111D),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text("Local IP Address", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                            Row(
-                              children: [
-                                Text(ip, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
-                                const SizedBox(width: 6),
-                                InkWell(
-                                  onTap: () {
-                                    Clipboard.setData(ClipboardData(text: ip));
-                                    AppToast.show(context, "IP $ip copied to clipboard", type: ToastType.success);
-                                  },
-                                  child: const Icon(Icons.copy_rounded, size: 14, color: AppColors.accent),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const Divider(color: Colors.white10, height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text("Mesh Port", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                            Text("$port", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
-                          ],
-                        ),
-                        const Divider(color: Colors.white10, height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text("Node Peer ID", style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                            Text(peerId, style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 12)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
+                ),
+                IconButton(
+                  icon: Icon(Icons.close_rounded, color: palette.iconMuted),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: cardFill,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: palette.glassBorder),
+              ),
+              child: Column(
+                children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Colors.white24),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      Text("Local IP Address", style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      Row(
+                        children: [
+                          Text(ip, style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: ip));
+                              AppToast.show(context, "IP $ip copied to clipboard", type: ToastType.success);
+                            },
+                            child: const Icon(Icons.copy_rounded, size: 14, color: AppColors.accentBright),
                           ),
-                          icon: const Icon(Icons.refresh_rounded, size: 18),
-                          label: const Text("Refresh IP"),
-                          onPressed: () async {
-                            await mesh.detectLocalIp();
-                            if (ctx.mounted) Navigator.of(ctx).pop();
-                            if (mounted) AppToast.show(context, "IP refreshed: ${mesh.localIpAddress ?? 'N/A'}", type: ToastType.info);
-                          },
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.accent,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          icon: const Icon(Icons.groups_rounded, size: 18),
-                          label: const Text("Watch Party", style: TextStyle(fontWeight: FontWeight.bold)),
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            _showPartyDialog();
-                          },
-                        ),
-                      ),
+                    ],
+                  ),
+                  Divider(color: palette.divider, height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text("Mesh Port", style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      Text("$port", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
+                    ],
+                  ),
+                  Divider(color: palette.divider, height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text("Node Peer ID", style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      Text(peerId, style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 12)),
                     ],
                   ),
                 ],
               ),
             ),
-          ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.textPrimary,
+                      side: BorderSide(color: palette.glassBorder),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text("Refresh IP"),
+                    onPressed: () async {
+                      await mesh.detectLocalIp();
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (mounted) AppToast.show(context, "IP refreshed: ${mesh.localIpAddress ?? 'N/A'}", type: ToastType.info);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: const Icon(Icons.groups_rounded, size: 18),
+                    label: const Text("Watch Party", style: TextStyle(fontWeight: FontWeight.bold)),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _showPartyDialog();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
         );
       },
     );
@@ -1226,15 +1231,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final code = roomService.currentRoomId ?? "";
     final parts = roomService.state?.participants ?? [];
 
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF161928),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-        child: Column(
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      builder: (ctx) {
+        final palette = AppColors.of(ctx);
+        final cardFill = (palette.isDark ? Colors.black : Colors.white).withValues(alpha: 0.25);
+        return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1243,19 +1248,19 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.groups_rounded, color: AppColors.accent, size: 24),
+                    const Icon(Icons.groups_rounded, color: AppColors.accentBright, size: 24),
                     const SizedBox(width: 10),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text("Party Session", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
+                        Text("Party Session", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 17)),
                         Text("Party Code: $code", style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 1.5)),
                       ],
                     ),
                   ],
                 ),
                 IconButton(
-                  icon: const Icon(Icons.copy_rounded, color: Colors.white70, size: 20),
+                  icon: Icon(Icons.copy_rounded, color: palette.iconMuted, size: 20),
                   tooltip: "Copy Party Code",
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: code));
@@ -1268,12 +1273,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-            const Divider(color: Colors.white12, height: 24),
+            Divider(color: palette.divider, height: 24),
             if (roomService.state != null && roomService.state!.streamUrl.isNotEmpty) ...[
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0F111D),
+                  color: cardFill,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.accent.withValues(alpha: 0.5)),
                 ),
@@ -1285,7 +1290,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: AppColors.accent.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Icon(Icons.movie_filter_rounded, color: AppColors.accent, size: 22),
+                      child: const Icon(Icons.movie_filter_rounded, color: AppColors.accentBright, size: 22),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1306,7 +1311,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               const Text(
                                 "CURRENTLY STREAMING",
                                 style: TextStyle(
-                                  color: AppColors.accent,
+                                  color: AppColors.accentBright,
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 1.0,
@@ -1317,8 +1322,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 3),
                           Text(
                             roomService.state!.title.isNotEmpty ? roomService.state!.title : "Film",
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: palette.textPrimary,
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
@@ -1351,7 +1356,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 14),
             ],
-            Text("Members Online (${parts.length})", style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5, fontWeight: FontWeight.bold)),
+            Text("Members Online (${parts.length})", style: TextStyle(color: palette.textSecondary, fontSize: 12.5, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 180),
@@ -1364,20 +1369,23 @@ class _HomeScreenState extends State<HomeScreen> {
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0F111D),
+                      color: cardFill,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white10),
+                      border: Border.all(color: palette.glassBorder),
                     ),
                     child: Row(
                       children: [
                         CircleAvatar(
                           radius: 12,
-                          backgroundColor: p.isHost ? AppColors.accent : Colors.white24,
-                          child: Text(p.username.isNotEmpty ? p.username[0].toUpperCase() : "U", style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                          backgroundColor: p.isHost ? AppColors.accent : palette.surfaceBorder,
+                          child: Text(
+                            p.username.isNotEmpty ? p.username[0].toUpperCase() : "U",
+                            style: TextStyle(color: p.isHost ? Colors.white : palette.textPrimary, fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(p.username, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                          child: Text(p.username, style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
                         ),
                         if (p.isHost)
                           Container(
@@ -1418,110 +1426,95 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
   void _showMobileFiltersSheet() {
-    final sheetPalette = AppColors.of(context);
-    showModalBottomSheet(
+    showAppGlassSheet<void>(
       context: context,
-      backgroundColor: sheetPalette.surfaceElevated,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
       builder: (ctx) => StatefulBuilder(
         builder: (context, setSheetState) {
           final palette = AppColors.of(context);
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: palette.surfaceBorder,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+          return SingleChildScrollView(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text("Filter Content", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _selectedFilter = 0;
+                          _selectedGenre = "All";
+                          _selectedYear = "All Years";
+                        });
+                        setSheetState(() {});
+                        _loadTrending();
+                        Navigator.of(ctx).pop();
+                      },
+                      child: const Text("Reset All", style: TextStyle(color: AppColors.accentBright, fontSize: 13)),
                     ),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text("Filter Content", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
-                      TextButton(
-                        onPressed: () {
-                          setState(() {
-                            _selectedFilter = 0;
-                            _selectedGenre = "All";
-                            _selectedYear = "All Years";
-                          });
-                          setSheetState(() {});
-                          _loadTrending();
-                          Navigator.of(ctx).pop();
-                        },
-                        child: const Text("Reset All", style: TextStyle(color: AppColors.accentBright, fontSize: 13)),
-                      ),
-                    ],
-                  ),
-                  Divider(color: palette.surfaceBorder),
-                  Text("Category", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _buildSheetFilterChip(0, "All", _selectedFilter == 0, () {
-                        setState(() => _selectedFilter = 0);
-                        setSheetState(() {});
-                        _selectFilter(0);
-                      }),
-                      _buildSheetFilterChip(1, "Anime & Animation", _selectedFilter == 1, () {
-                        setState(() => _selectedFilter = 1);
-                        setSheetState(() {});
-                        _selectFilter(1);
-                      }),
-                      _buildSheetFilterChip(2, "Movies", _selectedFilter == 2, () {
-                        setState(() => _selectedFilter = 2);
-                        setSheetState(() {});
-                        _selectFilter(2);
-                      }),
-                      _buildSheetFilterChip(3, "TV Series", _selectedFilter == 3, () {
-                        setState(() => _selectedFilter = 3);
-                        setSheetState(() {});
-                        _selectFilter(3);
-                      }),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text("Genre", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _genres.map((g) {
-                      final sel = _selectedGenre == g;
-                      return _buildSheetFilterChip(0, g, sel, () {
-                        setState(() => _selectedGenre = g);
-                        setSheetState(() {});
-                        if (g != "All") {
-                          _api.search(g).then((res) {
-                            if (mounted) setState(() => _items = res);
-                          });
-                        }
-                      });
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  Text("Release Year", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                  ],
+                ),
+                Divider(color: palette.divider),
+                Text("Category", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _buildSheetFilterChip(0, "All", _selectedFilter == 0, () {
+                      setState(() => _selectedFilter = 0);
+                      setSheetState(() {});
+                      _selectFilter(0);
+                    }),
+                    _buildSheetFilterChip(1, "Anime & Animation", _selectedFilter == 1, () {
+                      setState(() => _selectedFilter = 1);
+                      setSheetState(() {});
+                      _selectFilter(1);
+                    }),
+                    _buildSheetFilterChip(2, "Movies", _selectedFilter == 2, () {
+                      setState(() => _selectedFilter = 2);
+                      setSheetState(() {});
+                      _selectFilter(2);
+                    }),
+                    _buildSheetFilterChip(3, "TV Series", _selectedFilter == 3, () {
+                      setState(() => _selectedFilter = 3);
+                      setSheetState(() {});
+                      _selectFilter(3);
+                    }),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text("Genre", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _genres.map((g) {
+                    final sel = _selectedGenre == g;
+                    return _buildSheetFilterChip(0, g, sel, () {
+                      setState(() => _selectedGenre = g);
+                      setSheetState(() {});
+                      if (g != "All") {
+                        _api.search(g).then((res) {
+                          if (mounted) setState(() => _items = res);
+                        });
+                      }
+                    });
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+                Text("Release Year", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1547,9 +1540,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: const Text("Apply Filters", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },
@@ -1727,8 +1719,9 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Positioned.fill(
               child: ProgressiveBlurScrollRegion(
-                topExtent: topPad + kToolbarHeight + 8,
-                sigma: 22.0,
+                topExtent: topPad + kToolbarHeight + 56,
+                sigma: 18.0,
+                edgeIntensity: 0.085,
                 child: RefreshIndicator(
                   color: AppColors.accentBright,
                   backgroundColor: palette.surfaceElevated,
@@ -1929,6 +1922,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           margin: const EdgeInsets.all(24),
                           child: LiquidGlassCard(
                             borderRadius: 20,
+                            blurBackdrop: true,
                             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -1994,6 +1988,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             margin: const EdgeInsets.all(24),
                             child: LiquidGlassCard(
                               borderRadius: 20,
+                              blurBackdrop: true,
                               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,

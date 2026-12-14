@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/download_model.dart';
@@ -165,29 +166,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _clearAll() async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showAppGlassDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF161928),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
-        title: const Text('Clear Watch History?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      builder: (ctx) => buildAppAlertDialog(
+        context: ctx,
+        title: const Text('Clear Watch History?'),
         content: const Text(
           'This will permanently remove all watch history records and saved playback positions stored on this device.',
-          style: TextStyle(fontSize: 13.5),
         ),
         actions: [
-          TextButton(
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Cancel',
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Clear All',
+            isDestructive: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Clear All', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -231,12 +228,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: topPad + 24,
-              sigma: 20.0,
+              topExtent: topPad + 68,
+              sigma: 18.0,
+              edgeIntensity: 0.08,
               child: SafeArea(
                 top: false,
                 bottom: false,
-                child: RefreshIndicator(
+                child: LiquidGlassBatch(
+                  child: RefreshIndicator(
                   onRefresh: _loadHistory,
                   edgeOffset: topPad + 16,
                   color: palette.accentBright,
@@ -490,6 +489,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
             ),
           ),
+          ),
         ],
       ),
     );
@@ -596,6 +596,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       child: LiquidGlassCard(
         borderRadius: 16,
+        blurBackdrop: true,
         padding: const EdgeInsets.all(10),
         child: Row(
           children: [
@@ -770,6 +771,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       child: LiquidGlassCard(
         borderRadius: 16,
+        blurBackdrop: true,
         padding: const EdgeInsets.all(10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,

@@ -2,16 +2,20 @@
 import 'package:flutter/services.dart';
 import '../../constants/theme.dart';
 import '../../models/room_models.dart';
+import '../../models/settings_model.dart';
 import '../../services/room_service.dart';
+import '../components/liquid_glass.dart';
 
 class RoomChatDrawer extends StatefulWidget {
   final RoomService roomService;
   final VoidCallback onClose;
+  final bool embeddedInSheet;
 
   const RoomChatDrawer({
     super.key,
     required this.roomService,
     required this.onClose,
+    this.embeddedInSheet = false,
   });
 
   @override
@@ -57,14 +61,9 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
     final chat = state?.recentChat ?? [];
     final participants = state?.participants ?? [];
     final roomCode = widget.roomService.currentRoomId ?? '';
+    final useLiquidGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
 
-    return Container(
-      width: 320,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
-      ),
-      child: Column(
+    final Widget chatContent = Column(
         children: [
           // Header
           Container(
@@ -173,7 +172,31 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
               ),
             ),
         ],
+      );
+
+    if (widget.embeddedInSheet) {
+      return chatContent;
+    }
+
+    if (useLiquidGlass) {
+      return Theme(
+        data: AppTheme.darkTheme(),
+        child: LiquidGlassCard(
+          width: 320,
+          borderRadius: 20,
+          blurBackdrop: true,
+          child: chatContent,
+        ),
+      );
+    }
+
+    return Container(
+      width: 320,
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
       ),
+      child: chatContent,
     );
   }
 

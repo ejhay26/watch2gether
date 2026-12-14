@@ -31,6 +31,10 @@ void main() async {
 
   bool initialDarkMode = true;
   UiSurfaceStyle initialSurfaceStyle = UiSurfaceStyle.frosted;
+  double? initialLgBlur;
+  double? initialLgDepth;
+  double? initialLgDispersion;
+  double? initialLgMagnification;
   try {
     final prefs = await SharedPreferences.getInstance();
     initialDarkMode = prefs.getBool('settings_dark_mode') ?? true;
@@ -39,6 +43,10 @@ void main() async {
       prefs.getString('settings_ui_surface_style'),
       fallbackGlass: legacyGlass,
     );
+    initialLgBlur = prefs.getDouble('settings_lg_blur');
+    initialLgDepth = prefs.getDouble('settings_lg_depth');
+    initialLgDispersion = prefs.getDouble('settings_lg_dispersion');
+    initialLgMagnification = prefs.getDouble('settings_lg_magnification');
   } catch (_) {}
 
   try {
@@ -47,6 +55,13 @@ void main() async {
   try {
     await LiquidGlassShaders.ensureLoaded();
   } catch (_) {}
+
+  // Configure liquid_glass_easy for fast single-pass GPU shader blur & shape caching.
+  LiquidGlassConfiguration.blurMethod = LiquidGlassBlurMethod.shader;
+  LiquidGlassConfiguration.batchBlurMethod = LiquidGlassBlurMethod.shader;
+  LiquidGlassConfiguration.batchMode = LiquidGlassBatchMode.singlePass;
+  LiquidGlassConfiguration.shapeCache = true;
+  LiquidGlassConfiguration.shaderBlurDispersion = true;
 
   if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
     await SystemChrome.setPreferredOrientations([
@@ -83,6 +98,10 @@ void main() async {
           create: (_) => SettingsService(
             initialDarkMode: initialDarkMode,
             initialSurfaceStyle: initialSurfaceStyle,
+            initialLiquidGlassBlur: initialLgBlur,
+            initialLiquidGlassDepth: initialLgDepth,
+            initialLiquidGlassDispersion: initialLgDispersion,
+            initialLiquidGlassMagnification: initialLgMagnification,
           ),
         ),
         ChangeNotifierProvider(create: (_) => DownloadService()),

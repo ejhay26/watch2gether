@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../constants/theme.dart';
 import '../../services/settings_service.dart';
+import 'apple_controls.dart';
 
 /// Shared subtitle typography, color, bottom margin, and sync offset controls
 /// used in both [PlaybackSettingsScreen] and [PlayerSettingsModal].
@@ -9,12 +10,14 @@ class SubtitleAdjustmentControls extends StatelessWidget {
   final SettingsService settings;
   final Color accentColor;
   final bool showPreview;
+  final bool forceDark;
 
   const SubtitleAdjustmentControls({
     super.key,
     required this.settings,
     this.accentColor = AppColors.accentBright,
     this.showPreview = true,
+    this.forceDark = false,
   });
 
   static const List<({String name, int hex})> colorSwatches = [
@@ -33,12 +36,11 @@ class SubtitleAdjustmentControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sliderTheme = SliderThemeData(
-      activeTrackColor: accentColor,
-      inactiveTrackColor: Colors.white12,
-      thumbColor: accentColor,
-      trackHeight: 3,
-    );
+    final palette = forceDark ? AppColors.darkPalette : AppColors.of(context);
+    final labelColor = palette.textPrimary;
+    final chipBg = (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05);
+    final chipBorder = palette.isDark ? Colors.white12 : palette.surfaceBorder;
+    final chipLabelColor = palette.textSecondary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -47,9 +49,9 @@ class SubtitleAdjustmentControls extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Font Size',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(color: labelColor, fontSize: 13.5, fontWeight: FontWeight.w600),
             ),
             Text(
               '${settings.subtitleFontSize.round()}px',
@@ -57,22 +59,20 @@ class SubtitleAdjustmentControls extends StatelessWidget {
             ),
           ],
         ),
-        SliderTheme(
-          data: sliderTheme,
-          child: Slider(
-            value: settings.subtitleFontSize.clamp(14.0, 42.0),
-            min: 14,
-            max: 42,
-            divisions: 14,
-            onChanged: settings.setSubtitleFontSize,
-          ),
+        AppleSlider(
+          value: settings.subtitleFontSize.clamp(14.0, 42.0),
+          min: 14,
+          max: 42,
+          divisions: 14,
+          activeColor: accentColor,
+          onChanged: settings.setSubtitleFontSize,
         ),
         const SizedBox(height: 6),
 
         // Text Color Swatches
-        const Text(
+        Text(
           'Text Color',
-          style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+          style: TextStyle(color: labelColor, fontSize: 13.5, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -89,10 +89,10 @@ class SubtitleAdjustmentControls extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: isSelected ? accentColor.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.05),
+                  color: isSelected ? accentColor.withValues(alpha: 0.16) : chipBg,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: isSelected ? accentColor : Colors.white12,
+                    color: isSelected ? accentColor : chipBorder,
                     width: isSelected ? 1.5 : 1.0,
                   ),
                 ),
@@ -112,7 +112,7 @@ class SubtitleAdjustmentControls extends StatelessWidget {
                     Text(
                       swatch.name,
                       style: TextStyle(
-                        color: isSelected ? Colors.white : Colors.white70,
+                        color: isSelected ? labelColor : chipLabelColor,
                         fontSize: 11.5,
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                       ),
@@ -129,9 +129,9 @@ class SubtitleAdjustmentControls extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Background Box Opacity',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(color: labelColor, fontSize: 13.5, fontWeight: FontWeight.w600),
             ),
             Text(
               '${(settings.subtitleBackgroundOpacity * 100).round()}%',
@@ -139,15 +139,13 @@ class SubtitleAdjustmentControls extends StatelessWidget {
             ),
           ],
         ),
-        SliderTheme(
-          data: sliderTheme,
-          child: Slider(
-            value: settings.subtitleBackgroundOpacity.clamp(0.0, 1.0),
-            min: 0.0,
-            max: 1.0,
-            divisions: 10,
-            onChanged: settings.setSubtitleBackgroundOpacity,
-          ),
+        AppleSlider(
+          value: settings.subtitleBackgroundOpacity.clamp(0.0, 1.0),
+          min: 0.0,
+          max: 1.0,
+          divisions: 10,
+          activeColor: accentColor,
+          onChanged: settings.setSubtitleBackgroundOpacity,
         ),
         const SizedBox(height: 6),
 
@@ -155,9 +153,9 @@ class SubtitleAdjustmentControls extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Bottom Margin',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(color: labelColor, fontSize: 13.5, fontWeight: FontWeight.w600),
             ),
             Text(
               '${settings.subtitleBottomPadding.round()}px',
@@ -165,15 +163,13 @@ class SubtitleAdjustmentControls extends StatelessWidget {
             ),
           ],
         ),
-        SliderTheme(
-          data: sliderTheme,
-          child: Slider(
-            value: settings.subtitleBottomPadding.clamp(8.0, 80.0),
-            min: 8.0,
-            max: 80.0,
-            divisions: 36,
-            onChanged: settings.setSubtitleBottomPadding,
-          ),
+        AppleSlider(
+          value: settings.subtitleBottomPadding.clamp(8.0, 80.0),
+          min: 8.0,
+          max: 80.0,
+          divisions: 36,
+          activeColor: accentColor,
+          onChanged: settings.setSubtitleBottomPadding,
         ),
         const SizedBox(height: 6),
 
@@ -181,9 +177,9 @@ class SubtitleAdjustmentControls extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Subtitle Timing Offset',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(color: labelColor, fontSize: 13.5, fontWeight: FontWeight.w600),
             ),
             Text(
               _formatDelay(settings.subtitleDelaySeconds),
@@ -191,15 +187,13 @@ class SubtitleAdjustmentControls extends StatelessWidget {
             ),
           ],
         ),
-        SliderTheme(
-          data: sliderTheme,
-          child: Slider(
-            value: settings.subtitleDelaySeconds.clamp(-5.0, 5.0),
-            min: -5.0,
-            max: 5.0,
-            divisions: 100,
-            onChanged: settings.setSubtitleDelaySeconds,
-          ),
+        AppleSlider(
+          value: settings.subtitleDelaySeconds.clamp(-5.0, 5.0),
+          min: -5.0,
+          max: 5.0,
+          divisions: 100,
+          activeColor: accentColor,
+          onChanged: settings.setSubtitleDelaySeconds,
         ),
         Wrap(
           spacing: 8,
@@ -216,13 +210,13 @@ class SubtitleAdjustmentControls extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
+                    color: chipBg,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white12),
+                    border: Border.all(color: chipBorder),
                   ),
                   child: Text(
                     step == 0.0 ? 'Reset 0s' : (step > 0 ? '+${step}s' : '${step}s'),
-                    style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: chipLabelColor, fontSize: 11.5, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),

@@ -5,10 +5,12 @@ import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
+import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../../services/settings_service.dart';
 import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
+import '../components/liquid_glass.dart';
 import '../components/subtitle_adjustment_controls.dart';
 
 enum PlayerSettingsTab { quality, subs, servers, speed }
@@ -144,35 +146,22 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
 
   @override
   Widget build(BuildContext context) {
+    final styleMode = resolveAppSurfaceStyle(context);
+    final useLiquidGlass = styleMode == UiSurfaceStyle.liquidGlass;
     final BorderRadius radius = widget.isBottomSheet
         ? const BorderRadius.vertical(top: Radius.circular(24))
         : widget.isDrawer
             ? const BorderRadius.horizontal(left: Radius.circular(20))
             : BorderRadius.circular(20);
-    return Container(
-      width: (widget.isBottomSheet || widget.isDrawer) ? double.infinity : 410,
-      height: widget.isDrawer ? double.infinity : null,
-      constraints: (widget.isBottomSheet || widget.isDrawer) ? null : const BoxConstraints(maxHeight: 560),
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: widget.isDrawer ? 0.94 : 0.98),
+
+    final Widget modalBody = SafeArea(
+      top: widget.isDrawer,
+      left: false,
+      right: widget.isDrawer,
+      bottom: widget.isBottomSheet || widget.isDrawer,
+      child: ClipRRect(
         borderRadius: radius,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.11)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.7),
-            blurRadius: 32,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: widget.isDrawer,
-        left: false,
-        right: widget.isDrawer,
-        bottom: widget.isBottomSheet || widget.isDrawer,
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Column(
+        child: Column(
           mainAxisSize: widget.isDrawer ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -259,8 +248,46 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             ),
           ],
         ),
-        ),
       ),
+    );
+
+    if (useLiquidGlass && widget.isBottomSheet) {
+      return SizedBox(
+        width: double.infinity,
+        child: modalBody,
+      );
+    }
+
+    if (useLiquidGlass) {
+      return Theme(
+        data: AppTheme.darkTheme(),
+        child: LiquidGlassCard(
+          width: widget.isDrawer ? double.infinity : 410,
+          height: widget.isDrawer ? double.infinity : 540,
+          borderRadius: 20,
+          blurBackdrop: true,
+          child: modalBody,
+        ),
+      );
+    }
+
+    return Container(
+      width: (widget.isBottomSheet || widget.isDrawer) ? double.infinity : 410,
+      height: widget.isDrawer ? double.infinity : null,
+      constraints: (widget.isBottomSheet || widget.isDrawer) ? null : const BoxConstraints(maxHeight: 560),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: widget.isDrawer ? 0.94 : 0.98),
+        borderRadius: radius,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.11)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.7),
+            blurRadius: 32,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: modalBody,
     );
   }
 
@@ -695,6 +722,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 settings: settings,
                 accentColor: AppColors.accentBright,
                 showPreview: true,
+                forceDark: true,
               ),
             ],
           ),

@@ -1,7 +1,9 @@
 ﻿import 'package:flutter/material.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
+import '../../models/settings_model.dart';
 import '../components/app_skeleton.dart';
+import '../components/liquid_glass.dart';
 
 class EpisodesDrawer extends StatelessWidget {
   final List<Episode> episodes;
@@ -27,24 +29,16 @@ class EpisodesDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {},
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-      width: 340,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
-      ),
-      child: Column(
+    final useLiquidGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: const BoxDecoration(
-              color: AppColors.surfaceElevated,
-              border: Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
+            decoration: BoxDecoration(
+              color: useLiquidGlass ? Colors.transparent : AppColors.surfaceElevated,
+              border: const Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
             ),
             child: Row(
               children: [
@@ -216,8 +210,29 @@ class EpisodesDrawer extends StatelessWidget {
                       ),
           ),
         ],
-      ),
-    ),
-  );
-}
+      );
+
+    return GestureDetector(
+      onTap: () {},
+      behavior: HitTestBehavior.opaque,
+      child: useLiquidGlass
+          ? Theme(
+              data: AppTheme.darkTheme(),
+              child: LiquidGlassCard(
+                width: 340,
+                borderRadius: 20,
+                blurBackdrop: true,
+                child: content,
+              ),
+            )
+          : Container(
+              width: 340,
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
+              ),
+              child: content,
+            ),
+    );
+  }
 }

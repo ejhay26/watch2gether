@@ -211,14 +211,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final defaultPref = _trySettingsService(context)?.defaultQuality ?? 'Best';
     String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? 'Best' : defaultPref;
 
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showAppGlassSheet<String>(
       context: context,
-      backgroundColor: AppColors.surfaceElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
+          final palette = AppColors.of(ctx);
           const options = [
             (key: 'Best', desc: 'Highest available bitrate'),
             (key: '1080p', desc: 'Full HD (1080p)'),
@@ -226,72 +226,61 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             (key: '480p', desc: 'Data saver (480p SD)'),
             (key: '360p', desc: 'Smallest & fastest (360p)'),
           ];
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    episode != null
-                        ? 'Download E${episode.number} Quality'
-                        : 'Download "${widget.item.title}"',
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 12),
-                  ...options.map((opt) {
-                    final sel = selectedQuality.toLowerCase() == opt.key.toLowerCase();
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: sel ? AppColors.accent.withValues(alpha: 0.30) : Colors.white.withValues(alpha: 0.04),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: sel ? AppColors.accentBright : Colors.white12),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        title: Text(
-                          opt.key,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                        ),
-                        subtitle: Text(
-                          opt.desc,
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
-                        ),
-                        trailing: sel ? const Icon(Icons.check_circle_rounded, color: AppColors.accentBright, size: 19) : null,
-                        onTap: () => setSheetState(() => selectedQuality = opt.key),
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 8),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    icon: const Icon(Icons.download_rounded, size: 19),
-                    label: Text(
-                      'Start Download ($selectedQuality)',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                    ),
-                    onPressed: () => Navigator.of(ctx).pop(selectedQuality),
-                  ),
-                ],
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                episode != null
+                    ? 'Download E${episode.number} Quality'
+                    : 'Download "${widget.item.title}"',
+                style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
+              const SizedBox(height: 12),
+              ...options.map((opt) {
+                final sel = selectedQuality.toLowerCase() == opt.key.toLowerCase();
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: sel
+                        ? AppColors.accent.withValues(alpha: 0.28)
+                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: sel ? AppColors.accentBright : palette.glassBorder),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    title: Text(
+                      opt.key,
+                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5),
+                    ),
+                    subtitle: Text(
+                      opt.desc,
+                      style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                    ),
+                    trailing: sel ? const Icon(Icons.check_circle_rounded, color: AppColors.accentBright, size: 19) : null,
+                    onTap: () => setSheetState(() => selectedQuality = opt.key),
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.download_rounded, size: 19),
+                label: Text(
+                  'Start Download ($selectedQuality)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                ),
+                onPressed: () => Navigator.of(ctx).pop(selectedQuality),
+              ),
+            ],
           );
         },
       ),
@@ -335,188 +324,176 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         if (dlSvc.findCompleted(widget.item.id, episodeId: ep.id) == null) ep.id,
     };
 
-    await showModalBottomSheet<void>(
+    await showAppGlassSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surfaceElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
+          final palette = AppColors.of(ctx);
           final allCount = _episodes.length;
           final allSelected = selectedIds.length == allCount;
-          return SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.78),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.72),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Batch Download • Season $_selectedSeason',
-                                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                '${selectedIds.length} of $allCount episodes selected',
-                                style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            setSheetState(() {
-                              if (allSelected) {
-                                selectedIds.clear();
-                              } else {
-                                selectedIds.addAll(_episodes.map((e) => e.id));
-                              }
-                            });
-                          },
-                          child: Text(
-                            allSelected ? 'Clear' : 'Select All',
-                            style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final q in const ['Best', '1080p', '720p', '480p', '360p'])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(18),
-                                onTap: () => setSheetState(() => selectedQuality = q),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: selectedQuality == q ? AppColors.accent : Colors.white.withValues(alpha: 0.06),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: selectedQuality == q ? AppColors.accentBright : Colors.white12,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    q,
-                                    style: TextStyle(
-                                      color: selectedQuality == q ? Colors.white : Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                          Text(
+                            'Batch Download • Season $_selectedSeason',
+                            style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            '${selectedIds.length} of $allCount episodes selected',
+                            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: ListView.separated(
-                        itemCount: _episodes.length,
-                        separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 1),
-                        itemBuilder: (c, idx) {
-                          final ep = _episodes[idx];
-                          final done = dlSvc.findCompleted(widget.item.id, episodeId: ep.id) != null;
-                          final checked = selectedIds.contains(ep.id);
-                          return CheckboxListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            activeColor: AppColors.accentBright,
-                            checkColor: Colors.black,
-                            value: checked,
-                            onChanged: done
-                                ? null
-                                : (val) {
-                                    setSheetState(() {
-                                      if (val == true) {
-                                        selectedIds.add(ep.id);
-                                      } else {
-                                        selectedIds.remove(ep.id);
-                                      }
-                                    });
-                                  },
-                            title: Text(
-                              'E${ep.number} • ${ep.title.isNotEmpty ? ep.title : "Episode ${ep.number}"}',
-                              style: TextStyle(
-                                color: done ? Colors.white54 : Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: done
-                                ? const Text('Already downloaded offline', style: TextStyle(color: Colors.greenAccent, fontSize: 11))
-                                : null,
-                          );
-                        },
+                    TextButton(
+                      onPressed: () {
+                        setSheetState(() {
+                          if (allSelected) {
+                            selectedIds.clear();
+                          } else {
+                            selectedIds.addAll(_episodes.map((e) => e.id));
+                          }
+                        });
+                      },
+                      child: Text(
+                        allSelected ? 'Clear' : 'Select All',
+                        style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      icon: const Icon(Icons.download_for_offline_rounded, size: 19),
-                      label: Text(
-                        selectedIds.isEmpty
-                            ? 'Select Episodes to Download'
-                            : 'Download ${selectedIds.length} Episode${selectedIds.length == 1 ? "" : "s"} ($selectedQuality)',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                      ),
-                      onPressed: selectedIds.isEmpty
-                          ? null
-                          : () async {
-                              final picks = _episodes.where((e) => selectedIds.contains(e.id)).toList();
-                              final srvId = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
-                                  ? _selectedServer!.id
-                                  : null;
-                              final queued = await dlSvc.enqueueBatchSeasonDownload(
-                                item: widget.item,
-                                episodes: picks,
-                                quality: selectedQuality,
-                                serverId: srvId,
-                              );
-                              if (ctx.mounted) Navigator.of(ctx).pop();
-                              if (mounted) {
-                                AppToast.show(
-                                  context,
-                                  queued > 0
-                                      ? 'Queued $queued episode(s) in History -> Downloads ($selectedQuality)'
-                                      : 'Selected episodes are already queued or downloaded',
-                                  type: ToastType.success,
-                                );
-                              }
-                            },
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final q in const ['Best', '1080p', '720p', '480p', '360p'])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => setSheetState(() => selectedQuality = q),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: selectedQuality == q
+                                    ? AppColors.accent
+                                    : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: selectedQuality == q ? AppColors.accentBright : palette.glassBorder,
+                                ),
+                              ),
+                              child: Text(
+                                q,
+                                style: TextStyle(
+                                  color: selectedQuality == q ? Colors.white : palette.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: _episodes.length,
+                    separatorBuilder: (_, __) => Divider(color: palette.divider, height: 1),
+                    itemBuilder: (c, idx) {
+                      final ep = _episodes[idx];
+                      final done = dlSvc.findCompleted(widget.item.id, episodeId: ep.id) != null;
+                      final checked = selectedIds.contains(ep.id);
+                      return CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: AppColors.accentBright,
+                        checkColor: Colors.black,
+                        value: checked,
+                        onChanged: done
+                            ? null
+                            : (val) {
+                                setSheetState(() {
+                                  if (val == true) {
+                                    selectedIds.add(ep.id);
+                                  } else {
+                                    selectedIds.remove(ep.id);
+                                  }
+                                });
+                              },
+                        title: Text(
+                          'E${ep.number} • ${ep.title.isNotEmpty ? ep.title : "Episode ${ep.number}"}',
+                          style: TextStyle(
+                            color: done ? palette.textMuted : palette.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: done
+                            ? const Text('Already downloaded offline', style: TextStyle(color: Colors.greenAccent, fontSize: 11))
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.download_for_offline_rounded, size: 19),
+                  label: Text(
+                    selectedIds.isEmpty
+                        ? 'Select Episodes to Download'
+                        : 'Download ${selectedIds.length} Episode${selectedIds.length == 1 ? "" : "s"} ($selectedQuality)',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                  ),
+                  onPressed: selectedIds.isEmpty
+                      ? null
+                      : () async {
+                          final picks = _episodes.where((e) => selectedIds.contains(e.id)).toList();
+                          final srvId = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
+                              ? _selectedServer!.id
+                              : null;
+                          final queued = await dlSvc.enqueueBatchSeasonDownload(
+                            item: widget.item,
+                            episodes: picks,
+                            quality: selectedQuality,
+                            serverId: srvId,
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            AppToast.show(
+                              context,
+                              queued > 0
+                                  ? 'Queued $queued episode(s) in History -> Downloads ($selectedQuality)'
+                                  : 'Selected episodes are already queued or downloaded',
+                              type: ToastType.success,
+                            );
+                          }
+                        },
+                ),
+              ],
             ),
           );
         },
@@ -621,32 +598,25 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         existingPlayback.mediaId != null &&
         existingPlayback.mediaId!.isNotEmpty &&
         existingPlayback.mediaId != widget.item.id) {
-      final confirmSwitch = await showDialog<bool>(
+      final confirmSwitch = await showAppGlassDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: AppColors.surfaceBorder),
-          ),
-          title: const Text('Switch video?', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+        builder: (ctx) => buildAppAlertDialog(
+          context: ctx,
+          title: const Text('Switch video?'),
           content: Text(
             'You are currently playing "${existingPlayback.title ?? 'another video'}". Stop it and switch to "${widget.item.title}"?',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
           ),
           actions: [
-            TextButton(
+            buildAppDialogAction(
+              context: ctx,
+              label: 'Keep Playing',
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Keep Playing', style: TextStyle(color: Colors.white70)),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
+            buildAppDialogAction(
+              context: ctx,
+              label: 'Switch Video',
+              isPrimary: true,
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Switch Video', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -764,29 +734,25 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           final secs = posSeconds % 60;
           final timeStr = "$mins:${secs.toString().padLeft(2, '0')}";
 
-          final shouldSync = await showDialog<bool>(
+          final shouldSync = await showAppGlassDialog<bool>(
             context: context,
-            builder: (ctx) => AlertDialog(
-              backgroundColor: AppColors.surfaceElevated,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
-              title: const Text("Party Watching Live", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+            builder: (ctx) => buildAppAlertDialog(
+              context: ctx,
+              title: const Text("Party Watching Live"),
               content: Text(
                 'Your party is currently watching "${widget.item.title}" at $timeStr. Would you like to synchronize with them, or watch from the beginning independently?',
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
               ),
               actions: [
-                TextButton(
+                buildAppDialogAction(
+                  context: ctx,
+                  label: "Watch Independently",
                   onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text("Watch Independently", style: TextStyle(color: Colors.white70)),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
+                buildAppDialogAction(
+                  context: ctx,
+                  label: "Sync with Party",
+                  isPrimary: true,
                   onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text("Sync with Party", style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
@@ -803,29 +769,25 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             isPartySynced = false;
           }
         } else if (isPartyWatchingOther) {
-          final shouldSwitch = await showDialog<bool>(
+          final shouldSwitch = await showAppGlassDialog<bool>(
             context: context,
-            builder: (ctx) => AlertDialog(
-              backgroundColor: AppColors.surfaceElevated,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.surfaceBorder)),
-              title: const Text("Party Active", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+            builder: (ctx) => buildAppAlertDialog(
+              context: ctx,
+              title: const Text("Party Active"),
               content: Text(
                 'Your party is currently watching "${partyState.title}". Would you like to switch the party to "${widget.item.title}", or watch independently?',
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5),
               ),
               actions: [
-                TextButton(
+                buildAppDialogAction(
+                  context: ctx,
+                  label: "Watch Alone",
                   onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text("Watch Alone", style: TextStyle(color: Colors.white70)),
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
+                buildAppDialogAction(
+                  context: ctx,
+                  label: "Switch for Party",
+                  isPrimary: true,
                   onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text("Switch for Party", style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
@@ -954,6 +916,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final isMobile = screenWidth < 550;
     final contentPadding = isMobile ? 16.0 : 28.0;
 
+    final isLiquidGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
     bool useGlass = false;
     try {
       useGlass = Provider.of<SettingsService>(context).liquidGlass;
@@ -996,13 +959,22 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.28),
-                        Colors.transparent,
-                        palette.surface.withValues(alpha: 0.88),
-                        palette.surface,
-                      ],
-                      stops: const [0.0, 0.34, 0.80, 1.0],
+                      colors: isLiquidGlass
+                          ? [
+                              Colors.black.withValues(alpha: 0.28),
+                              Colors.transparent,
+                              palette.surface.withValues(alpha: 0.36),
+                              Colors.transparent,
+                            ]
+                          : [
+                              Colors.black.withValues(alpha: 0.28),
+                              Colors.transparent,
+                              palette.surface.withValues(alpha: 0.88),
+                              palette.surface,
+                            ],
+                      stops: isLiquidGlass
+                          ? const [0.0, 0.38, 0.82, 1.0]
+                          : const [0.0, 0.34, 0.80, 1.0],
                     ),
                   ),
                 ),

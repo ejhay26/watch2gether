@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.59",
-			"build_number":   59,
-			"release_notes":  "Added external liquid_glass_easy, variable_blur, animated_theme_switcher, and skeletonizer packages with Solid, Frosted, and Liquid Glass UI surface styles; fixed screenshot-triggered Android PiP; restored smooth first hybrid fullscreen rotation; added multi-ring splash ripples with seamless zero-reload reveal.",
+			"version":        "1.1.60",
+			"build_number":   60,
+			"release_notes":  "Tuned Liquid Glass to use fast GPU Impeller shader blur with crisp optical depth, magnification, and dispersion; added Liquid Glass tuning sliders and native iOS CupertinoSlider controls in Settings; increased header progressive blur reach; upgraded all popup cards, sheets, dialogs, and drawers to Liquid Glass while keeping Settings sections borderless; added bouncy animated nav bar icons; centered Dark Mode circle transition at top-right; reverted splash screen ripple style.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

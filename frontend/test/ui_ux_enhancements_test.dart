@@ -1,4 +1,6 @@
+import 'dart:math' as math;
 import 'package:animated_theme_switcher/animated_theme_switcher.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +27,7 @@ import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
 import 'package:watch2gether/ui/components/profile_name_modal.dart';
+import 'package:watch2gether/ui/components/subtitle_adjustment_controls.dart';
 import 'package:watch2gether/ui/components/volume_hud_overlay.dart';
 import 'package:watch2gether/ui/explore/explore_screen.dart';
 import 'package:watch2gether/ui/home_screen.dart';
@@ -32,6 +35,7 @@ import 'package:watch2gether/ui/main_navigation_shell.dart';
 import 'package:watch2gether/ui/media/media_overview_modal.dart';
 import 'package:watch2gether/ui/player/desktop_hud.dart';
 import 'package:watch2gether/ui/player/mobile_gestures.dart';
+import 'package:watch2gether/ui/settings/playback_settings_screen.dart';
 import 'package:watch2gether/ui/splash/splash_loading_screen.dart';
 
 void main() {
@@ -866,5 +870,304 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+
+    test('SettingsService persists, clamps, and resets Liquid Glass optical tuning', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s1 = SettingsService();
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      expect(s1.liquidGlassBlur, closeTo(2.2, 0.001));
+      expect(s1.liquidGlassDepth, closeTo(1.26, 0.001));
+      expect(s1.liquidGlassDispersion, closeTo(2.4, 0.001));
+      expect(s1.liquidGlassMagnification, closeTo(1.04, 0.001));
+
+      await s1.setLiquidGlassBlur(25.0);
+      await s1.setLiquidGlassDepth(2.5);
+      await s1.setLiquidGlassDispersion(-2.0);
+      await s1.setLiquidGlassMagnification(1.9);
+
+      expect(s1.liquidGlassBlur, 10.0);
+      expect(s1.liquidGlassDepth, 1.5);
+      expect(s1.liquidGlassDispersion, 0.0);
+      expect(s1.liquidGlassMagnification, 1.15);
+
+      final s2 = SettingsService();
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(s2.liquidGlassBlur, 10.0);
+      expect(s2.liquidGlassDepth, 1.5);
+      expect(s2.liquidGlassDispersion, 0.0);
+      expect(s2.liquidGlassMagnification, 1.15);
+
+      await s2.resetLiquidGlassDefaults();
+      expect(s2.liquidGlassBlur, closeTo(2.2, 0.001));
+      expect(s2.liquidGlassDepth, closeTo(1.26, 0.001));
+      expect(s2.liquidGlassDispersion, closeTo(2.4, 0.001));
+      expect(s2.liquidGlassMagnification, closeTo(1.04, 0.001));
+
+      final s3 = SettingsService();
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(s3.liquidGlassBlur, closeTo(2.2, 0.001));
+      expect(s3.liquidGlassDepth, closeTo(1.26, 0.001));
+    });
+
+    testWidgets('PlaybackSettingsScreen and SubtitleAdjustmentControls use CupertinoSlider with zero Material Sliders', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.liquidGlass);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SettingsService>.value(
+          value: settings,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const PlaybackSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CupertinoSlider), findsAtLeastNWidgets(4));
+      expect(find.byType(Slider), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SubtitleAdjustmentControls(settings: settings),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CupertinoSlider), findsNWidgets(4));
+      expect(find.byType(Slider), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AppleGroupedContainer is borderless in Liquid Glass and bordered in Solid mode', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({
+        'settings_ui_surface_style': UiSurfaceStyle.liquidGlass.storageValue,
+      });
+      final glassSettings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.liquidGlass);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SettingsService>.value(
+          value: glassSettings,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const Scaffold(
+              body: AppleGroupedContainer(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Glass Grouped Section'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final glassContainer = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(AppleGroupedContainer),
+          matching: find.byType(Container),
+        ).first,
+      );
+      final glassBox = glassContainer.decoration! as BoxDecoration;
+      expect(glassBox.border, isNull);
+
+      SharedPreferences.setMockInitialValues({
+        'settings_ui_surface_style': UiSurfaceStyle.solid.storageValue,
+      });
+      final solidSettings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.solid);
+      await solidSettings.setSurfaceStyle(UiSurfaceStyle.solid);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SettingsService>.value(
+          value: solidSettings,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const Scaffold(
+              body: AppleGroupedContainer(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Solid Grouped Section'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final solidContainer = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(AppleGroupedContainer),
+          matching: find.byType(Container),
+        ).first,
+      );
+      final solidBox = solidContainer.decoration! as BoxDecoration;
+      expect(solidBox.border, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TopRightThemeCircleClipper expands from top-right corner across full diagonal', (WidgetTester tester) async {
+      const clipper = TopRightThemeCircleClipper();
+      const size = Size(400, 800);
+      final clipZero = clipper.getClip(size, null, 0.0);
+      expect(clipZero.getBounds().isEmpty, isTrue);
+
+      final clipMid = clipper.getClip(size, null, 0.5);
+      final midBounds = clipMid.getBounds();
+      expect(midBounds.center.dx, closeTo(size.width, 0.5));
+      expect(midBounds.center.dy, closeTo(0.0, 0.5));
+
+      final clipFull = clipper.getClip(size, null, 1.0);
+      final fullBounds = clipFull.getBounds();
+      final diag = math.sqrt(size.width * size.width + size.height * size.height);
+      expect(fullBounds.width / 2.0, greaterThanOrEqualTo(diag - 0.5));
+      expect(clipFull.contains(Offset(0.0, size.height)), isTrue);
+
+      Brightness? activeBrightness;
+      await tester.pumpWidget(
+        ThemeProvider(
+          initTheme: AppTheme.darkTheme(),
+          duration: const Duration(milliseconds: 250),
+          builder: (context, activeTheme) {
+            return MaterialApp(
+              theme: activeTheme,
+              builder: (ctx, child) => ThemeSwitchingArea(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) {
+                    activeBrightness = Theme.of(ctx).brightness;
+                    return ThemeSwitcher.withTheme(
+                      clipper: const TopRightThemeCircleClipper(),
+                      builder: (switchCtx, switcher, theme) => ElevatedButton(
+                        onPressed: () {
+                          final nextDark = theme.brightness != Brightness.dark;
+                          switcher.changeTheme(
+                            theme: nextDark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+                            isReversed: !nextDark,
+                          );
+                        },
+                        child: const Text('Toggle TopRight Theme'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      expect(activeBrightness, Brightness.dark);
+      await tester.tap(find.text('Toggle TopRight Theme'));
+      await tester.pumpAndSettle();
+      expect(activeBrightness, Brightness.light);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('FloatingNavBar switches tabs with bounce across Solid, Frosted, and Liquid Glass', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      for (final mode in UiSurfaceStyle.values) {
+        SharedPreferences.setMockInitialValues({
+          'settings_ui_surface_style': mode.storageValue,
+        });
+        final settings = SettingsService(initialSurfaceStyle: mode);
+        int selected = 0;
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<SettingsService>.value(
+            value: settings,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme(),
+              home: StatefulBuilder(
+                builder: (context, setState) => Scaffold(
+                  body: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: FloatingNavBar(
+                      currentIndex: selected,
+                      onTap: (idx) => setState(() => selected = idx),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('Explore').last, warnIfMissed: false);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(selected, 1);
+
+        await tester.tap(find.text('History').last, warnIfMissed: false);
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(selected, 2);
+
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('SplashLoadingScreen keeps home child single-mounted and finishes 1700ms intro', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      int initCount = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: SplashLoadingScreen(
+            homeOverride: _SplashSingleMountProbe(
+              onInit: () => initCount++,
+            ),
+          ),
+        ),
+      );
+
+      expect(initCount, 1);
+      expect(SplashLoadingScreen.introCompleted.value, isFalse);
+
+      // Advance cleanly past soft boot wait + 1700ms splash timeline
+      for (int i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+
+      expect(initCount, 1);
+      expect(find.text('Single Mount OK'), findsOneWidget);
+      expect(SplashLoadingScreen.introCompleted.value, isTrue);
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+class _SplashSingleMountProbe extends StatefulWidget {
+  final VoidCallback onInit;
+
+  const _SplashSingleMountProbe({required this.onInit});
+
+  @override
+  State<_SplashSingleMountProbe> createState() => _SplashSingleMountProbeState();
+}
+
+class _SplashSingleMountProbeState extends State<_SplashSingleMountProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(child: Text('Single Mount OK')),
+    );
+  }
 }

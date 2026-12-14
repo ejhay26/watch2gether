@@ -40,6 +40,10 @@ class UserSettingsModel {
   final double subtitleDelaySeconds;
   final bool autoPipEnabled;
   final bool darkMode;
+  final double liquidGlassBlur;
+  final double liquidGlassDepth;
+  final double liquidGlassDispersion;
+  final double liquidGlassMagnification;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -58,6 +62,10 @@ class UserSettingsModel {
     this.subtitleDelaySeconds = 0.0,
     this.autoPipEnabled = true,
     this.darkMode = true,
+    this.liquidGlassBlur = 2.2,
+    this.liquidGlassDepth = 1.26,
+    this.liquidGlassDispersion = 2.4,
+    this.liquidGlassMagnification = 1.04,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -83,6 +91,10 @@ class UserSettingsModel {
       subtitleDelaySeconds: (json['subtitle_delay_seconds'] as num?)?.toDouble() ?? 0.0,
       autoPipEnabled: json['auto_pip_enabled'] as bool? ?? true,
       darkMode: json['dark_mode'] as bool? ?? true,
+      liquidGlassBlur: (json['liquid_glass_blur'] as num?)?.toDouble().clamp(0.0, 10.0) ?? 2.2,
+      liquidGlassDepth: (json['liquid_glass_depth'] as num?)?.toDouble().clamp(1.0, 1.5) ?? 1.26,
+      liquidGlassDispersion: (json['liquid_glass_dispersion'] as num?)?.toDouble().clamp(0.0, 8.0) ?? 2.4,
+      liquidGlassMagnification: (json['liquid_glass_magnification'] as num?)?.toDouble().clamp(1.0, 1.15) ?? 1.04,
     );
   }
 
@@ -104,6 +116,10 @@ class UserSettingsModel {
       'subtitle_delay_seconds': subtitleDelaySeconds,
       'auto_pip_enabled': autoPipEnabled,
       'dark_mode': darkMode,
+      'liquid_glass_blur': liquidGlassBlur,
+      'liquid_glass_depth': liquidGlassDepth,
+      'liquid_glass_dispersion': liquidGlassDispersion,
+      'liquid_glass_magnification': liquidGlassMagnification,
     };
   }
 
@@ -124,6 +140,10 @@ class UserSettingsModel {
     double? subtitleDelaySeconds,
     bool? autoPipEnabled,
     bool? darkMode,
+    double? liquidGlassBlur,
+    double? liquidGlassDepth,
+    double? liquidGlassDispersion,
+    double? liquidGlassMagnification,
   }) {
     final nextStyle = surfaceStyle ??
         (liquidGlass != null
@@ -146,6 +166,10 @@ class UserSettingsModel {
       subtitleDelaySeconds: subtitleDelaySeconds ?? this.subtitleDelaySeconds,
       autoPipEnabled: autoPipEnabled ?? this.autoPipEnabled,
       darkMode: darkMode ?? this.darkMode,
+      liquidGlassBlur: (liquidGlassBlur ?? this.liquidGlassBlur).clamp(0.0, 10.0),
+      liquidGlassDepth: (liquidGlassDepth ?? this.liquidGlassDepth).clamp(1.0, 1.5),
+      liquidGlassDispersion: (liquidGlassDispersion ?? this.liquidGlassDispersion).clamp(0.0, 8.0),
+      liquidGlassMagnification: (liquidGlassMagnification ?? this.liquidGlassMagnification).clamp(1.0, 1.15),
     );
   }
 }

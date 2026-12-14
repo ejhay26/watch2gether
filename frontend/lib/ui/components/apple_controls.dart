@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:animated_theme_switcher/animated_theme_switcher.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -139,6 +143,153 @@ class _AppleToggleSwitchState extends State<AppleToggleSwitch> {
         ),
       ),
     );
+  }
+}
+
+/// Native iOS [CupertinoSlider] wrapper matching Apple Settings aesthetics with discrete step haptics.
+class AppleSlider extends StatefulWidget {
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
+  final Color? activeColor;
+
+  const AppleSlider({
+    super.key,
+    required this.value,
+    this.min = 0.0,
+    this.max = 1.0,
+    this.divisions,
+    required this.onChanged,
+    this.onChangeEnd,
+    this.activeColor,
+  });
+
+  @override
+  State<AppleSlider> createState() => _AppleSliderState();
+}
+
+class _AppleSliderState extends State<AppleSlider> {
+  int? _lastStep;
+
+  int? _stepFor(double v) {
+    final divs = widget.divisions;
+    if (divs == null || divs <= 0 || widget.max <= widget.min) return null;
+    final ratio = ((v - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+    return (ratio * divs).round();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppColors.of(context);
+    final safeMin = widget.min;
+    final safeMax = widget.max > safeMin ? widget.max : safeMin + 1.0;
+    final clamped = widget.value.clamp(safeMin, safeMax).toDouble();
+
+    return SizedBox(
+      width: double.infinity,
+      child: CupertinoSlider(
+        value: clamped,
+        min: safeMin,
+        max: safeMax,
+        divisions: widget.divisions,
+        activeColor: widget.activeColor ?? palette.accentBright,
+        thumbColor: Colors.white,
+        onChangeStart: (v) {
+          _lastStep = _stepFor(v);
+        },
+        onChanged: widget.onChanged == null
+            ? null
+            : (v) {
+                final step = _stepFor(v);
+                if (step != null && step != _lastStep) {
+                  _lastStep = step;
+                  HapticFeedback.selectionClick();
+                }
+                widget.onChanged!(v);
+              },
+        onChangeEnd: widget.onChangeEnd,
+      ),
+    );
+  }
+}
+
+/// Clean Apple InsetGrouped section container used in Settings screens — stays borderless in
+/// Liquid Glass / Frosted modes while preserving sharp card definition in Solid mode.
+class AppleGroupedContainer extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final double borderRadius;
+
+  const AppleGroupedContainer({
+    super.key,
+    required this.child,
+    this.padding,
+    this.margin,
+    this.borderRadius = 18.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppColors.of(context);
+    UiSurfaceStyle styleMode = UiSurfaceStyle.frosted;
+    try {
+      styleMode = Provider.of<SettingsService>(context).surfaceStyle;
+    } catch (_) {
+      styleMode = UiSurfaceStyle.frosted;
+    }
+
+    final radius = BorderRadius.circular(borderRadius);
+    final Color fillColor = palette.isDark ? palette.surfaceElevated : palette.surface;
+    final BoxBorder? border = styleMode == UiSurfaceStyle.solid
+        ? Border.all(color: palette.surfaceBorder, width: 0.9)
+        : null;
+
+    return Container(
+      margin: margin,
+      decoration: BoxDecoration(
+        color: fillColor,
+        borderRadius: radius,
+        border: border,
+        boxShadow: palette.isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: padding != null ? Padding(padding: padding!, child: child) : child,
+    );
+  }
+}
+
+/// Circular theme reveal centered dynamically at the top-right corner across all screen sizes.
+class TopRightThemeCircleClipper implements ThemeSwitcherClipper {
+  const TopRightThemeCircleClipper();
+
+  @override
+  Path getClip(Size size, Offset? offset, double? sizeRate) {
+    final origin = Offset(size.width, 0.0);
+    final maxRadius = math.sqrt(size.width * size.width + size.height * size.height);
+    final eased = Curves.easeInOutCubic.transform((sizeRate ?? 0.0).clamp(0.0, 1.0));
+    final radius = ui.lerpDouble(0.0, maxRadius, eased) ?? 0.0;
+    return Path()..addOval(Rect.fromCircle(center: origin, radius: radius));
+  }
+
+  @override
+  bool shouldReclip(
+    CustomClipper<Path> oldClipper,
+    Offset? offset,
+    double? sizeRate,
+  ) {
+    return true;
   }
 }
 

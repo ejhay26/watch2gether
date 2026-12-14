@@ -1,16 +1,16 @@
-﻿import '../components/app_toast.dart';
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/auth_service.dart';
+import '../components/liquid_glass.dart';
 
 class ProfileDialog extends StatelessWidget {
   const ProfileDialog({super.key});
 
   static void show(BuildContext context) {
-    showDialog(
+    showAppGlassDialog<void>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.7),
+      barrierColor: Colors.black.withValues(alpha: 0.72),
       builder: (_) => const ProfileDialog(),
     );
   }
@@ -23,29 +23,17 @@ class ProfileDialog extends StatelessWidget {
     final email = auth.email ?? 'Guest Session';
     final role = auth.role ?? 'member';
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      child: Center(
-        child: Container(
-          width: 380,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: const Color(0xFF13151D),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withOpacity(0.08)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.7),
-                blurRadius: 30,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+    return buildAppGlassDialogContainer(
+      context: context,
+      width: 380,
+      borderRadius: 24,
+      padding: const EdgeInsets.all(24),
+      child: Theme(
+        data: AppTheme.darkTheme(),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               // Close button & title
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -149,7 +137,6 @@ class ProfileDialog extends StatelessWidget {
                 ),
               ),
             ],
-          ),
           ),
         ),
       ),

@@ -3,7 +3,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
+import '../../models/settings_model.dart';
 import '../../services/volume_control_service.dart';
+import 'liquid_glass.dart';
 
 /// iOS / HyperOS-style right-edge frosted volume HUD that expands on tap or
 /// single press (`34px`) and morphs into a sleek thin pill (`10px`) while
@@ -70,6 +72,43 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
         ? Icons.volume_off_rounded
         : (svc.volume < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
 
+    final useLiquidGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final Widget pillInner = Stack(
+      fit: StackFit.expand,
+      children: [
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: FractionallySizedBox(
+            widthFactor: 1.0,
+            heightFactor: svc.volume.clamp(0.0, 1.0),
+            child: Container(
+              color: Colors.white.withValues(alpha: 0.94),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 10,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: svc.isCondensed ? 0.0 : 1.0,
+              duration: const Duration(milliseconds: 160),
+              child: Center(
+                child: Icon(
+                  volIcon,
+                  size: 16,
+                  color: svc.volume > 0.18
+                      ? Colors.black87
+                      : Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
     final Widget barBody = GestureDetector(
       behavior: HitTestBehavior.translucent,
       onVerticalDragStart: (_) => svc.beginDrag(),
@@ -91,72 +130,53 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
             alignment: svc.overscroll >= 0
                 ? Alignment.bottomCenter
                 : Alignment.topCenter,
-            child: AnimatedContainer(
-              key: const Key('volume_hud_pill'),
-              duration: const Duration(milliseconds: 240),
-              curve: AppMotion.easeOut,
-              width: pillWidth,
-              height: trackHeight,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(radius),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.36),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.46),
-                    borderRadius: BorderRadius.circular(radius),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.24),
-                      width: 1.0,
+            child: useLiquidGlass
+                ? AnimatedContainer(
+                    key: const Key('volume_hud_pill'),
+                    duration: const Duration(milliseconds: 240),
+                    curve: AppMotion.easeOut,
+                    width: pillWidth,
+                    height: trackHeight,
+                    child: LiquidGlassCard(
+                      borderRadius: radius,
+                      blurBackdrop: true,
+                      width: pillWidth,
+                      height: trackHeight,
+                      child: pillInner,
+                    ),
+                  )
+                : AnimatedContainer(
+                    key: const Key('volume_hud_pill'),
+                    duration: const Duration(milliseconds: 240),
+                    curve: AppMotion.easeOut,
+                    width: pillWidth,
+                    height: trackHeight,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(radius),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.36),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.46),
+                          borderRadius: BorderRadius.circular(radius),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.24),
+                            width: 1.0,
+                          ),
+                        ),
+                        child: pillInner,
+                      ),
                     ),
                   ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: FractionallySizedBox(
-                          widthFactor: 1.0,
-                          heightFactor: svc.volume.clamp(0.0, 1.0),
-                          child: Container(
-                            color: Colors.white.withValues(alpha: 0.94),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 10,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: AnimatedOpacity(
-                            opacity: svc.isCondensed ? 0.0 : 1.0,
-                            duration: const Duration(milliseconds: 160),
-                            child: Center(
-                              child: Icon(
-                                volIcon,
-                                size: 16,
-                                color: svc.volume > 0.18
-                                    ? Colors.black87
-                                    : Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           ),
         ),
       ),
