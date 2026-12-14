@@ -214,6 +214,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _controlsVisible = true;
   bool _isFullscreen = false;
   bool _isPinnedOnTop = false;
+  bool _windowCover = false;
   bool _wasMaximizedBeforeFullscreen = false;
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
@@ -799,15 +800,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _animateWindowBounds(Rect from, Rect to) async {
-    const steps = 14;
-    for (int i = 1; i <= steps; i++) {
-      final t = Curves.easeOutCubic.transform(i / steps);
-      final frame = Rect.lerp(from, to, t);
-      if (frame != null) {
-        await windowManager.setBounds(frame, animate: false);
-      }
-      await Future.delayed(const Duration(milliseconds: 12));
-    }
+    // Resizing a native window step by step re-lays out the whole UI each frame and flickers on
+    // Windows. Cover the surface, jump once, then fade the cover away for a clean transition.
+    if (mounted) setState(() => _windowCover = true);
+    await Future.delayed(const Duration(milliseconds: 180));
+    await windowManager.setBounds(to, animate: false);
+    await Future.delayed(const Duration(milliseconds: 160));
+    if (mounted) setState(() => _windowCover = false);
+    await Future.delayed(const Duration(milliseconds: 260));
   }
 
   Future<void> _togglePinOnTop() async {
@@ -3791,7 +3791,23 @@ class _PlayerScreenState extends State<PlayerScreen>
         backgroundColor: (isMinimizingOrRestoring || (_fullscreenMorphEntering && _isFullscreenMorphActive && widget.startFromRect != null))
             ? Colors.transparent
             : Colors.black,
-        body: bodyContent,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            bodyContent,
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: !_windowCover,
+                child: AnimatedOpacity(
+                  opacity: _windowCover ? 1.0 : 0.0,
+                  duration: Duration(milliseconds: _windowCover ? 160 : 240),
+                  curve: Curves.easeInOut,
+                  child: const ColoredBox(color: Colors.black),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

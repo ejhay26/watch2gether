@@ -912,7 +912,7 @@ void main() {
 
     testWidgets('PlaybackSettingsScreen and SubtitleAdjustmentControls use CupertinoSlider with zero Material Sliders', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
-      final settings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.liquidGlass);
+      final settings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.frosted);
       await tester.pumpWidget(
         ChangeNotifierProvider<SettingsService>.value(
           value: settings,

@@ -16,6 +16,7 @@ import '../auth/auth_guard.dart';
 import '../components/app_toast.dart';
 import '../components/app_skeleton.dart';
 import '../components/liquid_glass.dart';
+import '../components/glass_dropdown.dart';
 import '../player/player_screen.dart';
 
 class MediaOverviewModal extends StatefulWidget {
@@ -885,8 +886,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       ),
     ];
 
-    void addDotText(String value, {Color color = AppColors.textSecondary, FontWeight weight = FontWeight.w500}) {
-      segments.add(const Text('·', style: TextStyle(color: Colors.white38, fontSize: 13, fontWeight: FontWeight.bold)));
+    void addDotText(String value, {Color color = const Color(0xFFE2D8EE), FontWeight weight = FontWeight.w500}) {
+      segments.add(const Text('·', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold)));
       segments.add(Text(value, style: TextStyle(color: color, fontSize: 12, fontWeight: weight)));
     }
 
@@ -901,7 +902,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     if (media.ageRating != null && media.ageRating!.isNotEmpty) {
       addDotText(media.ageRating!, color: Colors.white70, weight: FontWeight.w700);
     }
-    addDotText(media.quality ?? '1080p', color: AppColors.textSecondary, weight: FontWeight.w600);
+    addDotText(media.quality ?? '1080p', color: const Color(0xFFE2D8EE), weight: FontWeight.w600);
     return segments;
   }
 
@@ -1364,33 +1365,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                       );
                                     },
                                   ),
-                                // Season Dropdown
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: palette.surfaceElevated,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: palette.surfaceBorder),
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<int>(
-                                      value: _selectedSeason,
-                                      dropdownColor: palette.surfaceElevated,
-                                      icon: const Icon(Icons.arrow_drop_down, color: AppColors.accentBright),
-                                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
-                                      items: (media.seasons ?? [1]).map((s) {
-                                        return DropdownMenuItem<int>(
-                                          value: s,
-                                          child: Text('Season $s'),
-                                        );
-                                      }).toList(),
-                                      onChanged: (val) {
-                                        if (val != null && val != _selectedSeason) {
-                                          _loadEpisodes(val);
-                                        }
-                                      },
-                                    ),
-                                  ),
+                                // Season selector (liquid glass popover)
+                                GlassDropdown<int>(
+                                  value: _selectedSeason,
+                                  items: media.seasons ?? const [1],
+                                  labelOf: (s) => 'Season $s',
+                                  onChanged: (val) {
+                                    if (val != _selectedSeason) {
+                                      _loadEpisodes(val);
+                                    }
+                                  },
                                 ),
                               ],
                             ),
@@ -1575,14 +1559,26 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             ),
           );
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
-      insetPadding: isMobile
-          ? EdgeInsets.only(top: MediaQuery.of(context).padding.top + 20)
-          : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Center(child: modalShell),
+    final insets = isMobile
+        ? EdgeInsets.only(top: MediaQuery.of(context).padding.top + 20)
+        : const EdgeInsets.symmetric(horizontal: 24, vertical: 24);
+    // Tapping anywhere outside the card dismisses the preview.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.of(context).maybePop(),
+      child: Padding(
+        padding: insets,
+        child: Align(
+          alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
+          child: GestureDetector(
+            onTap: () {},
+            child: Material(
+              type: MaterialType.transparency,
+              child: modalShell,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

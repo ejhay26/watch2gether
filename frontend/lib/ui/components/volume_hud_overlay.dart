@@ -40,11 +40,22 @@ class _VolumeHudPresenter extends StatefulWidget {
 
 class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
   bool _mounted = false;
+  bool _entered = false;
 
   @override
   void initState() {
     super.initState();
     _mounted = widget.service.isVisible;
+    if (_mounted) _scheduleEnter();
+  }
+
+  void _scheduleEnter() {
+    _entered = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.service.isVisible) {
+        setState(() => _entered = true);
+      }
+    });
   }
 
   @override
@@ -52,6 +63,9 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
     super.didUpdateWidget(oldWidget);
     if (widget.service.isVisible && !_mounted) {
       _mounted = true;
+      _scheduleEnter();
+    } else if (widget.service.isVisible && !_entered) {
+      _scheduleEnter();
     }
   }
 
@@ -182,6 +196,27 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
       ),
     );
 
+    final bool shown = svc.isVisible && _entered;
+    final Widget animatedBar = AnimatedOpacity(
+      opacity: shown ? 1.0 : 0.0,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOut,
+      child: AnimatedSlide(
+        offset: shown ? Offset.zero : const Offset(1.9, 0.0),
+        duration: const Duration(milliseconds: 520),
+        curve: shown ? Curves.easeOutCubic : Curves.easeInCubic,
+        onEnd: () {
+          if (mounted && !widget.service.isVisible && _mounted) {
+            setState(() {
+              _mounted = false;
+              _entered = false;
+            });
+          }
+        },
+        child: barBody,
+      ),
+    );
+
     final Widget positionedHud = svc.isVirtualLandscape
         ? Positioned(
             bottom: math.max(12.0, mq.padding.bottom + 8.0),
@@ -190,7 +225,7 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
             child: Center(
               child: Transform.rotate(
                 angle: math.pi / 2,
-                child: barBody,
+                child: animatedBar,
               ),
             ),
           )
@@ -198,29 +233,14 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
             right: math.max(10.0, mq.padding.right + (svc.isCondensed ? 8.0 : 12.0)),
             top: 0,
             bottom: 0,
-            child: Center(child: barBody),
+            child: Center(child: animatedBar),
           );
 
     return IgnorePointer(
       ignoring: !svc.isVisible,
-      child: AnimatedOpacity(
-        opacity: svc.isVisible ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 220),
-        curve: AppMotion.easeOut,
-        onEnd: () {
-          if (mounted && !widget.service.isVisible && _mounted) {
-            setState(() => _mounted = false);
-          }
-        },
-        child: AnimatedSlide(
-          offset: svc.isVisible ? Offset.zero : const Offset(0.55, 0.0),
-          duration: const Duration(milliseconds: 280),
-          curve: AppMotion.easeOut,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [positionedHud],
-          ),
-        ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [positionedHud],
       ),
     );
   }

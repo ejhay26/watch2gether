@@ -23,6 +23,8 @@ import 'components/app_toast.dart';
 import 'components/in_app_update_dialog.dart';
 import 'components/liquid_glass.dart';
 import 'components/profile_name_modal.dart';
+import 'components/shelf_widgets.dart';
+import 'components/glass_dropdown.dart';
 import 'auth/auth_modal.dart';
 import 'auth/profile_dialog.dart';
 import 'media/media_overview_modal.dart';
@@ -1883,25 +1885,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: palette.surfaceElevated,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: palette.surfaceBorder),
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<String>(
-                                      value: _selectedYear,
-                                      dropdownColor: palette.surfaceElevated,
-                                      icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 12),
-                                      items: _years.map((y) => DropdownMenuItem(value: y, child: Text(y))).toList(),
-                                      onChanged: (val) {
-                                        if (val != null) setState(() => _selectedYear = val);
-                                      },
-                                    ),
-                                  ),
+                                GlassDropdown<String>(
+                                  value: _selectedYear,
+                                  items: _years,
+                                  labelOf: (y) => y,
+                                  onChanged: (val) => setState(() => _selectedYear = val),
                                 ),
                               ],
                             ),
@@ -2245,14 +2233,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        SizedBox(
+        ScrollableShelf(
           height: isMobile ? 146 : 162,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20),
-            itemCount: visible.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (ctx, idx) {
+          padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20),
+          itemCount: visible.length,
+          itemBuilder: (ctx, idx) {
               final hist = visible[idx];
               final item = MediaItem(
                 id: hist.mediaId,
@@ -2314,7 +2299,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               );
             },
-          ),
         ),
       ],
     );
@@ -2322,36 +2306,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildCategoryShelf(String title, List<MediaItem> items, bool isMobile) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final palette = AppColors.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(isMobile ? 14 : 20, 14, isMobile ? 14 : 20, 8),
-          child: Text(
-            title,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.2,
-            ),
-          ),
-        ),
-        SizedBox(
-          height: isMobile ? 216 : 246,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20),
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (ctx, idx) => SizedBox(
-              width: isMobile ? 132 : 154,
-              child: _buildMediaCard(items[idx]),
-            ),
-          ),
-        ),
-      ],
+    return ExpandableShelf(
+      key: ValueKey('shelf-$title'),
+      title: title,
+      isMobile: isMobile,
+      itemCount: items.length,
+      itemBuilder: (ctx, idx) => _buildMediaCard(items[idx]),
     );
   }
 

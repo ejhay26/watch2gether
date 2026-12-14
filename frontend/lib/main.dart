@@ -81,6 +81,12 @@ void main() async {
       ),
       () async {
         await windowManager.show();
+        // Windows blocks background apps from taking the foreground; a short always-on-top
+        // pulse brings the window in front of Explorer and other apps on launch.
+        await windowManager.setAlwaysOnTop(true);
+        await windowManager.focus();
+        await Future.delayed(const Duration(milliseconds: 350));
+        await windowManager.setAlwaysOnTop(false);
         await windowManager.focus();
       },
     );

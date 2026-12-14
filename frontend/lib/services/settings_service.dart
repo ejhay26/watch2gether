@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../constants/theme.dart';
 import '../models/settings_model.dart';
 import 'api_service.dart';
 
@@ -75,6 +76,12 @@ class SettingsService extends ChangeNotifier {
   double get liquidGlassMagnification => _liquidGlassMagnification;
   bool get isLoaded => _isLoaded;
 
+  @override
+  void notifyListeners() {
+    AppColors.glassContrast = _surfaceStyle == UiSurfaceStyle.liquidGlass;
+    super.notifyListeners();
+  }
+
   SettingsService({
     bool? initialDarkMode,
     UiSurfaceStyle? initialSurfaceStyle,
@@ -88,6 +95,7 @@ class SettingsService extends ChangeNotifier {
     }
     if (initialSurfaceStyle != null) {
       _surfaceStyle = initialSurfaceStyle;
+      AppColors.glassContrast = initialSurfaceStyle == UiSurfaceStyle.liquidGlass;
     }
     if (initialLiquidGlassBlur != null) {
       _liquidGlassBlur = initialLiquidGlassBlur.clamp(0.0, 10.0);

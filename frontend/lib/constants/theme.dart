@@ -113,8 +113,54 @@ class AppColors {
     chipBorder: Color(0x24160C1C),
   );
 
+  /// Set by SettingsService while Liquid Glass is active: lifts secondary / muted text and icon
+  /// contrast so copy stays readable on translucent, refractive surfaces.
+  static bool glassContrast = false;
+
+  static const AppPalette darkGlassPalette = AppPalette(
+    isDark: true,
+    background: background,
+    surface: surface,
+    surfaceElevated: surfaceElevated,
+    surfaceBorder: surfaceBorder,
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFE2D8EE),
+    textMuted: Color(0xFFC0B2D0),
+    accent: accent,
+    accentMid: accentMid,
+    accentBright: Color(0xFFE27CC4),
+    iconMuted: Color(0xDDFFFFFF),
+    divider: Color(0x2AFFFFFF),
+    glassFill: Color(0x3D130B17),
+    glassBorder: Color(0x38FFFFFF),
+    chipFill: Color(0xCC16101B),
+    chipBorder: Color(0x30FFFFFF),
+  );
+
+  static const AppPalette lightGlassPalette = AppPalette(
+    isDark: false,
+    background: Color(0xFFF6F2F8),
+    surface: Color(0xFFFFFFFF),
+    surfaceElevated: Color(0xFFEEE6F3),
+    surfaceBorder: Color(0xFFDDD0E4),
+    textPrimary: Color(0xFF0E0612),
+    textSecondary: Color(0xFF34243F),
+    textMuted: Color(0xFF55446A),
+    accent: accent,
+    accentMid: Color(0xFF7E115D),
+    accentBright: Color(0xFF7A0F58),
+    iconMuted: Color(0xCC160C1C),
+    divider: Color(0x24160C1C),
+    glassFill: Color(0x94FFFFFF),
+    glassBorder: Color(0x30160C1C),
+    chipFill: Color(0xE6FFFFFF),
+    chipBorder: Color(0x30160C1C),
+  );
+
   static AppPalette of(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark ? darkPalette : lightPalette;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (glassContrast) return dark ? darkGlassPalette : lightGlassPalette;
+    return dark ? darkPalette : lightPalette;
   }
 }
 

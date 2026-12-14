@@ -139,7 +139,7 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
             ? Colors.white.withValues(alpha: 0.80)
             : palette.textPrimary.withValues(alpha: 0.80),
         iconSize: isDesktop ? 19.0 : 21.0,
-        underGlassIconSize: isDesktop ? 23.0 : 25.0,
+        underGlassIconSize: isDesktop ? 19.0 : 21.0,
         labelFontSize: 10.5,
         underGlassLabelFontSize: 10.5,
         iconLabelGap: 2.0,
@@ -150,11 +150,12 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
         color: AppColors.accent.withValues(alpha: 0.62),
         growHeight: 9.0,
         growWidth: 14.0,
-        blur: (tuning.blur * 0.4).clamp(0.0, 3.0),
-        refractionIndex: (tuning.depth * 1.04).clamp(1.04, 1.5),
-        refractionWidth: 22.0,
-        magnification: (tuning.magnification + 0.03).clamp(1.0, 1.18),
-        dispersion: (tuning.dispersion * 1.1).clamp(0.0, 10.0),
+        // Keep glyphs crisp under the dragged lens: no blur, tiny dispersion, near-flat magnification.
+        blur: 0.0,
+        refractionIndex: (1.0 + (tuning.depth - 1.0) * 0.45).clamp(1.04, 1.2),
+        refractionWidth: 14.0,
+        magnification: (1.0 + (tuning.magnification - 1.0) * 0.4).clamp(1.0, 1.06),
+        dispersion: (tuning.dispersion * 0.2).clamp(0.0, 1.0),
         motion: const LiquidGlassLensMotionSpec(
           sampleWindow: 0.28,
           sensitivity: 0.00009,
