@@ -1,10 +1,15 @@
+import 'package:animated_theme_switcher/animated_theme_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skeletonizer/skeletonizer.dart';
+import 'package:variable_blur/variable_blur.dart';
 import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
+import 'package:watch2gether/models/settings_model.dart';
 import 'package:watch2gether/services/auth_service.dart';
 import 'package:watch2gether/services/download_service.dart';
 import 'package:watch2gether/services/local_store_service.dart';
@@ -13,13 +18,13 @@ import 'package:watch2gether/services/playback_service.dart';
 import 'package:watch2gether/services/room_service.dart';
 import 'package:watch2gether/services/settings_service.dart';
 import 'package:watch2gether/services/volume_control_service.dart';
+import 'package:watch2gether/ui/components/app_skeleton.dart';
 import 'package:watch2gether/ui/components/app_toast.dart';
 import 'package:watch2gether/ui/components/apple_controls.dart';
 import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
 import 'package:watch2gether/ui/components/profile_name_modal.dart';
-import 'package:watch2gether/ui/components/theme_reveal_shell.dart';
 import 'package:watch2gether/ui/components/volume_hud_overlay.dart';
 import 'package:watch2gether/ui/explore/explore_screen.dart';
 import 'package:watch2gether/ui/home_screen.dart';
@@ -104,7 +109,7 @@ void main() {
       expect(tapped, isTrue);
     });
 
-    testWidgets('LiquidGlassCard optical and matte modes render without errors', (WidgetTester tester) async {
+    testWidgets('LiquidGlassCard supports Solid, Frosted, and Liquid Glass modes cleanly', (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme(),
@@ -114,21 +119,34 @@ void main() {
               children: [
                 LiquidGlassCard(
                   borderRadius: 20,
-                  forceLiquidGlass: true,
-                  child: Text('Glass Card Fast'),
+                  forceSurfaceStyle: UiSurfaceStyle.solid,
+                  child: Text('Surface Solid'),
                 ),
-                SizedBox(height: 12),
+                SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 20,
-                  forceLiquidGlass: true,
+                  forceSurfaceStyle: UiSurfaceStyle.frosted,
+                  child: Text('Surface Frosted Fast'),
+                ),
+                SizedBox(height: 10),
+                LiquidGlassCard(
+                  borderRadius: 20,
+                  forceSurfaceStyle: UiSurfaceStyle.frosted,
                   blurBackdrop: true,
-                  child: Text('Glass Floating Overlay'),
+                  child: Text('Surface Frosted Blur'),
                 ),
-                SizedBox(height: 12),
+                SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 20,
-                  forceLiquidGlass: false,
-                  child: Text('Glass Off'),
+                  forceSurfaceStyle: UiSurfaceStyle.liquidGlass,
+                  child: Text('Surface Liquid Lite'),
+                ),
+                SizedBox(height: 10),
+                LiquidGlassCard(
+                  borderRadius: 20,
+                  forceSurfaceStyle: UiSurfaceStyle.liquidGlass,
+                  blurBackdrop: true,
+                  child: Text('Surface Liquid Lens'),
                 ),
               ],
             ),
@@ -136,10 +154,13 @@ void main() {
         ),
       );
 
-      expect(find.text('Glass Card Fast'), findsOneWidget);
-      expect(find.text('Glass Floating Overlay'), findsOneWidget);
-      expect(find.text('Glass Off'), findsOneWidget);
-      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(find.text('Surface Solid'), findsOneWidget);
+      expect(find.text('Surface Frosted Fast'), findsOneWidget);
+      expect(find.text('Surface Frosted Blur'), findsOneWidget);
+      expect(find.text('Surface Liquid Lite'), findsOneWidget);
+      expect(find.text('Surface Liquid Lens'), findsOneWidget);
+      expect(find.byType(LiquidGlassLite), findsNWidgets(2));
+      expect(find.byType(LiquidGlassLens), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -478,34 +499,39 @@ void main() {
       }
     });
 
-    testWidgets('CircularThemeRevealShell animates Dark <-> Light live from top-right without blocking UI', (WidgetTester tester) async {
-      bool isDark = true;
-      int taps = 0;
+    testWidgets('ThemeProvider + ThemeSwitcher engulfs Dark <-> Light without button color-inversion filters', (WidgetTester tester) async {
+      Brightness? observedBrightness;
 
       await tester.pumpWidget(
-        StatefulBuilder(
-          builder: (context, setState) {
+        ThemeProvider(
+          initTheme: AppTheme.darkTheme(),
+          duration: const Duration(milliseconds: 300),
+          builder: (context, activeTheme) {
             return MaterialApp(
-              theme: AppTheme.darkTheme(),
-              builder: (ctx, child) => CircularThemeRevealShell(
-                darkMode: isDark,
+              theme: activeTheme,
+              builder: (ctx, child) => ThemeSwitchingArea(
                 child: child ?? const SizedBox.shrink(),
               ),
               home: Scaffold(
-                body: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ElevatedButton(
-                        onPressed: () => setState(() => isDark = !isDark),
-                        child: const Text('Toggle Theme'),
+                body: Builder(
+                  builder: (ctx) {
+                    observedBrightness = Theme.of(ctx).brightness;
+                    return Center(
+                      child: ThemeSwitcher.withTheme(
+                        clipper: const ThemeSwitcherCircleClipper(),
+                        builder: (switchCtx, switcher, theme) => ElevatedButton(
+                          onPressed: () {
+                            final nextDark = theme.brightness != Brightness.dark;
+                            switcher.changeTheme(
+                              theme: nextDark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+                              isReversed: !nextDark,
+                            );
+                          },
+                          child: const Text('Toggle Theme'),
+                        ),
                       ),
-                      ElevatedButton(
-                        onPressed: () => setState(() => taps++),
-                        child: const Text('Live Tap'),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
             );
@@ -513,18 +539,15 @@ void main() {
         ),
       );
 
+      expect(observedBrightness, Brightness.dark);
       await tester.tap(find.text('Toggle Theme'));
-      await tester.pump(const Duration(milliseconds: 280));
-      expect(find.byType(ClipPath), findsWidgets);
-
-      await tester.tap(find.text('Live Tap'));
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(taps, 1);
-      expect(isDark, isFalse);
+      await tester.pumpAndSettle();
+      expect(observedBrightness, Brightness.light);
+      expect(find.byType(BackdropFilter), findsNothing);
 
       await tester.tap(find.text('Toggle Theme'));
       await tester.pumpAndSettle();
-      expect(isDark, isTrue);
+      expect(observedBrightness, Brightness.dark);
       expect(tester.takeException(), isNull);
     });
 
@@ -628,7 +651,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('ProgressiveBlurScrollRegion renders child content visibly in frosted and matte modes', (WidgetTester tester) async {
+    testWidgets('ProgressiveBlurScrollRegion mounts VariableBlur when enabled and solid scrim when disabled', (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme(),
@@ -638,7 +661,7 @@ void main() {
                 Expanded(
                   child: ProgressiveBlurScrollRegion(
                     topExtent: 88.0,
-                    sigma: 22.0,
+                    sigma: 20.0,
                     enabled: true,
                     child: ListView(
                       children: const [
@@ -651,7 +674,7 @@ void main() {
                 Expanded(
                   child: ProgressiveBlurScrollRegion(
                     topExtent: 88.0,
-                    sigma: 22.0,
+                    sigma: 20.0,
                     enabled: false,
                     child: ListView(
                       children: const [
@@ -669,8 +692,56 @@ void main() {
 
       expect(find.text('Frosted Child Visible'), findsOneWidget);
       expect(find.text('Matte Child Visible'), findsOneWidget);
-      expect(find.byType(BackdropFilter), findsNWidgets(3));
+      expect(find.byType(VariableBlur), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Skeletonizer content loaders render without overflow on narrow mobile screens', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: ListView(
+              children: const [
+                HomeFeedSkeleton(isMobile: true),
+                SizedBox(height: 360, child: ExploreGridSkeleton(crossAxisCount: 2)),
+                HistoryListSkeleton(isMobile: true),
+                EpisodeListSkeleton(count: 3),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(AppSkeletonizer), findsWidgets);
+      expect(find.byWidgetPredicate((w) => w is Skeletonizer), findsWidgets);
+      expect(find.byWidgetPredicate((w) => w is Bone), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('SettingsService persists Solid, Frosted, and Liquid Glass UI styles', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s1 = SettingsService();
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(s1.surfaceStyle, UiSurfaceStyle.frosted);
+
+      await s1.setSurfaceStyle(UiSurfaceStyle.liquidGlass);
+      expect(s1.surfaceStyle, UiSurfaceStyle.liquidGlass);
+      expect(s1.isLiquidGlassEngine, isTrue);
+
+      await s1.setSurfaceStyle(UiSurfaceStyle.solid);
+      expect(s1.surfaceStyle, UiSurfaceStyle.solid);
+      expect(s1.liquidGlass, isFalse);
+
+      final s2 = SettingsService();
+      await Future.delayed(const Duration(milliseconds: 50));
+      expect(s2.surfaceStyle, UiSurfaceStyle.solid);
     });
 
     testWidgets('ExploreScreen renders Asian filter pill without overflow or exceptions', (WidgetTester tester) async {

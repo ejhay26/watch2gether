@@ -138,7 +138,7 @@ class MainActivity : FlutterActivity() {
                 val attrs = window.attributes
                 attrs.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                attrs.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+                attrs.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
                 window.attributes = attrs
             } catch (_: Exception) {
             }
@@ -455,7 +455,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (autoPipEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (autoPipEnabled &&
+            !isFinishing &&
+            !isChangingConfigurations &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             if (hasPipPermission()) {
                 val params = buildPipParams(true)
                 if (params != null) {

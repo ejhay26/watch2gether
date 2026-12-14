@@ -28,6 +28,7 @@ import 'episodes_drawer.dart';
 import 'mobile_gestures.dart';
 import 'player_settings_modal.dart';
 import 'room_chat_drawer.dart';
+import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
 import '../components/floating_mini_player.dart';
 import '../components/liquid_glass.dart';
@@ -217,7 +218,6 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
   bool _isNativeMobileLandscape = false;
-  double _landscapeRotationSign = 1.0;
   static const bool _useHybridOsLandscape = true;
   bool _isBuffering = false;
 
@@ -1768,12 +1768,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    // Mobile: Hybrid 120fps GPU single-surface morph + atomic seamless OS landscape handoff
+    // Mobile: First hybrid implementation — virtual-landscape morph + OS landscape jumpcut
     if (enter) {
       final startRect = customStartRect ?? _measureVideoRect();
       _savedPortraitVideoRect = _computeNonFullscreenPlayerRect(context);
       setState(() {
-        _landscapeRotationSign = 1.0;
         _morphStartRect = startRect;
         _fullscreenMorphEntering = true;
         _isFullscreenMorphActive = true;
@@ -1783,26 +1782,17 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isPlayerSettingsOpen = false;
       });
 
-      // 1. Animate 120fps GPU portrait morph (+pi/2) BEFORE any OS/chrome changes.
+      // Animate morph BEFORE toggling immersiveSticky so MediaQuery.padding/size never jump mid-morph.
       await _fullscreenAnimController.forward(from: 0.0);
       if (!mounted) return;
 
-      // 2. Hide system bars & arm ROTATION_ANIMATION_SEAMLESS, then flush one frame.
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-        try {
-          await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-        } catch (_) {}
-        await _setAndroidRotationAnimation('seamless');
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted) return;
-      }
-
-      // 3. Hand off atomically to strict landscapeLeft (exact match with +pi/2 pixels).
       bool enteredNativeLandscape = false;
       if (_useHybridOsLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        await _setAndroidRotationAnimation('jumpcut');
         try {
           await SystemChrome.setPreferredOrientations([
             DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
           ]);
         } catch (_) {}
         enteredNativeLandscape = await _waitForMobileOrientation(landscape: true);
@@ -1814,43 +1804,19 @@ class _PlayerScreenState extends State<PlayerScreen>
         _isFullscreenMorphActive = false;
         _isNativeMobileLandscape = enteredNativeLandscape;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _syncVolumeOrientationState();
-        _reportPipSourceRect();
-      });
-
-      if (enteredNativeLandscape) {
-        Future.delayed(const Duration(milliseconds: 350), () {
-          if (!mounted || !_isFullscreen || !_isNativeMobileLandscape || _isFullscreenMorphActive) {
-            return;
-          }
-          SystemChrome.setPreferredOrientations([
-            DeviceOrientation.landscapeLeft,
-            DeviceOrientation.landscapeRight,
-          ]);
-        });
-      }
+      _syncVolumeOrientationState();
+      try {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      } catch (_) {}
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
     } else {
       _savedPortraitVideoRect ??= _computeNonFullscreenPlayerRect(context);
       final mqSize = MediaQuery.of(context).size;
       final bool wasNativeLandscape = _isNativeMobileLandscape || mqSize.width > mqSize.height;
 
-      double exitSign = 1.0;
-      if (wasNativeLandscape && !kIsWeb && Platform.isAndroid) {
-        final rot = await _getAndroidDisplayRotation();
-        exitSign = (rot == 270) ? -1.0 : 1.0;
-      }
-      if (!mounted) return;
-
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-        await _setAndroidRotationAnimation('seamless');
-      }
-      if (!mounted) return;
-
       _fullscreenAnimController.value = 1.0;
       setState(() {
-        _landscapeRotationSign = exitSign;
         _morphStartRect = _savedPortraitVideoRect;
         _fullscreenMorphEntering = false;
         _isFullscreenMorphActive = true;
@@ -1862,14 +1828,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       _syncVolumeOrientationState();
 
       if (_useHybridOsLandscape && wasNativeLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        await _setAndroidRotationAnimation('jumpcut');
         try {
           await SystemChrome.setPreferredOrientations([
             DeviceOrientation.portraitUp,
           ]);
         } catch (_) {}
         await _waitForMobileOrientation(landscape: false);
-        if (!mounted) return;
-        await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
       }
 
@@ -1883,13 +1848,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           _isFullscreen = false;
           _isFullscreenMorphActive = false;
           _isNativeMobileLandscape = false;
-          _landscapeRotationSign = 1.0;
         });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _syncVolumeOrientationState();
-          _reportPipSourceRect();
-        });
+        _syncVolumeOrientationState();
+        WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
       }
     }
   }
@@ -2019,16 +1980,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       await _pipChannel.invokeMethod('setRotationAnimation', {'mode': mode});
     } catch (_) {}
-  }
-
-  Future<int> _getAndroidDisplayRotation() async {
-    if (kIsWeb || !Platform.isAndroid) return 90;
-    try {
-      final rot = await _pipChannel.invokeMethod<int>('getDisplayRotation');
-      return rot ?? 90;
-    } catch (_) {
-      return 90;
-    }
   }
 
   Future<bool> _waitForMobileOrientation({required bool landscape}) async {
@@ -2310,13 +2261,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Only handle returning from Android PiP Settings permission screen.
+    // Screenshot prompts emit AppLifecycleState.inactive — never trigger enterAndroidPip() on inactive,
+    // because Android 12+ already triggers native auto-PiP on home swipe and Android 8-11 uses onUserLeaveHint().
     if (!kIsWeb && Platform.isAndroid) {
-      if (state == AppLifecycleState.inactive) {
-        final autoOn = _settingsService?.autoPipEnabled ?? true;
-        if (autoOn && (_player.state.playing || _isBuffering) && !_waitingForPipSettingsReturn && !_disposedForPiP) {
-          _playbackService?.enterAndroidPip();
-        }
-      } else if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
+      if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
         _waitingForPipSettingsReturn = false;
         _checkAndEnterPipOnReturn();
       }
@@ -3251,7 +3200,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: _loadingEpisodes
-                        ? const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(color: AppColors.accent)))
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: EpisodeGridSkeleton(crossAxisCount: 6, count: 12),
+                          )
                         : _episodes.isEmpty
                             ? const Padding(padding: EdgeInsets.all(16), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
                             : GridView.builder(
@@ -3515,7 +3467,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: _loadingEpisodes
-                        ? const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(color: AppColors.accent)))
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: EpisodeGridSkeleton(crossAxisCount: 5, count: 10),
+                          )
                         : _episodes.isEmpty
                             ? const Padding(padding: EdgeInsets.all(12), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
                             : GridView.builder(
@@ -3741,8 +3696,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         },
       );
-    } else if (!_isDesktop && (_isFullscreenMorphActive || _isFullscreen || isHardwareLandscape)) {
-      // Unified mobile fullscreen host keeping videoPlayerBox under one widget spine across OS orientation swaps.
+    } else if (!_isDesktop && !isHardwareLandscape && (_isFullscreenMorphActive || (_isFullscreen && !_isNativeMobileLandscape))) {
+      // First hybrid implementation: virtual landscape morph stage before OS jumpcut completes
       final mq = mqBuild;
       final screenSize = mq.size;
       final nonFsRect = _computeNonFullscreenPlayerRect(context);
@@ -3756,48 +3711,29 @@ class _PlayerScreenState extends State<PlayerScreen>
               ? (_morphStartRect ?? nonFsRect)
               : (_savedPortraitVideoRect ?? nonFsRect);
           final targetCenter = Offset(screenSize.width / 2.0, screenSize.height / 2.0);
-          final double curW;
-          final double curH;
-          final Offset curCenter;
-          final double angle;
-          final double cornerRadius;
-          final double detailsOpacity;
-          final EdgeInsets stagePadding;
-
-          if (isHardwareLandscape) {
-            curCenter = targetCenter;
-            curW = screenSize.width;
-            curH = screenSize.height;
-            angle = 0.0;
-            cornerRadius = 0.0;
-            detailsOpacity = 0.0;
-            stagePadding = mq.viewPadding;
-          } else {
-            curCenter = Offset.lerp(startR.center, targetCenter, t) ?? targetCenter;
-            curW = lerpDouble(startR.width, screenSize.height, t) ?? screenSize.height;
-            curH = lerpDouble(startR.height, screenSize.width, t) ?? screenSize.width;
-            angle = _landscapeRotationSign * (math.pi / 2.0) * t;
-            final liftingFromMini = _fullscreenMorphEntering && widget.startFromRect != null;
-            cornerRadius = liftingFromMini ? 13.0 * (1.0 - t) : 0.0;
-            detailsOpacity = liftingFromMini ? 0.0 : (1.0 - t * 1.8).clamp(0.0, 1.0);
-            stagePadding = EdgeInsets.lerp(
-              EdgeInsets.zero,
-              EdgeInsets.only(left: mq.viewPadding.top, right: mq.viewPadding.bottom),
-              t,
-            )!;
-          }
-
+          final curCenter = Offset.lerp(startR.center, targetCenter, t) ?? targetCenter;
+          final curW = lerpDouble(startR.width, screenSize.height, t) ?? screenSize.height;
+          final curH = lerpDouble(startR.height, screenSize.width, t) ?? screenSize.width;
+          final angle = (math.pi / 2.0) * t;
           final liftingFromMini = _fullscreenMorphEntering && widget.startFromRect != null;
+          final cornerRadius = liftingFromMini ? 13.0 * (1.0 - t) : 0.0;
+          final detailsOpacity = (1.0 - t * 1.8).clamp(0.0, 1.0);
+          final landscapePadding = EdgeInsets.lerp(
+            EdgeInsets.zero,
+            EdgeInsets.only(left: mq.viewPadding.top, right: mq.viewPadding.bottom),
+            t,
+          )!;
+
           return Stack(
             fit: StackFit.expand,
             children: [
-              if (!isHardwareLandscape && liftingFromMini)
+              if (liftingFromMini)
                 IgnorePointer(
                   child: Container(
                     color: Colors.black.withValues(alpha: (t * 1.4).clamp(0.0, 1.0)),
                   ),
                 )
-              else if (!isHardwareLandscape) ...[
+              else ...[
                 Container(color: Colors.black),
                 if (detailsOpacity > 0.0)
                   IgnorePointer(
@@ -3806,10 +3742,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                       child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
                     ),
                   ),
-              ] else
-                const ColoredBox(color: Colors.black),
+              ],
               Positioned(
-                key: const ValueKey('mobile_fullscreen_stage_box'),
                 left: curCenter.dx - curW / 2.0,
                 top: curCenter.dy - curH / 2.0,
                 width: curW,
@@ -3819,7 +3753,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   child: MediaQuery(
                     data: mq.copyWith(
                       size: Size(curW, curH),
-                      padding: stagePadding,
+                      padding: landscapePadding,
                     ),
                     child: Builder(
                       builder: (stageCtx) => ClipRRect(
@@ -3834,7 +3768,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         },
       );
-    } else if (_isFullscreen) {
+    } else if (_isFullscreen || (!_isDesktop && isHardwareLandscape && _isFullscreenMorphActive)) {
       bodyContent = _buildFullscreenLayout(roomService, isRoomActive, videoSlot: videoPlayerBox);
     } else {
       bodyContent = buildNonFullscreenBody(slot: videoPlayerBox);

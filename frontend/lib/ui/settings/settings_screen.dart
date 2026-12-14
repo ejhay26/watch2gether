@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'package:animated_theme_switcher/animated_theme_switcher.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
+import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../../services/app_update_service.dart';
 import '../../services/auth_service.dart';
@@ -120,43 +122,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _showEditUsernameDialog(String currentName) {
     final controller = TextEditingController(text: currentName);
-    showDialog(
+    final palette = AppColors.of(context);
+    showAppGlassDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141724),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
-        title: const Text('Edit Peer Display Name', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+      builder: (ctx) => buildAppAlertDialog(
+        context: ctx,
+        title: Text('Edit Peer Display Name', style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'This name is visible to peers in Watch Parties and Mesh Groups.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: controller,
               autofocus: true,
-              style: const TextStyle(color: Colors.white),
+              style: TextStyle(color: palette.textPrimary),
               decoration: InputDecoration(
-                filled: true,
-                fillColor: const Color(0xFF0C0E17),
                 hintText: 'Enter display name',
-                hintStyle: const TextStyle(color: Colors.white30),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.white24)),
+                hintStyle: TextStyle(color: palette.textMuted),
               ),
             ),
           ],
         ),
         actions: [
-          TextButton(
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Cancel',
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Save',
+            isPrimary: true,
             onPressed: () async {
               final newName = controller.text.trim();
               if (newName.isNotEmpty) {
@@ -166,7 +167,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 AppToast.show(context, 'Display name updated to "$newName"');
               }
             },
-            child: const Text('Save'),
           ),
         ],
       ),
@@ -175,47 +175,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _showEditBackendDialog(String currentUrl) {
     final controller = TextEditingController(text: currentUrl);
-    showDialog(
+    final palette = AppColors.of(context);
+    showAppGlassDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141724),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
-        title: const Text('Companion Backend URL', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+      builder: (ctx) => buildAppAlertDialog(
+        context: ctx,
+        title: Text('Companion Backend URL', style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Your Go companion server runs locally or on your home PC on port 8080.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 6),
-            const Text(
-              '• Windows Desktop: http://127.0.0.1:8080\n• Android on Wi-Fi: http://<PC-LAN-IP>:8080\n• Android Emulator: http://10.0.2.2:8080',
-              style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.4),
+            Text(
+              'Windows Desktop: http://127.0.0.1:8080\nAndroid on Wi-Fi: http://<PC-LAN-IP>:8080\nAndroid Emulator: http://10.0.2.2:8080',
+              style: TextStyle(color: palette.textMuted, fontSize: 12, height: 1.4),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: controller,
-              style: const TextStyle(color: Colors.white, fontFamily: 'monospace'),
+              style: TextStyle(color: palette.textPrimary, fontFamily: 'monospace'),
               decoration: InputDecoration(
-                filled: true,
-                fillColor: const Color(0xFF0C0E17),
                 hintText: 'http://127.0.0.1:8080',
-                hintStyle: const TextStyle(color: Colors.white30),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.white24)),
+                hintStyle: TextStyle(color: palette.textMuted),
               ),
             ),
           ],
         ),
         actions: [
-          TextButton(
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Cancel',
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Apply',
+            isPrimary: true,
             onPressed: () async {
               final newUrl = controller.text.trim();
               if (newUrl.isNotEmpty) {
@@ -227,7 +226,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _testCompanionPing(newUrl);
               }
             },
-            child: const Text('Apply'),
           ),
         ],
       ),
@@ -236,41 +234,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _showCreateCircleDialog() {
     final controller = TextEditingController(text: 'My Watch Circle');
-    showDialog(
+    final palette = AppColors.of(context);
+    showAppGlassDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141724),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
-        title: const Text('Create Persistent Circle', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+      builder: (ctx) => buildAppAlertDialog(
+        context: ctx,
+        title: Text('Create Persistent Circle', style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'A Circle groups your devices or close friends so you can connect anytime without server accounts.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: controller,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: const Color(0xFF0C0E17),
+              style: TextStyle(color: palette.textPrimary),
+              decoration: const InputDecoration(
                 hintText: 'Circle Name (e.g. Living Room & Mobile)',
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.white24)),
               ),
             ),
           ],
         ),
         actions: [
-          TextButton(
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Cancel',
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Create',
+            isPrimary: true,
             onPressed: () async {
               final name = controller.text.trim();
               if (name.isNotEmpty) {
@@ -281,7 +278,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Clipboard.setData(ClipboardData(text: group.groupId));
               }
             },
-            child: const Text('Create'),
           ),
         ],
       ),
@@ -290,42 +286,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _showJoinCircleDialog() {
     final controller = TextEditingController();
-    showDialog(
+    final palette = AppColors.of(context);
+    showAppGlassDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF141724),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white12)),
-        title: const Text('Join Circle with Code', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+      builder: (ctx) => buildAppAlertDialog(
+        context: ctx,
+        title: Text('Join Circle with Code', style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Enter the Circle Code shared from your other device or friend.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: controller,
               textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, letterSpacing: 2),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: const Color(0xFF0C0E17),
+              style: TextStyle(color: palette.accentBright, fontWeight: FontWeight.bold, letterSpacing: 2),
+              decoration: const InputDecoration(
                 hintText: 'GRP-XXXXXX',
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.white24)),
               ),
             ),
           ],
         ),
         actions: [
-          TextButton(
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Cancel',
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
+          buildAppDialogAction(
+            context: ctx,
+            label: 'Join',
+            isPrimary: true,
             onPressed: () async {
               final code = controller.text.trim().toUpperCase();
               if (code.isNotEmpty) {
@@ -335,7 +330,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 AppToast.show(context, 'Joined Circle $code', type: ToastType.success);
               }
             },
-            child: const Text('Join'),
           ),
         ],
       ),
@@ -790,7 +784,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           },
                         ),
                         if (!kIsWeb && Platform.isAndroid) ...[
-                          const Divider(color: Colors.white10, height: 1, indent: 56),
+                          Divider(color: palette.divider, height: 1, indent: 56),
                           ListTile(
                             leading: Container(
                               padding: const EdgeInsets.all(8),
@@ -800,15 +794,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               child: const Icon(Icons.admin_panel_settings_rounded, color: Colors.amberAccent, size: 20),
                             ),
-                            title: const Text(
+                            title: Text(
                               'Android PiP System Permission',
-                              style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                              style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                             ),
-                            subtitle: const Text(
+                            subtitle: Text(
                               'Grant system PiP permission if home swipe does not float automatically',
-                              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                              style: TextStyle(color: palette.textSecondary, fontSize: 12),
                             ),
-                            trailing: const Icon(Icons.open_in_new_rounded, color: Colors.white54, size: 19),
+                            trailing: Icon(Icons.open_in_new_rounded, color: palette.iconMuted, size: 19),
                             onTap: () async {
                               try {
                                 const channel = MethodChannel('watch2gether/pip');
@@ -817,7 +811,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             },
                           ),
                         ],
-                        const Divider(color: Colors.white10, height: 1, indent: 56),
+                        Divider(color: palette.divider, height: 1, indent: 56),
                         _buildToggleTile(
                           icon: Icons.touch_app_rounded,
                           iconColor: Colors.tealAccent,
@@ -840,23 +834,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Column(
                     children: [
-                      _buildToggleTile(
-                        icon: Icons.dark_mode_rounded,
-                        iconColor: palette.accentBright,
-                        title: 'Dark Mode',
-                        subtitle: 'Obsidian cinema palette with top-right circular transition.',
-                        value: settings.darkMode,
-                        onChanged: (val) => settings.setDarkMode(val),
+                      Builder(
+                        builder: (ctx) {
+                          final hasThemeProvider = ctx.dependOnInheritedWidgetOfExactType<ThemeModelInheritedNotifier>() != null;
+                          if (!hasThemeProvider) {
+                            return _buildToggleTile(
+                              icon: Icons.dark_mode_rounded,
+                              iconColor: palette.accentBright,
+                              title: 'Dark Mode',
+                              subtitle: 'Obsidian cinema palette engulfed across all UI surfaces.',
+                              value: settings.darkMode,
+                              onChanged: (val) => settings.setDarkMode(val),
+                            );
+                          }
+                          return ThemeSwitcher.withTheme(
+                            clipper: const ThemeSwitcherCircleClipper(),
+                            builder: (switchCtx, switcher, _) => _buildToggleTile(
+                              icon: Icons.dark_mode_rounded,
+                              iconColor: palette.accentBright,
+                              title: 'Dark Mode',
+                              subtitle: 'Obsidian cinema palette engulfed across all UI surfaces.',
+                              value: settings.darkMode,
+                              onChanged: (val) {
+                                settings.setDarkMode(val);
+                                switcher.changeTheme(
+                                  theme: val ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+                                  isReversed: !val,
+                                );
+                              },
+                            ),
+                          );
+                        },
                       ),
                       Divider(color: palette.divider, height: 1, indent: 56),
-                      _buildToggleTile(
-                        icon: Icons.blur_on_rounded,
-                        iconColor: palette.accentBright,
-                        title: 'Frosted Glass UI',
-                        subtitle: 'Translucent frosted blur surfaces with crisp, readable foreground contrast.',
-                        value: settings.liquidGlass,
-                        onChanged: (val) => settings.setLiquidGlass(val),
-                      ),
+                      _buildSurfaceStyleSelector(settings, palette),
                     ],
                   ),
                 ),
@@ -1125,6 +1136,136 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSurfaceStyleSelector(SettingsService settings, AppPalette palette) {
+    final style = settings.surfaceStyle;
+    final subtitleText = switch (style) {
+      UiSurfaceStyle.solid => 'Classic solid opaque panels with sharp elevation borders.',
+      UiSurfaceStyle.frosted => 'Translucent frosted chrome engineered for steady 120fps.',
+      UiSurfaceStyle.liquidGlass => 'Refractive Liquid Glass lenses, switches, tab pill & modals.',
+    };
+    const labels = ['Solid', 'Frosted', 'Liquid Glass'];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: palette.accentBright.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.layers_rounded, color: palette.accentBright, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'UI Surface Style',
+                      style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      subtitleText,
+                      style: TextStyle(color: palette.textSecondary, fontSize: 12, height: 1.3),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final barWidth = constraints.maxWidth;
+              final alignX = -1.0 + (2.0 * style.index / (labels.length - 1));
+              final trackContent = Stack(
+                fit: StackFit.expand,
+                children: [
+                  AnimatedAlign(
+                    duration: AppMotion.fast,
+                    curve: AppMotion.easeOut,
+                    alignment: Alignment(alignX, 0.0),
+                    child: FractionallySizedBox(
+                      widthFactor: 1.0 / labels.length,
+                      heightFactor: 1.0,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: AppColors.accentBright.withValues(alpha: 0.55),
+                            width: 0.8,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (int i = 0; i < labels.length; i++)
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              settings.setSurfaceStyle(UiSurfaceStyle.values[i]);
+                            },
+                            child: Center(
+                              child: Text(
+                                labels[i],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: style.index == i ? Colors.white : palette.textSecondary,
+                                  fontSize: 12.5,
+                                  fontWeight: style.index == i ? FontWeight.w700 : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              );
+
+              if (style == UiSurfaceStyle.liquidGlass) {
+                return LiquidGlassCard(
+                  width: barWidth,
+                  height: 38,
+                  borderRadius: 19,
+                  blurSigma: 8.0,
+                  blurBackdrop: true,
+                  interactiveFlex: true,
+                  forceSurfaceStyle: UiSurfaceStyle.liquidGlass,
+                  padding: const EdgeInsets.all(3),
+                  child: trackContent,
+                );
+              }
+
+              return Container(
+                width: barWidth,
+                height: 38,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: palette.surfaceBorder),
+                ),
+                child: trackContent,
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 

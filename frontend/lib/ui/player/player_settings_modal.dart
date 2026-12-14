@@ -7,6 +7,7 @@ import '../../constants/theme.dart';
 import '../../models/media_item.dart';
 import '../../services/api_service.dart';
 import '../../services/settings_service.dart';
+import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
 import '../components/subtitle_adjustment_controls.dart';
 
@@ -589,7 +590,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
         const SizedBox(height: 8),
         Expanded(
           child: _isSearchingSubs
-              ? const Center(child: CircularProgressIndicator(color: AppColors.accent, strokeWidth: 2))
+              ? const SubtitleListSkeleton(count: 5)
               : _openSubResults.isEmpty
                   ? const Center(
                       child: Text(

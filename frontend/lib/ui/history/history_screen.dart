@@ -7,6 +7,7 @@ import '../../models/media_item.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/playback_service.dart';
+import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
 import '../components/liquid_glass.dart';
 import '../media/media_overview_modal.dart';
@@ -403,10 +404,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
               // Body content
               if (_isLoading)
-                const SliverFillRemaining(
-                  child: Center(
-                    child: CircularProgressIndicator(color: AppColors.accent),
-                  ),
+                SliverToBoxAdapter(
+                  child: HistoryListSkeleton(isMobile: isMobile),
                 )
               else if (_error != null)
                 SliverFillRemaining(

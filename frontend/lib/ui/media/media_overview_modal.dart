@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/download_model.dart';
 import '../../models/media_item.dart';
+import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/playback_service.dart';
@@ -12,6 +14,7 @@ import '../../services/room_service.dart';
 import '../../services/settings_service.dart';
 import '../auth/auth_guard.dart';
 import '../components/app_toast.dart';
+import '../components/app_skeleton.dart';
 import '../components/liquid_glass.dart';
 import '../player/player_screen.dart';
 
@@ -24,11 +27,25 @@ class MediaOverviewModal extends StatefulWidget {
   });
 
   static void show(BuildContext context, MediaItem item) {
+    final styleMode = resolveAppSurfaceStyle(context);
+    if (styleMode == UiSurfaceStyle.liquidGlass) {
+      showLiquidGlassDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: 'Media Overview',
+        barrierColor: Colors.black.withValues(alpha: 0.78),
+        transitionDuration: AppMotion.modal,
+        transitionCurve: AppMotion.easeOut,
+        builder: (ctx) => MediaOverviewModal(item: item),
+      );
+      return;
+    }
+
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Media Overview',
-      barrierColor: Colors.black.withOpacity(0.8),
+      barrierColor: Colors.black.withValues(alpha: 0.8),
       transitionDuration: AppMotion.modal,
       pageBuilder: (ctx, anim1, anim2) => MediaOverviewModal(item: item),
       transitionBuilder: (ctx, anim, secondaryAnim, child) {
@@ -1414,7 +1431,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     Padding(
                       padding: EdgeInsets.fromLTRB(contentPadding, 0, contentPadding, 20),
                       child: _isLoadingEpisodes
-                          ? const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(color: AppColors.accent)))
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: EpisodeListSkeleton(count: 4),
+                            )
                           : _episodes.isEmpty
                               ? Padding(
                                   padding: const EdgeInsets.all(20),
@@ -1545,7 +1565,6 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             borderRadius: cardRadius,
             blurSigma: 14.0,
             blurBackdrop: true,
-            forceLiquidGlass: true,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: isMobile

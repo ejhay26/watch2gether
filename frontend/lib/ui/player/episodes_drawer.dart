@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
+import '../components/app_skeleton.dart';
 
 class EpisodesDrawer extends StatelessWidget {
   final List<Episode> episodes;
@@ -100,11 +101,9 @@ class EpisodesDrawer extends StatelessWidget {
           // Episodes List
           Expanded(
             child: isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.accent,
-                      strokeWidth: 2.5,
-                    ),
+                ? const SingleChildScrollView(
+                    padding: EdgeInsets.all(12),
+                    child: EpisodeListSkeleton(count: 6, forceDark: true),
                   )
                 : episodes.isEmpty
                     ? Center(

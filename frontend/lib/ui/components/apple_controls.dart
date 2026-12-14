@@ -1,9 +1,14 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
+import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
+import '../../models/settings_model.dart';
+import '../../services/settings_service.dart';
 
-/// iOS-inspired fluid toggle pill with gentle thumb stretch and slow spring-like easing.
+/// iOS-inspired fluid toggle pill that renders `LiquidGlassSwitch` in Liquid Glass mode
+/// and the low-overhead custom spring switch in Solid / Frosted modes.
 class AppleToggleSwitch extends StatefulWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
@@ -29,12 +34,41 @@ class _AppleToggleSwitchState extends State<AppleToggleSwitch> {
     widget.onChanged!(!widget.value);
   }
 
+  UiSurfaceStyle _resolveMode(BuildContext context) {
+    try {
+      return Provider.of<SettingsService>(context).surfaceStyle;
+    } catch (_) {
+      return UiSurfaceStyle.frosted;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onChanged != null;
     final palette = AppColors.of(context);
     final activeTrack = widget.activeColor ?? AppColors.accentMid;
     final activeBorder = Color.lerp(activeTrack, Colors.white, 0.25) ?? AppColors.accentBright;
+
+    if (enabled && _resolveMode(context) == UiSurfaceStyle.liquidGlass) {
+      return Semantics(
+        toggled: widget.value,
+        enabled: true,
+        child: LiquidGlassSwitch(
+          value: widget.value,
+          onChanged: (next) {
+            HapticFeedback.selectionClick();
+            widget.onChanged!(next);
+          },
+          activeColor: activeTrack,
+          inactiveColor: palette.isDark
+              ? Colors.white.withValues(alpha: 0.16)
+              : Colors.black.withValues(alpha: 0.14),
+          width: 58,
+          height: 30,
+          pixelRatio: 0.75,
+        ),
+      );
+    }
 
     return Semantics(
       toggled: widget.value,

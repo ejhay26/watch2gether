@@ -1,5 +1,31 @@
+enum UiSurfaceStyle {
+  solid,
+  frosted,
+  liquidGlass;
+
+  String get storageValue => switch (this) {
+        UiSurfaceStyle.solid => 'solid',
+        UiSurfaceStyle.frosted => 'frosted',
+        UiSurfaceStyle.liquidGlass => 'liquid_glass',
+      };
+
+  static UiSurfaceStyle fromStorage(String? raw, {bool fallbackGlass = true}) {
+    switch (raw) {
+      case 'solid':
+        return UiSurfaceStyle.solid;
+      case 'frosted':
+        return UiSurfaceStyle.frosted;
+      case 'liquid_glass':
+        return UiSurfaceStyle.liquidGlass;
+      default:
+        return fallbackGlass ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid;
+    }
+  }
+}
+
 class UserSettingsModel {
   final bool liquidGlass;
+  final UiSurfaceStyle surfaceStyle;
   final bool autoSyncParty;
   final bool hardwareAccel;
   final bool subtitlesEnabled;
@@ -17,6 +43,7 @@ class UserSettingsModel {
 
   const UserSettingsModel({
     this.liquidGlass = true,
+    this.surfaceStyle = UiSurfaceStyle.frosted,
     this.autoSyncParty = true,
     this.hardwareAccel = true,
     this.subtitlesEnabled = true,
@@ -34,8 +61,14 @@ class UserSettingsModel {
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
+    final fallbackGlass = json['liquid_glass'] as bool? ?? true;
+    final parsedStyle = UiSurfaceStyle.fromStorage(
+      json['ui_surface_style'] as String?,
+      fallbackGlass: fallbackGlass,
+    );
     return UserSettingsModel(
-      liquidGlass: json['liquid_glass'] as bool? ?? true,
+      liquidGlass: parsedStyle != UiSurfaceStyle.solid,
+      surfaceStyle: parsedStyle,
       autoSyncParty: json['auto_sync_party'] as bool? ?? true,
       hardwareAccel: json['hardware_accel'] as bool? ?? true,
       subtitlesEnabled: json['subtitles_enabled'] as bool? ?? true,
@@ -55,7 +88,8 @@ class UserSettingsModel {
 
   Map<String, dynamic> toJson() {
     return {
-      'liquid_glass': liquidGlass,
+      'liquid_glass': surfaceStyle != UiSurfaceStyle.solid,
+      'ui_surface_style': surfaceStyle.storageValue,
       'auto_sync_party': autoSyncParty,
       'hardware_accel': hardwareAccel,
       'subtitles_enabled': subtitlesEnabled,
@@ -75,6 +109,7 @@ class UserSettingsModel {
 
   UserSettingsModel copyWith({
     bool? liquidGlass,
+    UiSurfaceStyle? surfaceStyle,
     bool? autoSyncParty,
     bool? hardwareAccel,
     bool? subtitlesEnabled,
@@ -90,8 +125,13 @@ class UserSettingsModel {
     bool? autoPipEnabled,
     bool? darkMode,
   }) {
+    final nextStyle = surfaceStyle ??
+        (liquidGlass != null
+            ? (liquidGlass ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid)
+            : this.surfaceStyle);
     return UserSettingsModel(
-      liquidGlass: liquidGlass ?? this.liquidGlass,
+      liquidGlass: nextStyle != UiSurfaceStyle.solid,
+      surfaceStyle: nextStyle,
       autoSyncParty: autoSyncParty ?? this.autoSyncParty,
       hardwareAccel: hardwareAccel ?? this.hardwareAccel,
       subtitlesEnabled: subtitlesEnabled ?? this.subtitlesEnabled,

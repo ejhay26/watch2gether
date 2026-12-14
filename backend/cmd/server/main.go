@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.58",
-			"build_number":   58,
-			"release_notes":  "Fixed blank HomeScreen by enforcing StackFit.expand on HomeScreen body and fixed first-boot ProfileNameModal overflow; overhauled GPU performance for 120Hz/120fps across Android & desktop (non-overlapping 3-band progressive blur, opt-in BackdropFilter only on true floating overlays, idle-unmounted VolumeHudOverlay, Offstage/RepaintBoundary tab isolation, and native high-refresh Display.Mode negotiation); restored seamless Hybrid OS landscape fullscreen using a unified video host tree, ROTATION_ANIMATION_SEAMLESS, and rotation-sign-matched exit morph.",
+			"version":        "1.1.59",
+			"build_number":   59,
+			"release_notes":  "Added external liquid_glass_easy, variable_blur, animated_theme_switcher, and skeletonizer packages with Solid, Frosted, and Liquid Glass UI surface styles; fixed screenshot-triggered Android PiP; restored smooth first hybrid fullscreen rotation; added multi-ring splash ripples with seamless zero-reload reveal.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

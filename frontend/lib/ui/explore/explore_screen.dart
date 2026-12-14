@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
 import '../../services/api_service.dart';
+import '../components/app_skeleton.dart';
 import '../components/liquid_glass.dart';
 import '../media/media_overview_modal.dart';
 
@@ -284,7 +285,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             // Results Grid
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator(color: AppColors.accent))
+                  ? ExploreGridSkeleton(crossAxisCount: crossAxisCount)
                   : items.isEmpty
                       ? const Center(
                           child: Text(

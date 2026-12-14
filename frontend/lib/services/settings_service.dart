@@ -5,6 +5,7 @@ import 'api_service.dart';
 
 class SettingsService extends ChangeNotifier {
   static const String _keyLiquidGlass = 'settings_liquid_glass';
+  static const String _keyUiSurfaceStyle = 'settings_ui_surface_style';
   static const String _keyAutoSyncParty = 'settings_auto_sync_party';
   static const String _keyHardwareAccel = 'settings_hardware_accel';
   static const String _keySubtitlesEnabled = 'settings_subtitles_enabled';
@@ -20,7 +21,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyAutoPipEnabled = 'settings_auto_pip_enabled';
   static const String _keyDarkMode = 'settings_dark_mode';
 
-  bool _liquidGlass = true;
+  UiSurfaceStyle _surfaceStyle = UiSurfaceStyle.frosted;
   bool _autoSyncParty = true;
   bool _hardwareAccel = true;
   bool _subtitlesEnabled = true;
@@ -37,7 +38,10 @@ class SettingsService extends ChangeNotifier {
   bool _darkMode = true;
   bool _isLoaded = false;
 
-  bool get liquidGlass => _liquidGlass;
+  UiSurfaceStyle get surfaceStyle => _surfaceStyle;
+  bool get liquidGlass => _surfaceStyle != UiSurfaceStyle.solid;
+  bool get isLiquidGlassEngine => _surfaceStyle == UiSurfaceStyle.liquidGlass;
+  bool get isFrosted => _surfaceStyle == UiSurfaceStyle.frosted;
   bool get autoSyncParty => _autoSyncParty;
   bool get hardwareAccel => _hardwareAccel;
   bool get subtitlesEnabled => _subtitlesEnabled;
@@ -54,14 +58,27 @@ class SettingsService extends ChangeNotifier {
   bool get darkMode => _darkMode;
   bool get isLoaded => _isLoaded;
 
-  SettingsService() {
+  SettingsService({
+    bool? initialDarkMode,
+    UiSurfaceStyle? initialSurfaceStyle,
+  }) {
+    if (initialDarkMode != null) {
+      _darkMode = initialDarkMode;
+    }
+    if (initialSurfaceStyle != null) {
+      _surfaceStyle = initialSurfaceStyle;
+    }
     _loadSettings();
   }
 
   Future<void> _loadSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _liquidGlass = prefs.getBool(_keyLiquidGlass) ?? true;
+      final legacyGlass = prefs.getBool(_keyLiquidGlass) ?? true;
+      _surfaceStyle = UiSurfaceStyle.fromStorage(
+        prefs.getString(_keyUiSurfaceStyle),
+        fallbackGlass: legacyGlass,
+      );
       _autoSyncParty = prefs.getBool(_keyAutoSyncParty) ?? true;
       _hardwareAccel = prefs.getBool(_keyHardwareAccel) ?? true;
       _subtitlesEnabled = prefs.getBool(_keySubtitlesEnabled) ?? true;
@@ -91,7 +108,7 @@ class SettingsService extends ChangeNotifier {
     try {
       final remote = await ApiService().getUserSettings();
       if (remote != null) {
-        _liquidGlass = remote.liquidGlass;
+        _surfaceStyle = remote.surfaceStyle;
         _autoSyncParty = remote.autoSyncParty;
         _hardwareAccel = remote.hardwareAccel;
         _subtitlesEnabled = remote.subtitlesEnabled;
@@ -109,7 +126,8 @@ class SettingsService extends ChangeNotifier {
 
         // Cache locally
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_keyLiquidGlass, _liquidGlass);
+        await prefs.setBool(_keyLiquidGlass, _surfaceStyle != UiSurfaceStyle.solid);
+        await prefs.setString(_keyUiSurfaceStyle, _surfaceStyle.storageValue);
         await prefs.setBool(_keyAutoSyncParty, _autoSyncParty);
         await prefs.setBool(_keyHardwareAccel, _hardwareAccel);
         await prefs.setBool(_keySubtitlesEnabled, _subtitlesEnabled);
@@ -130,12 +148,20 @@ class SettingsService extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> setLiquidGlass(bool value) async {
-    if (_liquidGlass == value) return;
-    _liquidGlass = value;
+  Future<void> setSurfaceStyle(UiSurfaceStyle style) async {
+    if (_surfaceStyle == style) return;
+    _surfaceStyle = style;
     notifyListeners();
-    _persistLocally(_keyLiquidGlass, value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyUiSurfaceStyle, style.storageValue);
+      await prefs.setBool(_keyLiquidGlass, style != UiSurfaceStyle.solid);
+    } catch (_) {}
     _pushToRemote();
+  }
+
+  Future<void> setLiquidGlass(bool value) async {
+    await setSurfaceStyle(value ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid);
   }
 
   Future<void> setAutoSyncParty(bool value) async {
@@ -284,7 +310,8 @@ class SettingsService extends ChangeNotifier {
 
   void _pushToRemote() {
     final model = UserSettingsModel(
-      liquidGlass: _liquidGlass,
+      liquidGlass: _surfaceStyle != UiSurfaceStyle.solid,
+      surfaceStyle: _surfaceStyle,
       autoSyncParty: _autoSyncParty,
       hardwareAccel: _hardwareAccel,
       subtitlesEnabled: _subtitlesEnabled,

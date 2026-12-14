@@ -77,6 +77,16 @@ jobs:
         working-directory: frontend
         run: flutter pub get
 
+      - name: Restore Gradle Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: tomo-gradle-${{ runner.os }}-${{ hashFiles('frontend/android/**/*.gradle*', 'frontend/pubspec.lock') }}
+          restore-keys: |
+            tomo-gradle-${{ runner.os }}-
+
       - name: Restore Cached CI Release Keystore
         uses: actions/cache@v4
         with:
@@ -116,7 +126,7 @@ jobs:
 
       - name: Build Android Universal Release APK
         working-directory: frontend
-        run: flutter build apk --release
+        run: flutter build apk --release || (sleep 15 && flutter build apk --release)
 
       - name: Prepare APK Artifacts
         run: |

@@ -32,16 +32,17 @@ class SplashLoadingScreen extends StatefulWidget {
 
 class _SplashLoadingScreenState extends State<SplashLoadingScreen>
     with SingleTickerProviderStateMixin {
-  static const double _totalMs = 1700.0;
-  static const double _zoomStart = 1000.0;
-  static const double _zoomEnd = 1480.0;
-  static const double _revealStart = 1400.0;
-  static const double _rippleMs = 600.0;
+  static const double _totalMs = 1900.0;
+  static const double _zoomStart = 1220.0;
+  static const double _zoomEnd = 1660.0;
+  static const double _revealStart = 1580.0;
+  static const double _rippleMs = 760.0;
   static const double _pulseMs = 220.0;
-  static const List<double> _beatsMs = [600.0, 850.0];
+  static const List<double> _beatsMs = [320.0, 520.0, 720.0, 920.0, 1100.0];
   static const double _maxStepMs = 34.0;
   static const double _softBootWaitMs = 2400.0;
 
+  final GlobalKey _shellKey = GlobalKey();
   late final Ticker _ticker;
   Duration? _lastTickElapsed;
   double _timelineMs = 0.0;
@@ -93,10 +94,13 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
 
     final nextMs = (_timelineMs + dt).clamp(0.0, _totalMs);
 
-    // Fire haptic ticks on double heartbeat at 600ms & 850ms
+    // Fire haptic ticks on primary heartbeat pulses (index 1 & 3)
     while (_beatsFired < _beatsMs.length && nextMs >= _beatsMs[_beatsFired]) {
+      final idx = _beatsFired;
       _beatsFired++;
-      _triggerBeatHaptic();
+      if (idx == 1 || idx == 3) {
+        _triggerBeatHaptic();
+      }
     }
 
     setState(() {
@@ -202,24 +206,26 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final shell = _buildShellOrFallback(context);
-
-    if (_introFinished) {
-      return shell;
-    }
+    final shell = KeyedSubtree(
+      key: _shellKey,
+      child: _buildShellOrFallback(context),
+    );
 
     return Stack(
       fit: StackFit.expand,
       children: [
         shell,
-        Positioned.fill(
-          child: IgnorePointer(
-            ignoring: _timelineMs >= _revealStart,
-            child: CustomPaint(
-              painter: _TomoIntroPainter(timelineMs: _timelineMs),
+        if (!_introFinished)
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: IgnorePointer(
+                ignoring: _timelineMs >= _revealStart,
+                child: CustomPaint(
+                  painter: _TomoIntroPainter(timelineMs: _timelineMs),
+                ),
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -287,33 +293,48 @@ class _TomoIntroPainter extends CustomPainter {
 
     final baseSquircleSize = (shortSide * 0.28).clamp(88.0, 152.0);
 
-    // Double heartbeat pulses at 600ms & 850ms
+    // Multi-ring concentric circular ripples expanding outward from the emblem
     double squirclePulse = 0.0;
     double glyphPulse = 0.0;
-    for (final beatMs in _SplashLoadingScreenState._beatsMs) {
-      final pT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._pulseMs);
-      final pVal = _pulse(pT);
-      squirclePulse += pVal * 0.045;
-      glyphPulse += pVal * 0.095;
+    for (int i = 0; i < _SplashLoadingScreenState._beatsMs.length; i++) {
+      final beatMs = _SplashLoadingScreenState._beatsMs[i];
+      if (i == 1 || i == 3) {
+        final pT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._pulseMs);
+        final pVal = _pulse(pT);
+        squirclePulse += pVal * 0.045;
+        glyphPulse += pVal * 0.095;
+      }
 
-      // Concentric rose-magenta beat ripple expanding outward from squircle
       final rT = _phase(timelineMs, beatMs, beatMs + _SplashLoadingScreenState._rippleMs);
-      if (rT > 0.0 && rT < 1.0 && zoomT < 0.35) {
+      if (rT > 0.0 && rT < 1.0 && zoomT < 0.45) {
         final eased = _outCubic(rT);
-        final rippleSize = baseSquircleSize * (1.0 + eased * 1.15);
-        final rippleAlpha = ((1.0 - eased) * 0.48 * (1.0 - zoomT * 2.5)).clamp(0.0, 1.0);
+        final startRadius = baseSquircleSize * 0.48;
+        final maxExpand = math.max(shortSide * 0.56, baseSquircleSize * 1.45);
+        final rippleRadius = startRadius + eased * maxExpand;
+        final fadeOut = (1.0 - eased) * (1.0 - (zoomT / 0.45)).clamp(0.0, 1.0);
+        final rippleAlpha = (fadeOut * (i.isEven ? 0.52 : 0.40)).clamp(0.0, 1.0);
         if (rippleAlpha > 0.0) {
-          final rippleRRect = RRect.fromRectAndRadius(
-            Rect.fromCenter(center: center, width: rippleSize, height: rippleSize),
-            Radius.circular(rippleSize * 0.24),
-          );
-          canvas.drawRRect(
-            rippleRRect,
+          final ringColor = i.isEven ? const Color(0xFFC85AA8) : const Color(0xFFF29BD9);
+          canvas.drawCircle(
+            center,
+            rippleRadius,
             Paint()
               ..style = PaintingStyle.stroke
-              ..strokeWidth = (2.2 * (1.0 - eased)).clamp(0.6, 2.2)
-              ..color = const Color(0xFFC85AA8).withValues(alpha: rippleAlpha),
+              ..strokeWidth = (2.4 * (1.0 - eased * 0.72)).clamp(0.7, 2.4)
+              ..color = ringColor.withValues(alpha: rippleAlpha),
           );
+          // Subtle inner echo circle following slightly behind primary ring
+          if (rT > 0.08) {
+            final echoRadius = (rippleRadius - baseSquircleSize * 0.14).clamp(startRadius * 0.7, rippleRadius);
+            canvas.drawCircle(
+              center,
+              echoRadius,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = (1.3 * (1.0 - eased)).clamp(0.4, 1.3)
+                ..color = ringColor.withValues(alpha: (rippleAlpha * 0.45).clamp(0.0, 1.0)),
+            );
+          }
         }
       }
     }

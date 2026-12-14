@@ -18,6 +18,7 @@ import '../services/local_store_service.dart';
 import '../services/p2p_mesh_service.dart';
 import '../services/playback_service.dart';
 import 'components/active_party_card.dart';
+import 'components/app_skeleton.dart';
 import 'components/app_toast.dart';
 import 'components/in_app_update_dialog.dart';
 import 'components/liquid_glass.dart';
@@ -1916,9 +1917,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   // Filtered/Error/Loading or Infinite Lazy Category Shelves
                   if (_isLoading && _items.isEmpty && _discoveryShelves.isEmpty)
-                    const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(child: CircularProgressIndicator(color: AppColors.accent)),
+                    SliverToBoxAdapter(
+                      child: HomeFeedSkeleton(isMobile: isMobile),
                     )
                   else if (_error != null && _items.isEmpty)
                     SliverFillRemaining(
@@ -2070,17 +2070,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     if (_isLoadingNextShelf)
-                      const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 20),
-                          child: Center(
-                            child: SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
-                            ),
-                          ),
-                        ),
+                      SliverToBoxAdapter(
+                        child: CategoryShelfSkeleton(isMobile: isMobile),
                       ),
                   ],
 

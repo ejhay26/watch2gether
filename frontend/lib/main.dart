@@ -1,12 +1,17 @@
 import 'dart:io';
+import 'package:animated_theme_switcher/animated_theme_switcher.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:variable_blur/variable_blur.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'constants/theme.dart';
+import 'models/settings_model.dart';
 import 'services/auth_service.dart';
 import 'services/download_service.dart';
 import 'services/local_store_service.dart';
@@ -16,7 +21,6 @@ import 'services/playback_service.dart';
 import 'services/settings_service.dart';
 import 'services/volume_control_service.dart';
 import 'ui/components/apple_controls.dart';
-import 'ui/components/theme_reveal_shell.dart';
 import 'ui/components/volume_hud_overlay.dart';
 import 'ui/splash/splash_loading_screen.dart';
 
@@ -24,6 +28,25 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await LocalStoreService().init();
+
+  bool initialDarkMode = true;
+  UiSurfaceStyle initialSurfaceStyle = UiSurfaceStyle.frosted;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    initialDarkMode = prefs.getBool('settings_dark_mode') ?? true;
+    final legacyGlass = prefs.getBool('settings_liquid_glass') ?? true;
+    initialSurfaceStyle = UiSurfaceStyle.fromStorage(
+      prefs.getString('settings_ui_surface_style'),
+      fallbackGlass: legacyGlass,
+    );
+  } catch (_) {}
+
+  try {
+    await VariableBlur.precacheShaders();
+  } catch (_) {}
+  try {
+    await LiquidGlassShaders.ensureLoaded();
+  } catch (_) {}
 
   if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
     await SystemChrome.setPreferredOrientations([
@@ -56,34 +79,50 @@ void main() async {
         ChangeNotifierProvider(create: (_) => P2PMeshService()),
         ChangeNotifierProvider(create: (_) => RoomService()),
         ChangeNotifierProvider(create: (_) => PlaybackService()),
-        ChangeNotifierProvider(create: (_) => SettingsService()),
+        ChangeNotifierProvider(
+          create: (_) => SettingsService(
+            initialDarkMode: initialDarkMode,
+            initialSurfaceStyle: initialSurfaceStyle,
+          ),
+        ),
         ChangeNotifierProvider(create: (_) => DownloadService()),
         ChangeNotifierProvider(create: (_) => VolumeControlService()),
       ],
-      child: const Watch2GetherApp(),
+      child: Watch2GetherApp(initialDarkMode: initialDarkMode),
     ),
   );
 }
 
 class Watch2GetherApp extends StatelessWidget {
-  const Watch2GetherApp({super.key});
+  final bool initialDarkMode;
+
+  const Watch2GetherApp({
+    super.key,
+    this.initialDarkMode = true,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Selector<SettingsService, bool>(
-      selector: (_, settings) => settings.darkMode,
-      builder: (context, isDarkMode, _) {
+    final initTheme = initialDarkMode ? AppTheme.darkTheme() : AppTheme.lightTheme();
+    return ThemeProvider(
+      initTheme: initTheme,
+      duration: const Duration(milliseconds: 560),
+      builder: (context, activeTheme) {
+        final overlayStyle = activeTheme.brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark;
         return MaterialApp(
           title: 'Tomo',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.darkTheme(),
-          darkTheme: AppTheme.darkTheme(),
-          themeMode: ThemeMode.dark,
+          theme: activeTheme,
+          themeMode: activeTheme.brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
           scrollBehavior: const AppleScrollBehavior(),
-          builder: (context, child) => CircularThemeRevealShell(
-            darkMode: isDarkMode,
-            child: VolumeHudOverlay(
-              child: child ?? const SizedBox.shrink(),
+          builder: (context, child) => ThemeSwitchingArea(
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlayStyle,
+              child: VolumeHudOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
           home: const SplashLoadingScreen(),
