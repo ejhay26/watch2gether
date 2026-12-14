@@ -15,24 +15,25 @@ class PlaybackSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = Provider.of<SettingsService>(context);
+    final palette = AppColors.of(context);
     final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 650 || (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: palette.background,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          icon: Icon(Icons.arrow_back_rounded, color: palette.textPrimary),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
+        title: Text(
           'Playback Settings',
           style: TextStyle(
-            color: Colors.white,
+            color: palette.textPrimary,
             fontSize: 18,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.2,
@@ -52,7 +53,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
               ),
               children: [
                 // Section 1: Seeking & Gestures
-                _buildSectionHeader('Seeking & Gestures'),
+                _buildSectionHeader(context, 'Seeking & Gestures'),
                 const SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 18,
@@ -68,20 +69,20 @@ class PlaybackSettingsScreen extends StatelessWidget {
                               color: AppColors.accent.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(Icons.fast_forward_rounded, color: AppColors.accent, size: 20),
+                            child: Icon(Icons.fast_forward_rounded, color: palette.accentBright, size: 20),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'Seek Duration',
-                                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                                 ),
                                 Text(
                                   'Double-tap and arrow keys jump ±${settings.seekDurationSeconds} seconds',
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
                                 ),
                               ],
                             ),
@@ -89,13 +90,13 @@ class PlaybackSettingsScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.28),
+                              color: AppColors.accent.withValues(alpha: 0.22),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                              border: Border.all(color: palette.accentBright.withValues(alpha: 0.45)),
                             ),
                             child: Text(
                               '${settings.seekDurationSeconds}s',
-                              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13),
+                              style: TextStyle(color: palette.accentBright, fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                           ),
                         ],
@@ -117,17 +118,19 @@ class PlaybackSettingsScreen extends StatelessWidget {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(vertical: 8),
                                   decoration: BoxDecoration(
-                                    color: isSelected ? AppColors.accent : Colors.white.withValues(alpha: 0.06),
+                                    color: isSelected
+                                        ? AppColors.accent
+                                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
                                     borderRadius: BorderRadius.circular(10),
                                     border: Border.all(
-                                      color: isSelected ? AppColors.accent : Colors.white12,
+                                      color: isSelected ? AppColors.accent : palette.surfaceBorder,
                                     ),
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
                                     '${dur}s',
                                     style: TextStyle(
-                                      color: isSelected ? Colors.white : Colors.white70,
+                                      color: isSelected ? Colors.white : palette.textSecondary,
                                       fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                       fontSize: 13,
                                     ),
@@ -141,9 +144,9 @@ class PlaybackSettingsScreen extends StatelessWidget {
                       const SizedBox(height: 12),
                       SliderTheme(
                         data: SliderThemeData(
-                          activeTrackColor: AppColors.accent,
-                          inactiveTrackColor: Colors.white12,
-                          thumbColor: AppColors.accent,
+                          activeTrackColor: palette.accentBright,
+                          inactiveTrackColor: palette.surfaceBorder,
+                          thumbColor: Colors.white,
                           overlayColor: AppColors.accent.withValues(alpha: 0.2),
                           trackHeight: 4,
                         ),
@@ -161,7 +164,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 22),
 
                 // Section 2: HUD & Control Visibility
-                _buildSectionHeader('HUD & Control Visibility'),
+                _buildSectionHeader(context, 'HUD & Control Visibility'),
                 const SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 18,
@@ -177,22 +180,22 @@ class PlaybackSettingsScreen extends StatelessWidget {
                               color: AppColors.accent.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(Icons.timer_outlined, color: AppColors.accentBright, size: 20),
+                            child: Icon(Icons.timer_outlined, color: palette.accentBright, size: 20),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'Auto-Hide Controls',
-                                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                                 ),
                                 Text(
                                   settings.autoHideControlsSeconds > 0
                                       ? 'Controls fade after ${settings.autoHideControlsSeconds} seconds of inactivity'
                                       : 'Controls remain visible until tapped',
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
                                 ),
                               ],
                             ),
@@ -202,11 +205,11 @@ class PlaybackSettingsScreen extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: AppColors.accent.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.accent.withValues(alpha: 0.35)),
+                              border: Border.all(color: palette.accentBright.withValues(alpha: 0.35)),
                             ),
                             child: Text(
                               settings.autoHideControlsSeconds > 0 ? '${settings.autoHideControlsSeconds}s' : 'Never',
-                              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 12),
+                              style: TextStyle(color: palette.accentBright, fontWeight: FontWeight.bold, fontSize: 12),
                             ),
                           ),
                         ],
@@ -221,16 +224,16 @@ class PlaybackSettingsScreen extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      const Divider(color: Colors.white10, height: 1),
+                      Divider(color: palette.divider, height: 1),
                       const SizedBox(height: 12),
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.touch_app_rounded, color: Colors.white38, size: 16),
-                          SizedBox(width: 8),
+                          Icon(Icons.touch_app_rounded, color: palette.textMuted, size: 16),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Background tap toggles controls immediately. Play/pause operates exclusively from the center and bottom-left buttons.',
-                              style: TextStyle(color: Colors.white54, fontSize: 11.5, height: 1.3),
+                              style: TextStyle(color: palette.textSecondary, fontSize: 11.5, height: 1.3),
                             ),
                           ),
                         ],
@@ -241,7 +244,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 22),
 
                 // Section 3: Subtitles Styling & Preferences
-                _buildSectionHeader('Subtitle Preferences & Appearance'),
+                _buildSectionHeader(context, 'Subtitle Preferences & Appearance'),
                 const SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 18,
@@ -250,6 +253,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildToggleRow(
+                        context: context,
                         icon: Icons.subtitles_rounded,
                         iconColor: Colors.amberAccent,
                         title: 'Subtitles by Default',
@@ -257,7 +261,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                         value: settings.subtitlesEnabled,
                         onChanged: (val) => settings.setSubtitlesEnabled(val),
                       ),
-                      const Divider(color: Colors.white10, height: 16),
+                      Divider(color: palette.divider, height: 16),
 
                       SubtitleAdjustmentControls(
                         settings: settings,
@@ -270,7 +274,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 22),
 
                 // Section 3.5: Stream Quality & Data Saver
-                _buildSectionHeader('Stream Quality & Data Saver'),
+                _buildSectionHeader(context, 'Stream Quality & Data Saver'),
                 const SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 18,
@@ -286,22 +290,22 @@ class PlaybackSettingsScreen extends StatelessWidget {
                               color: AppColors.accent.withValues(alpha: 0.24),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: const Icon(Icons.high_quality_rounded, color: AppColors.accentBright, size: 20),
+                            child: Icon(Icons.high_quality_rounded, color: palette.accentBright, size: 20),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'Default Stream Quality',
-                                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                                 ),
                                 Text(
                                   settings.defaultQuality == 'Auto'
                                       ? 'Adaptive highest quality when bandwidth allows'
                                       : 'Prefer ${settings.defaultQuality} (tune down to load faster or save data)',
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
                                 ),
                               ],
                             ),
@@ -309,13 +313,13 @@ class PlaybackSettingsScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.28),
+                              color: AppColors.accent.withValues(alpha: palette.isDark ? 0.28 : 0.14),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
                             ),
                             child: Text(
                               settings.defaultQuality,
-                              style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 12),
+                              style: TextStyle(color: palette.accentBright, fontWeight: FontWeight.bold, fontSize: 12),
                             ),
                           ),
                         ],
@@ -338,16 +342,18 @@ class PlaybackSettingsScreen extends StatelessWidget {
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                     decoration: BoxDecoration(
-                                      color: isSelected ? AppColors.accent : Colors.white.withValues(alpha: 0.06),
+                                      color: isSelected
+                                          ? AppColors.accent
+                                          : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: isSelected ? AppColors.accentBright : Colors.white12,
+                                        color: isSelected ? AppColors.accentBright : palette.surfaceBorder,
                                       ),
                                     ),
                                     child: Text(
                                       q,
                                       style: TextStyle(
-                                        color: isSelected ? Colors.white : Colors.white70,
+                                        color: isSelected ? Colors.white : palette.textSecondary,
                                         fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                         fontSize: 12.5,
                                       ),
@@ -364,7 +370,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 22),
 
                 // Section 4: Continuous Playback & Engine
-                _buildSectionHeader('Continuous Playback & Engine'),
+                _buildSectionHeader(context, 'Continuous Playback & Engine'),
                 const SizedBox(height: 10),
                 LiquidGlassCard(
                   borderRadius: 18,
@@ -372,6 +378,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       _buildToggleRow(
+                        context: context,
                         icon: Icons.playlist_play_rounded,
                         iconColor: Colors.greenAccent,
                         title: 'Auto-Play Next Episode',
@@ -379,18 +386,20 @@ class PlaybackSettingsScreen extends StatelessWidget {
                         value: settings.autoPlayNextEpisode,
                         onChanged: (val) => settings.setAutoPlayNextEpisode(val),
                       ),
-                      const Divider(color: Colors.white10, height: 1, indent: 56),
+                      Divider(color: palette.divider, height: 1, indent: 56),
                       _buildToggleRow(
+                        context: context,
                         icon: Icons.sync_rounded,
-                        iconColor: AppColors.accent,
+                        iconColor: palette.accentBright,
                         title: 'Auto-Sync Watch Party',
                         subtitle: 'Micro-adjust playback clock drift within 150ms with party peers',
                         value: settings.autoSyncParty,
                         onChanged: (val) => settings.setAutoSyncParty(val),
                       ),
                       if (isDesktop) ...[
-                        const Divider(color: Colors.white10, height: 1, indent: 56),
+                        Divider(color: palette.divider, height: 1, indent: 56),
                         _buildToggleRow(
+                          context: context,
                           icon: Icons.speed_rounded,
                           iconColor: Colors.orangeAccent,
                           title: 'Hardware Acceleration (Direct3D 11)',
@@ -410,13 +419,14 @@ class PlaybackSettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionHeader(String title) {
+  Widget _buildSectionHeader(BuildContext context, String title) {
+    final palette = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
-          color: Colors.white70,
+        style: TextStyle(
+          color: palette.textSecondary,
           fontSize: 13,
           fontWeight: FontWeight.bold,
           letterSpacing: 0.5,
@@ -427,6 +437,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
 
   Widget _buildHideOption(BuildContext context, SettingsService settings, double val, String label) {
     final isSelected = (settings.autoHideControlsSeconds - val).abs() < 0.05;
+    final palette = AppColors.of(context);
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -439,17 +450,19 @@ class PlaybackSettingsScreen extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.accent.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.06),
+              color: isSelected
+                  ? AppColors.accent.withValues(alpha: 0.22)
+                  : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: isSelected ? AppColors.accentBright : Colors.white12,
+                color: isSelected ? palette.accentBright : palette.surfaceBorder,
               ),
             ),
             alignment: Alignment.center,
             child: Text(
               label,
               style: TextStyle(
-                color: isSelected ? AppColors.accentBright : Colors.white70,
+                color: isSelected ? palette.accentBright : palette.textSecondary,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 fontSize: 13,
               ),
@@ -461,6 +474,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
   }
 
   Widget _buildToggleRow({
+    required BuildContext context,
     required IconData icon,
     required Color iconColor,
     required String title,
@@ -468,6 +482,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
+    final palette = AppColors.of(context);
     return ListTile(
       leading: Container(
         padding: const EdgeInsets.all(8),
@@ -477,8 +492,8 @@ class PlaybackSettingsScreen extends StatelessWidget {
         ),
         child: Icon(icon, color: iconColor, size: 20),
       ),
-      title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
-      subtitle: Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
+      title: Text(title, style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
+      subtitle: Text(subtitle, style: TextStyle(color: palette.textSecondary, fontSize: 12, height: 1.3)),
       trailing: AppleToggleSwitch(
         value: value,
         onChanged: onChanged,

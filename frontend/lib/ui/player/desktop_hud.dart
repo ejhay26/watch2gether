@@ -1,4 +1,5 @@
 import '../components/app_toast.dart';
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +54,11 @@ class DesktopHUD extends StatefulWidget {
   final VoidCallback? onCastPressed;
   final VoidCallback? onTogglePinOnTop;
   final bool isPinnedOnTop;
+  final void Function(bool isLeft)? onDoubleTapSeek;
+  final VoidCallback? onOpenVolumeHud;
+  final VoidCallback? onVolumeSwipeStart;
+  final ValueChanged<double>? onVolumeSwipeUpdate;
+  final VoidCallback? onVolumeSwipeEnd;
 
   const DesktopHUD({
     super.key,
@@ -99,6 +105,11 @@ class DesktopHUD extends StatefulWidget {
     this.onCastPressed,
     this.onTogglePinOnTop,
     this.isPinnedOnTop = false,
+    this.onDoubleTapSeek,
+    this.onOpenVolumeHud,
+    this.onVolumeSwipeStart,
+    this.onVolumeSwipeUpdate,
+    this.onVolumeSwipeEnd,
   });
 
   @override
@@ -110,20 +121,44 @@ class _DesktopHUDState extends State<DesktopHUD> {
   String? _seekIndicatorText;
   bool _showSeekIndicator = false;
   bool _seekIsLeft = false;
+  int _seekStepSeconds = 10;
+  Timer? _seekHideTimer;
+  bool _isRightVolumeDrag = false;
 
-  void _triggerSeekFeedback(String text, {required bool isLeft}) {
+  @override
+  void dispose() {
+    _seekHideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _triggerSeekFeedback(String text, {required bool isLeft, required int stepSeconds}) {
     setState(() {
       _seekIndicatorText = text;
       _showSeekIndicator = true;
       _seekIsLeft = isLeft;
+      _seekStepSeconds = stepSeconds;
     });
-    Future.delayed(const Duration(milliseconds: 650), () {
+    _seekHideTimer?.cancel();
+    _seekHideTimer = Timer(const Duration(milliseconds: 650), () {
       if (mounted) {
         setState(() {
           _showSeekIndicator = false;
         });
       }
     });
+  }
+
+  IconData _seekIcon(bool isLeft, int step) {
+    if (step == 5) {
+      return isLeft ? Icons.replay_5_rounded : Icons.forward_5_rounded;
+    }
+    if (step == 10) {
+      return isLeft ? Icons.replay_10_rounded : Icons.forward_10_rounded;
+    }
+    if (step == 30) {
+      return isLeft ? Icons.replay_30_rounded : Icons.forward_30_rounded;
+    }
+    return isLeft ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded;
   }
 
   String _formatDuration(Duration d) {
@@ -389,11 +424,13 @@ class _DesktopHUDState extends State<DesktopHUD> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Gesture Background (Tapping hides HUD immediately; double-tap seeks -10s / +10s)
+              // Gesture Background (Tapping hides HUD immediately; double-tap seeks strictly left/right; right-edge drag adjusts volume)
               Positioned.fill(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
+                    final height = constraints.maxHeight > 0 ? constraints.maxHeight : 260.0;
+                    final bool hasVolumeSwipe = widget.onVolumeSwipeUpdate != null;
                     return GestureDetector(
                       behavior: HitTestBehavior.translucent,
                       onTap: () {
@@ -403,33 +440,70 @@ class _DesktopHUDState extends State<DesktopHUD> {
                       },
                       onDoubleTapDown: (details) {
                         final dx = details.localPosition.dx;
+                        final bool isLeft = dx < width * 0.40;
+                        final bool isRight = dx > width * 0.60;
+                        if (!isLeft && !isRight) return;
+                        if (widget.onDoubleTapSeek != null) {
+                          widget.onDoubleTapSeek!(isLeft);
+                          return;
+                        }
                         int seekSecs = 10;
                         try {
                           seekSecs = Provider.of<SettingsService>(context, listen: false).seekDurationSeconds;
                         } catch (_) {}
                         final seekDur = Duration(seconds: seekSecs);
-                        if (dx < width * 0.35) {
+                        if (isLeft) {
                           final newPos = position - seekDur;
                           onSeek(newPos < Duration.zero ? Duration.zero : newPos);
-                          _triggerSeekFeedback('-${seekSecs}s', isLeft: true);
-                        } else if (dx > width * 0.65) {
+                          _triggerSeekFeedback('-${seekSecs}s', isLeft: true, stepSeconds: seekSecs);
+                        } else {
                           final newPos = position + seekDur;
                           onSeek(newPos > duration ? duration : newPos);
-                          _triggerSeekFeedback('+${seekSecs}s', isLeft: false);
+                          _triggerSeekFeedback('+${seekSecs}s', isLeft: false, stepSeconds: seekSecs);
                         }
                       },
+                      onVerticalDragStart: hasVolumeSwipe
+                          ? (details) {
+                              _isRightVolumeDrag = details.localPosition.dx >= width * 0.72;
+                              if (_isRightVolumeDrag) {
+                                widget.onVolumeSwipeStart?.call();
+                              }
+                            }
+                          : null,
+                      onVerticalDragUpdate: hasVolumeSwipe
+                          ? (details) {
+                              if (!_isRightVolumeDrag) return;
+                              widget.onVolumeSwipeUpdate?.call(-details.delta.dy / (height * 0.65));
+                            }
+                          : null,
+                      onVerticalDragEnd: hasVolumeSwipe
+                          ? (_) {
+                              if (_isRightVolumeDrag) {
+                                _isRightVolumeDrag = false;
+                                widget.onVolumeSwipeEnd?.call();
+                              }
+                            }
+                          : null,
+                      onVerticalDragCancel: hasVolumeSwipe
+                          ? () {
+                              if (_isRightVolumeDrag) {
+                                _isRightVolumeDrag = false;
+                                widget.onVolumeSwipeEnd?.call();
+                              }
+                            }
+                          : null,
                       child: Container(color: Colors.transparent),
                     );
                   },
                 ),
               ),
 
-              // Animated Double-Tap Seek Feedback Indicators
+              // Animated Double-Tap Seek Feedback Indicators (strictly left or right, never centered)
               if (_showSeekIndicator && _seekIndicatorText != null)
                 Positioned.fill(
                   child: IgnorePointer(
                     child: Align(
-                      alignment: _seekIsLeft ? const Alignment(-0.65, 0.0) : const Alignment(0.65, 0.0),
+                      alignment: _seekIsLeft ? const Alignment(-0.64, 0.0) : const Alignment(0.64, 0.0),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                         decoration: BoxDecoration(
@@ -447,8 +521,8 @@ class _DesktopHUDState extends State<DesktopHUD> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              _seekIsLeft ? Icons.replay_10_rounded : Icons.forward_10_rounded,
-                              color: AppColors.accent,
+                              _seekIcon(_seekIsLeft, _seekStepSeconds),
+                              color: AppColors.accentBright,
                               size: 22,
                             ),
                             const SizedBox(width: 8),
@@ -583,6 +657,25 @@ class _DesktopHUDState extends State<DesktopHUD> {
                           ],
                         ),
                       ),
+
+                      if (isMobilePlatform && widget.onOpenVolumeHud != null) ...[
+                        GestureDetector(
+                          onLongPress: onToggleMute,
+                          child: IconButton(
+                            icon: Icon(
+                              isMuted || volume <= 0.01
+                                  ? Icons.volume_off_rounded
+                                  : (volume < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                            tooltip: 'Volume',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: widget.onOpenVolumeHud,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                      ],
 
                       // Room Mode or Create Watch Party
                       if (isRoom) ...[

@@ -90,11 +90,13 @@ class FloatingMiniPlayer extends StatelessWidget {
     }
 
     final mq = MediaQuery.of(context);
+    final palette = AppColors.of(context);
     final targets = computeTargetRects(mq.size, mq.padding);
     final isNarrow = targets.isNarrow;
     final bottomOffset = targets.bottomOffset;
     final barHeight = targets.barHeight;
     final thumbWidth = targets.thumbWidth;
+    final fgShadows = palette.isDark ? AppColors.frostedTextShadows : null;
 
     final cardContent = Dismissible(
       key: const ValueKey('floating_mini_player_dismiss'),
@@ -152,11 +154,11 @@ class FloatingMiniPlayer extends StatelessWidget {
                                   playbackService.title ?? "Now Playing",
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
-                                    shadows: AppColors.frostedTextShadows,
+                                    shadows: fgShadows,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -165,10 +167,10 @@ class FloatingMiniPlayer extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: isPlaying ? AppColors.accentBright : AppColors.textSecondary,
+                                    color: isPlaying ? palette.accentBright : palette.textSecondary,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    shadows: AppColors.frostedTextShadows,
+                                    shadows: fgShadows,
                                   ),
                                 ),
                               ],
@@ -190,9 +192,9 @@ class FloatingMiniPlayer extends StatelessWidget {
                           constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                           icon: Icon(
                             isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                            color: Colors.white,
+                            color: palette.textPrimary,
                             size: 22,
-                            shadows: AppColors.frostedTextShadows,
+                            shadows: fgShadows,
                           ),
                           tooltip: isPlaying ? 'Pause' : 'Play',
                           onPressed: () => playbackService.player?.playOrPause(),
@@ -205,11 +207,11 @@ class FloatingMiniPlayer extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.all(6),
                       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.open_in_full_rounded,
-                        color: Colors.white,
+                        color: palette.textPrimary,
                         size: 17,
-                        shadows: AppColors.frostedTextShadows,
+                        shadows: fgShadows,
                       ),
                       tooltip: 'Expand',
                       onPressed: () => restoreToPlayer(
@@ -227,7 +229,7 @@ class FloatingMiniPlayer extends StatelessWidget {
                       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                       icon: Icon(
                         Icons.close_rounded,
-                        color: Colors.white.withValues(alpha: 0.78),
+                        color: palette.iconMuted,
                         size: 19,
                         shadows: AppColors.frostedTextShadows,
                       ),

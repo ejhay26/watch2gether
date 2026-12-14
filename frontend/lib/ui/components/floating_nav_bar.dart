@@ -115,6 +115,11 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
   }) {
     final isSelected = widget.currentIndex == index;
     final isPressed = _pressedIndex == index;
+    final palette = AppColors.of(context);
+    final unselectedColor = palette.isDark
+        ? Colors.white.withValues(alpha: 0.78)
+        : palette.textPrimary.withValues(alpha: 0.74);
+    final fgShadows = (isSelected || palette.isDark) ? AppColors.frostedTextShadows : null;
 
     return Expanded(
       child: GestureDetector(
@@ -137,7 +142,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
             decoration: BoxDecoration(
               // Ultra-subtle tactile feedback instead of bright Material InkWell white splash
               color: isPressed
-                  ? Colors.white.withValues(alpha: 0.05)
+                  ? (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05)
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(pillRadius),
             ),
@@ -151,10 +156,8 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                     Icon(
                       icon,
                       size: iconSize,
-                      color: isSelected
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0.78),
-                      shadows: AppColors.frostedTextShadows,
+                      color: isSelected ? Colors.white : unselectedColor,
+                      shadows: fgShadows,
                     ),
                     SizedBox(height: itemSpacing),
                     Text(
@@ -165,10 +168,8 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                         fontSize: fontSize,
                         height: 1.1,
                         fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                        color: isSelected
-                            ? Colors.white
-                            : Colors.white.withValues(alpha: 0.78),
-                        shadows: AppColors.frostedTextShadows,
+                        color: isSelected ? Colors.white : unselectedColor,
+                        shadows: fgShadows,
                         letterSpacing: 0.2,
                       ),
                     ),

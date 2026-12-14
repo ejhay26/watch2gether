@@ -13,6 +13,7 @@ class UserSettingsModel {
   final double subtitleBottomPadding;
   final double subtitleDelaySeconds;
   final bool autoPipEnabled;
+  final bool darkMode;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -29,6 +30,7 @@ class UserSettingsModel {
     this.subtitleBottomPadding = 24.0,
     this.subtitleDelaySeconds = 0.0,
     this.autoPipEnabled = true,
+    this.darkMode = true,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -47,6 +49,7 @@ class UserSettingsModel {
       subtitleBottomPadding: (json['subtitle_bottom_padding'] as num?)?.toDouble() ?? 24.0,
       subtitleDelaySeconds: (json['subtitle_delay_seconds'] as num?)?.toDouble() ?? 0.0,
       autoPipEnabled: json['auto_pip_enabled'] as bool? ?? true,
+      darkMode: json['dark_mode'] as bool? ?? true,
     );
   }
 
@@ -66,6 +69,7 @@ class UserSettingsModel {
       'subtitle_bottom_padding': subtitleBottomPadding,
       'subtitle_delay_seconds': subtitleDelaySeconds,
       'auto_pip_enabled': autoPipEnabled,
+      'dark_mode': darkMode,
     };
   }
 
@@ -84,6 +88,7 @@ class UserSettingsModel {
     double? subtitleBottomPadding,
     double? subtitleDelaySeconds,
     bool? autoPipEnabled,
+    bool? darkMode,
   }) {
     return UserSettingsModel(
       liquidGlass: liquidGlass ?? this.liquidGlass,
@@ -100,6 +105,7 @@ class UserSettingsModel {
       subtitleBottomPadding: subtitleBottomPadding ?? this.subtitleBottomPadding,
       subtitleDelaySeconds: subtitleDelaySeconds ?? this.subtitleDelaySeconds,
       autoPipEnabled: autoPipEnabled ?? this.autoPipEnabled,
+      darkMode: darkMode ?? this.darkMode,
     );
   }
 }

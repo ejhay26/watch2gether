@@ -69,21 +69,22 @@ class ActivePartyCard extends StatelessWidget {
     final parts = state?.participants ?? [];
     final hasStream = state != null && state.streamUrl.isNotEmpty;
     final hostIp = roomService.hostIpAddress ?? '127.0.0.1';
+    final palette = AppColors.of(context);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.94),
+        color: palette.surface.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: hasStream ? AppColors.accent.withValues(alpha: 0.6) : Colors.white12,
+          color: hasStream ? AppColors.accent.withValues(alpha: 0.6) : palette.surfaceBorder,
           width: hasStream ? 1.5 : 1.0,
         ),
         boxShadow: [
           BoxShadow(
             color: hasStream
                 ? AppColors.accent.withValues(alpha: 0.15)
-                : Colors.black.withValues(alpha: 0.3),
+                : Colors.black.withValues(alpha: palette.isDark ? 0.3 : 0.10),
             blurRadius: 14,
             offset: const Offset(0, 4),
           ),
@@ -137,7 +138,7 @@ class ActivePartyCard extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
+                        color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: const Row(
@@ -164,19 +165,19 @@ class ActivePartyCard extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
+                    color: palette.background,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white10),
+                    border: Border.all(color: palette.surfaceBorder),
                   ),
                   child: Row(
                     children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'ROOM CODE',
                             style: TextStyle(
-                              color: AppColors.textSecondary,
+                              color: palette.textSecondary,
                               fontSize: 9.5,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.8,
@@ -185,8 +186,8 @@ class ActivePartyCard extends StatelessWidget {
                           const SizedBox(height: 2),
                           SelectableText(
                             code,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: palette.textPrimary,
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               fontFamily: 'monospace',
@@ -237,10 +238,10 @@ class ActivePartyCard extends StatelessWidget {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            const Text(
+                            Text(
                               'LAN ADDRESS',
                               style: TextStyle(
-                                color: AppColors.textSecondary,
+                                color: palette.textSecondary,
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 0.8,
@@ -249,8 +250,8 @@ class ActivePartyCard extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               '$hostIp:8888',
-                              style: const TextStyle(
-                                color: Colors.white70,
+                              style: TextStyle(
+                                color: palette.textSecondary,
                                 fontSize: 12,
                                 fontFamily: 'monospace',
                               ),
@@ -260,7 +261,7 @@ class ActivePartyCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         IconButton(
                           tooltip: 'Copy LAN IP',
-                          icon: const Icon(Icons.link_rounded, color: Colors.white70, size: 18),
+                          icon: Icon(Icons.link_rounded, color: palette.iconMuted, size: 18),
                           onPressed: () => _copy(context, '$hostIp:8888', 'LAN Address'),
                         ),
                       ],
@@ -315,8 +316,8 @@ class ActivePartyCard extends StatelessWidget {
                         const SizedBox(height: 8),
                         Text(
                           state.title.isNotEmpty ? state.title : 'Media Stream',
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: palette.textPrimary,
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
                           ),
@@ -348,19 +349,20 @@ class ActivePartyCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: AppColors.background,
+                      color: palette.background,
                       borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: palette.surfaceBorder),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.movie_outlined, color: Colors.white38, size: 18),
+                        Icon(Icons.movie_outlined, color: palette.textMuted, size: 18),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             roomService.isHost
                                 ? 'Pick a film to start playing for everyone in the room.'
                                 : 'Waiting for host to select and play a movie...',
-                            style: const TextStyle(color: Colors.white60, fontSize: 12),
+                            style: TextStyle(color: palette.textSecondary, fontSize: 12),
                           ),
                         ),
                       ],
@@ -375,8 +377,8 @@ class ActivePartyCard extends StatelessWidget {
                   children: [
                     Text(
                       'Members Online (${parts.length})',
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
+                      style: TextStyle(
+                        color: palette.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
@@ -410,21 +412,21 @@ class ActivePartyCard extends StatelessWidget {
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
-                          color: AppColors.surfaceElevated,
+                          color: palette.surfaceElevated,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: isMe ? AppColors.accent.withValues(alpha: 0.3) : Colors.white10,
+                            color: isMe ? AppColors.accent.withValues(alpha: 0.35) : palette.surfaceBorder,
                           ),
                         ),
                         child: Row(
                           children: [
                             CircleAvatar(
                               radius: 12,
-                              backgroundColor: p.isHost ? AppColors.accent : Colors.white24,
+                              backgroundColor: p.isHost ? AppColors.accent : palette.surfaceBorder,
                               child: Text(
                                 p.username.isNotEmpty ? p.username[0].toUpperCase() : 'U',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: p.isHost ? Colors.white : palette.textPrimary,
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -438,7 +440,7 @@ class ActivePartyCard extends StatelessWidget {
                                     child: Text(
                                       p.username,
                                       style: TextStyle(
-                                        color: Colors.white,
+                                        color: palette.textPrimary,
                                         fontWeight: isMe ? FontWeight.bold : FontWeight.normal,
                                         fontSize: 13,
                                       ),

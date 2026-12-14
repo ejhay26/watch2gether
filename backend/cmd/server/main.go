@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.55",
-			"build_number":   55,
-			"release_notes":  "Added VixSrc multi-audio HLS provider and non-anime HiAnime isolation so live-action films never play wrong anime streams, fixed Companion Scraper loopback status on mobile, adopted Cupertino controls with slower iOS fluid motion, and refined the single-pass faded top blur and transparent frosted glass shell.",
+			"version":        "1.1.56",
+			"build_number":   56,
+			"release_notes":  "Fixed navigation tab switching freeze, replaced layered header blur with seamless single-pass progressive fade blur, added live carousel progress bar dots, implemented hybrid OS landscape fullscreen on mobile, added real-time circular Dark/Light theme reveal, switched History copy to local device storage, fixed left/right double-tap seek indicators, and took over volume hardware keys with an iOS/HyperOS-style right-side morphing volume bar.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

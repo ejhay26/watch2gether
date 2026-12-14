@@ -1361,101 +1361,104 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showMobileFiltersSheet() {
+    final sheetPalette = AppColors.of(context);
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF161928),
+      backgroundColor: sheetPalette.surfaceElevated,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setSheetState) => SafeArea(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
+        builder: (context, setSheetState) {
+          final palette = AppColors.of(context);
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: palette.surfaceBorder,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text("Filter Content", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _selectedFilter = 0;
-                          _selectedGenre = "All";
-                          _selectedYear = "All Years";
-                        });
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text("Filter Content", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _selectedFilter = 0;
+                            _selectedGenre = "All";
+                            _selectedYear = "All Years";
+                          });
+                          setSheetState(() {});
+                          _loadTrending();
+                          Navigator.of(ctx).pop();
+                        },
+                        child: const Text("Reset All", style: TextStyle(color: AppColors.accentBright, fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                  Divider(color: palette.surfaceBorder),
+                  Text("Category", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _buildSheetFilterChip(0, "All", _selectedFilter == 0, () {
+                        setState(() => _selectedFilter = 0);
                         setSheetState(() {});
-                        _loadTrending();
-                        Navigator.of(ctx).pop();
-                      },
-                      child: const Text("Reset All", style: TextStyle(color: AppColors.accentBright, fontSize: 13)),
-                    ),
-                  ],
-                ),
-                const Divider(color: Colors.white12),
-                const Text("Category", style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _buildSheetFilterChip(0, "All", _selectedFilter == 0, () {
-                      setState(() => _selectedFilter = 0);
-                      setSheetState(() {});
-                      _selectFilter(0);
-                    }),
-                    _buildSheetFilterChip(1, "Anime & Animation", _selectedFilter == 1, () {
-                      setState(() => _selectedFilter = 1);
-                      setSheetState(() {});
-                      _selectFilter(1);
-                    }),
-                    _buildSheetFilterChip(2, "Movies", _selectedFilter == 2, () {
-                      setState(() => _selectedFilter = 2);
-                      setSheetState(() {});
-                      _selectFilter(2);
-                    }),
-                    _buildSheetFilterChip(3, "TV Series", _selectedFilter == 3, () {
-                      setState(() => _selectedFilter = 3);
-                      setSheetState(() {});
-                      _selectFilter(3);
-                    }),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Text("Genre", style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _genres.map((g) {
-                    final sel = _selectedGenre == g;
-                    return _buildSheetFilterChip(0, g, sel, () {
-                      setState(() => _selectedGenre = g);
-                      setSheetState(() {});
-                      if (g != "All") {
-                        _api.search(g).then((res) {
-                          if (mounted) setState(() => _items = res);
-                        });
-                      }
-                    });
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                const Text("Release Year", style: TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                        _selectFilter(0);
+                      }),
+                      _buildSheetFilterChip(1, "Anime & Animation", _selectedFilter == 1, () {
+                        setState(() => _selectedFilter = 1);
+                        setSheetState(() {});
+                        _selectFilter(1);
+                      }),
+                      _buildSheetFilterChip(2, "Movies", _selectedFilter == 2, () {
+                        setState(() => _selectedFilter = 2);
+                        setSheetState(() {});
+                        _selectFilter(2);
+                      }),
+                      _buildSheetFilterChip(3, "TV Series", _selectedFilter == 3, () {
+                        setState(() => _selectedFilter = 3);
+                        setSheetState(() {});
+                        _selectFilter(3);
+                      }),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text("Genre", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _genres.map((g) {
+                      final sel = _selectedGenre == g;
+                      return _buildSheetFilterChip(0, g, sel, () {
+                        setState(() => _selectedGenre = g);
+                        setSheetState(() {});
+                        if (g != "All") {
+                          _api.search(g).then((res) {
+                            if (mounted) setState(() => _items = res);
+                          });
+                        }
+                      });
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  Text("Release Year", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1481,30 +1484,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: const Text("Apply Filters", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 
   Widget _buildSheetFilterChip(int idx, String label, bool isSelected, VoidCallback onTap) {
+    final palette = AppColors.of(context);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.accent : const Color(0xFF0F111D),
+          color: isSelected ? AppColors.accent : palette.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isSelected ? AppColors.accent : Colors.white12),
+          border: Border.all(color: isSelected ? AppColors.accent : palette.surfaceBorder),
         ),
         child: Text(
           label,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: isSelected ? Colors.white : palette.textPrimary,
             fontWeight: FontWeight.w500,
             fontSize: 12,
           ),
@@ -1585,23 +1590,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildCategoryChip(int index, String label) {
     final isSelected = _selectedFilter == index;
+    final palette = AppColors.of(context);
     return InkWell(
       onTap: () => _selectFilter(index),
       borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.accent : AppColors.surfaceElevated,
+          color: isSelected ? AppColors.accent : palette.surfaceElevated,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isSelected ? AppColors.accent : AppColors.surfaceBorder,
+            color: isSelected ? AppColors.accent : palette.surfaceBorder,
           ),
         ),
         child: Center(
           child: Text(
             label,
             style: TextStyle(
-              color: isSelected ? Colors.white : AppColors.textSecondary,
+              color: isSelected ? Colors.white : palette.textSecondary,
               fontSize: 12,
               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
             ),
@@ -1647,6 +1653,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
     final playbackService = Provider.of<PlaybackService>(context);
+    final palette = AppColors.of(context);
     final mq = MediaQuery.of(context);
     final screenWidth = mq.size.width;
     final topPad = mq.padding.top;
@@ -1659,22 +1666,26 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Scaffold(
         body: Stack(
           children: [
-            RefreshIndicator(
-              color: AppColors.accentBright,
-              backgroundColor: AppColors.surfaceElevated,
-              edgeOffset: topPad + kToolbarHeight,
-              onRefresh: () async {
-                await _loadTrending();
-                await _loadRecentHistory();
-                await _seedInitialDiscoveryShelves();
-              },
-              child: CustomScrollView(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: SizedBox(height: topPad + kToolbarHeight + 14),
-                  ),
+            Positioned.fill(
+              child: ProgressiveBlurScrollRegion(
+                topExtent: topPad + kToolbarHeight + 22,
+                sigma: 22.0,
+                child: RefreshIndicator(
+                  color: AppColors.accentBright,
+                  backgroundColor: palette.surfaceElevated,
+                  edgeOffset: topPad + kToolbarHeight,
+                  onRefresh: () async {
+                    await _loadTrending();
+                    await _loadRecentHistory();
+                    await _seedInitialDiscoveryShelves();
+                  },
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: topPad + kToolbarHeight + 14),
+                      ),
                   // Row 1: Top Popular Today Auto-Cycling Carousel
                   if (_items.isNotEmpty)
                     SliverToBoxAdapter(
@@ -1721,8 +1732,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     : _selectedFilter == 3
                                                         ? "TV Series"
                                                         : "Discover Categories",
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15,
                                       letterSpacing: -0.2,
@@ -1736,14 +1747,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
                                         ? AppColors.accent.withValues(alpha: 0.15)
-                                        : AppColors.surfaceElevated,
+                                        : palette.surfaceElevated,
                                     foregroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
                                         ? AppColors.accentBright
-                                        : Colors.white,
+                                        : palette.textPrimary,
                                     side: BorderSide(
                                       color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
                                           ? AppColors.accentMid
-                                          : Colors.white12,
+                                          : palette.surfaceBorder,
                                     ),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1753,7 +1764,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     size: 15,
                                     color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
                                         ? AppColors.accentBright
-                                        : AppColors.textSecondary,
+                                        : palette.textSecondary,
                                   ),
                                   label: Text(
                                     (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
@@ -1778,7 +1789,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const SizedBox(width: 8),
                                 _buildCategoryChip(3, "TV Series"),
                                 const SizedBox(width: 12),
-                                Container(height: 20, width: 1, color: Colors.white12),
+                                Container(height: 20, width: 1, color: palette.surfaceBorder),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: SizedBox(
@@ -1795,14 +1806,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                               borderRadius: BorderRadius.circular(AppRadii.pill),
                                             ),
                                             side: BorderSide(
-                                              color: isSel ? AppColors.accent : Colors.white.withValues(alpha: 0.10),
+                                              color: isSel ? AppColors.accent : palette.surfaceBorder,
                                             ),
                                             label: Text(g),
                                             selected: isSel,
                                             selectedColor: AppColors.accent,
-                                            backgroundColor: AppColors.surfaceElevated,
+                                            backgroundColor: palette.surfaceElevated,
                                             labelStyle: TextStyle(
-                                              color: Colors.white,
+                                              color: isSel ? Colors.white : palette.textPrimary,
                                               fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
                                               fontSize: 11.5,
                                             ),
@@ -1823,16 +1834,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: AppColors.surfaceElevated,
+                                    color: palette.surfaceElevated,
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: Colors.white12),
+                                    border: Border.all(color: palette.surfaceBorder),
                                   ),
                                   child: DropdownButtonHideUnderline(
                                     child: DropdownButton<String>(
                                       value: _selectedYear,
-                                      dropdownColor: AppColors.surfaceElevated,
+                                      dropdownColor: palette.surfaceElevated,
                                       icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 12),
                                       items: _years.map((y) => DropdownMenuItem(value: y, child: Text(y))).toList(),
                                       onChanged: (val) {
                                         if (val != null) setState(() => _selectedYear = val);
@@ -1873,15 +1884,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                   child: const Icon(Icons.cloud_off_rounded, color: Colors.redAccent, size: 36),
                                 ),
                                 const SizedBox(height: 16),
-                                const Text(
+                                Text(
                                   "Connection Interrupted",
-                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17),
+                                  style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
                                   _error!,
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
                                 ),
                                 const SizedBox(height: 20),
                                 AnimatedPressable(
@@ -1931,15 +1942,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                 children: [
                                   const Icon(Icons.search_off_rounded, color: AppColors.accent, size: 36),
                                   const SizedBox(height: 12),
-                                  const Text(
+                                  Text(
                                     "No titles match filters",
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                    style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
                                   ),
                                   const SizedBox(height: 16),
                                   TextButton.icon(
-                                    icon: const Icon(Icons.refresh_rounded, size: 16, color: Colors.white70),
-                                    label: const Text("Reset All Filters", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                    icon: Icon(Icons.refresh_rounded, size: 16, color: palette.textSecondary),
+                                    label: Text("Reset All Filters", style: TextStyle(color: palette.textSecondary, fontSize: 12)),
                                     onPressed: () {
                                       _searchController.clear();
                                       setState(() {
@@ -2021,17 +2032,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
-
-            // Progressive Apple-style faded blur header backdrop & translucent bar controls
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: topPad + kToolbarHeight + 18,
-              child: const IgnorePointer(
-                child: FadedBlurAppBarBackground(),
-              ),
             ),
+            ),
+
+            // Translucent header controls over single-pass progressive fade blur
             Positioned(
               top: 0,
               left: 0,
@@ -2048,7 +2052,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           width: 32,
                           height: 32,
                           decoration: BoxDecoration(
-                            color: AppColors.background.withValues(alpha: 0.72),
+                            color: palette.background.withValues(alpha: 0.72),
                             borderRadius: BorderRadius.circular(9),
                             border: Border.all(color: AppColors.accentMid.withValues(alpha: 0.45)),
                             boxShadow: [
@@ -2072,40 +2076,40 @@ class _HomeScreenState extends State<HomeScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             RichText(
-                              text: const TextSpan(
+                              text: TextSpan(
                                 children: [
                                   TextSpan(
                                     text: 'To',
                                     style: TextStyle(
-                                      color: Colors.white,
+                                      color: palette.textPrimary,
                                       fontWeight: FontWeight.w800,
                                       fontSize: 17,
                                       letterSpacing: -0.3,
-                                      shadows: AppColors.frostedTextShadows,
+                                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
                                     ),
                                   ),
                                   TextSpan(
                                     text: 'mo',
                                     style: TextStyle(
-                                      color: AppColors.accentBright,
+                                      color: palette.accentBright,
                                       fontWeight: FontWeight.w900,
                                       fontSize: 17,
                                       letterSpacing: -0.3,
-                                      shadows: AppColors.frostedTextShadows,
+                                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
                             if (!isMobile)
-                              const Text(
+                              Text(
                                 'SHARED CINEMA & SYNC PARTY',
                                 style: TextStyle(
-                                  color: AppColors.textSecondary,
+                                  color: palette.textSecondary,
                                   fontSize: 8.5,
                                   letterSpacing: 1.2,
                                   fontWeight: FontWeight.w700,
-                                  shadows: AppColors.frostedTextShadows,
+                                  shadows: palette.isDark ? AppColors.frostedTextShadows : null,
                                 ),
                               ),
                           ],
@@ -2124,9 +2128,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               child: Container(
                                 padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: AppColors.surfaceElevated.withValues(alpha: 0.78),
+                                  color: palette.surfaceElevated.withValues(alpha: 0.84),
                                   borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: AppColors.surfaceBorder),
+                                  border: Border.all(color: palette.surfaceBorder),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -2143,7 +2147,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       const SizedBox(width: 8),
                                       Text(
                                         uname,
-                                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                                        style: TextStyle(color: palette.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
                                       ),
                                     ],
                                   ],
@@ -2169,6 +2173,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildRecentlyWatchedRow(bool isMobile) {
     final visible = _recentHistory.take(12).toList();
+    final palette = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2181,18 +2186,18 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
+                children: [
                   Text(
                     'Recently Watched',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: palette.textPrimary,
                       fontSize: 15.5,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.2,
                     ),
                   ),
-                  SizedBox(width: 4),
-                  Icon(Icons.chevron_right_rounded, color: AppColors.accentBright, size: 20),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded, color: AppColors.accentBright, size: 20),
                 ],
               ),
             ),
@@ -2219,9 +2224,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: isMobile ? 114 : 132,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: palette.surface,
                       borderRadius: BorderRadius.circular(AppRadii.md),
-                      border: Border.all(color: AppColors.surfaceBorder),
+                      border: Border.all(color: palette.surfaceBorder),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -2258,7 +2263,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             hist.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                            style: TextStyle(color: palette.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w600),
                           ),
                         ),
                       ],
@@ -2275,6 +2280,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildCategoryShelf(String title, List<MediaItem> items, bool isMobile) {
     if (items.isEmpty) return const SizedBox.shrink();
+    final palette = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2282,8 +2288,8 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: EdgeInsets.fromLTRB(isMobile ? 14 : 20, 14, isMobile ? 14 : 20, 8),
           child: Text(
             title,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: palette.textPrimary,
               fontSize: 15.5,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.2,
@@ -2366,18 +2372,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildMediaCard(MediaItem item) {
     final rating = item.rating ?? '7.5';
+    final palette = AppColors.of(context);
 
     return AnimatedPressable(
       pressedScale: 0.96,
       onTap: () => MediaOverviewModal.show(context, item),
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: palette.surface,
           borderRadius: BorderRadius.circular(AppRadii.md),
-          border: Border.all(color: AppColors.surfaceBorder),
+          border: Border.all(color: palette.surfaceBorder),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35),
+              color: Colors.black.withValues(alpha: palette.isDark ? 0.35 : 0.08),
               blurRadius: 8,
               offset: const Offset(0, 4),
             ),
@@ -2504,8 +2511,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     item.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: palette.textPrimary,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -2516,13 +2523,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       if (item.year != null && item.year!.isNotEmpty)
                         Text(
                           item.year!,
-                          style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+                          style: TextStyle(color: palette.textMuted, fontSize: 11),
                         ),
                       if (item.duration != null && item.duration!.isNotEmpty) ...[
                         const SizedBox(width: 6),
                         Text(
                           item.duration!,
-                          style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+                          style: TextStyle(color: palette.textMuted, fontSize: 11),
                         ),
                       ] else if (item.type == 'tv') ...[
                         const SizedBox(width: 6),
@@ -2553,34 +2560,69 @@ class _PopularCarousel extends StatefulWidget {
   State<_PopularCarousel> createState() => _PopularCarouselState();
 }
 
-class _PopularCarouselState extends State<_PopularCarousel> {
+class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerProviderStateMixin {
   late final PageController _pageController;
-  Timer? _autoSlideTimer;
+  late final AnimationController _progressController;
   int _currentPage = 0;
+  bool _isInteracting = false;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController(viewportFraction: 0.92);
-    _startAutoSlide();
+    _progressController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 5),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed) {
+          _advanceToNextPage();
+        }
+      });
+    if (widget.items.length > 1) {
+      _progressController.forward(from: 0.0);
+    }
   }
 
-  void _startAutoSlide() {
-    _autoSlideTimer?.cancel();
-    _autoSlideTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || widget.items.length <= 1 || !_pageController.hasClients) return;
-      final next = (_currentPage + 1) % widget.items.length;
-      _pageController.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 780),
-        curve: AppMotion.easeOut,
-      );
-    });
+  @override
+  void didUpdateWidget(covariant _PopularCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items.length > 1) {
+      if (!_isInteracting && !_progressController.isAnimating) {
+        _progressController.forward(from: 0.0);
+      }
+    } else {
+      _progressController.stop();
+    }
+  }
+
+  void _advanceToNextPage() {
+    if (!mounted || widget.items.length <= 1 || !_pageController.hasClients || _isInteracting) {
+      return;
+    }
+    final next = (_currentPage + 1) % widget.items.length;
+    _pageController.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 780),
+      curve: AppMotion.easeOut,
+    );
+    _progressController.forward(from: 0.0);
+  }
+
+  void _pauseAndResetProgress() {
+    _isInteracting = true;
+    _progressController.stop();
+    _progressController.value = 0.0;
+  }
+
+  void _restartProgress() {
+    _isInteracting = false;
+    if (!mounted || widget.items.length <= 1) return;
+    _progressController.forward(from: 0.0);
   }
 
   @override
   void dispose() {
-    _autoSlideTimer?.cancel();
+    _progressController.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -2588,41 +2630,64 @@ class _PopularCarouselState extends State<_PopularCarousel> {
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
+    final palette = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 10, 16, 8),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           child: Text(
             'Top Popular Today',
-            style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+            style: TextStyle(color: palette.textPrimary, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
           ),
         ),
         SizedBox(
           height: widget.height,
-          child: PageView.builder(
-            controller: _pageController,
-            itemCount: widget.items.length,
-            onPageChanged: (idx) => setState(() => _currentPage = idx),
-            itemBuilder: (ctx, idx) {
-              final item = widget.items[idx];
-              final banner = item.banner ?? '';
-              final imgUrl = banner.isNotEmpty ? banner : item.poster;
-              final rating = item.rating ?? '';
-              final year = item.year ?? '';
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: GestureDetector(
-                  onTap: () => MediaOverviewModal.show(context, item),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.lg),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _pauseAndResetProgress(),
+            onPointerUp: (_) => _restartProgress(),
+            onPointerCancel: (_) => _restartProgress(),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                if (notification is ScrollStartNotification && notification.dragDetails != null) {
+                  _pauseAndResetProgress();
+                } else if (notification is ScrollEndNotification) {
+                  _restartProgress();
+                }
+                return false;
+              },
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: widget.items.length,
+                onPageChanged: (idx) {
+                  setState(() => _currentPage = idx);
+                  if (!_isInteracting) {
+                    _progressController.forward(from: 0.0);
+                  }
+                },
+                itemBuilder: (ctx, idx) {
+                  final item = widget.items[idx];
+                  final banner = item.banner ?? '';
+                  final imgUrl = banner.isNotEmpty ? banner : item.poster;
+                  final rating = item.rating ?? '';
+                  final year = item.year ?? '';
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: GestureDetector(
+                      onTap: () {
+                        _restartProgress();
+                        MediaOverviewModal.show(context, item);
+                      },
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(AppRadii.lg),
-                      ),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: palette.surface,
+                            border: Border.all(color: palette.surfaceBorder),
+                            borderRadius: BorderRadius.circular(AppRadii.lg),
+                          ),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -2711,26 +2776,69 @@ class _PopularCarouselState extends State<_PopularCarousel> {
                   ),
                 ),
               );
-            },
+                },
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(widget.items.length, (idx) {
-            final active = idx == _currentPage;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: active ? 18 : 6,
-              height: 5,
-              decoration: BoxDecoration(
-                color: active ? AppColors.accent : Colors.white24,
-                borderRadius: BorderRadius.circular(3),
-              ),
+        AnimatedBuilder(
+          animation: _progressController,
+          builder: (context, _) {
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(widget.items.length, (idx) {
+                final active = idx == _currentPage;
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (!_pageController.hasClients) return;
+                    _pageController.animateToPage(
+                      idx,
+                      duration: const Duration(milliseconds: 520),
+                      curve: AppMotion.easeOut,
+                    );
+                    _restartProgress();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      width: active ? 28 : 6,
+                      height: 5,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: active
+                            ? AppColors.accent.withValues(alpha: 0.28)
+                            : (palette.isDark
+                                ? Colors.white.withValues(alpha: 0.20)
+                                : Colors.black.withValues(alpha: 0.16)),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: active
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: widget.items.length > 1
+                                    ? _progressController.value.clamp(0.0, 1.0)
+                                    : 1.0,
+                                heightFactor: 1.0,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accentBright.withValues(alpha: 0.88),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                );
+              }),
             );
-          }),
+          },
         ),
       ],
     );

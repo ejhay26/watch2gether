@@ -932,6 +932,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final bannerUrl = media.banner ?? media.poster;
     final ratingSrc = media.ratingSource ?? 'TMDB';
     final rating = media.rating ?? '8.0';
+    final palette = AppColors.of(context);
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 550;
     final contentPadding = isMobile ? 16.0 : 28.0;
@@ -957,7 +958,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     ? Image.network(
                         bannerUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(color: AppColors.surface),
+                        errorBuilder: (_, __, ___) => Container(color: palette.surface),
                       )
                     : Container(
                         decoration: BoxDecoration(
@@ -966,7 +967,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             end: Alignment.bottomRight,
                             colors: [
                               AppColors.accent.withValues(alpha: 0.25),
-                              AppColors.surface,
+                              palette.surface,
                             ],
                           ),
                         ),
@@ -981,8 +982,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       colors: [
                         Colors.black.withValues(alpha: 0.28),
                         Colors.transparent,
-                        AppColors.surface.withValues(alpha: 0.88),
-                        AppColors.surface,
+                        palette.surface.withValues(alpha: 0.88),
+                        palette.surface,
                       ],
                       stops: const [0.0, 0.34, 0.80, 1.0],
                     ),
@@ -1053,17 +1054,20 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     Expanded(
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black,
+                          backgroundColor: palette.isDark ? Colors.white : AppColors.accent,
+                          foregroundColor: palette.isDark ? Colors.black : Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
                           elevation: 0,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
                         icon: _isLaunchingPlayer
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 17,
                                 height: 17,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: palette.isDark ? AppColors.accent : Colors.white,
+                                ),
                               )
                             : const Icon(Icons.play_arrow_rounded, size: 22),
                         label: Text(
@@ -1079,9 +1083,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            backgroundColor: Colors.white.withValues(alpha: 0.06),
-                            side: BorderSide(color: Colors.white.withValues(alpha: 0.16), width: 1.0),
+                            foregroundColor: palette.textPrimary,
+                            backgroundColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                            side: BorderSide(color: palette.surfaceBorder, width: 1.0),
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
@@ -1120,14 +1124,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 child: OutlinedButton(
                                   style: OutlinedButton.styleFrom(
                                     padding: EdgeInsets.zero,
-                                    foregroundColor: isDone ? Colors.greenAccent : Colors.white,
+                                    foregroundColor: isDone ? Colors.greenAccent : palette.textPrimary,
                                     backgroundColor: isDone
                                         ? Colors.greenAccent.withValues(alpha: 0.14)
-                                        : Colors.white.withValues(alpha: 0.06),
+                                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
                                     side: BorderSide(
                                       color: isDone
                                           ? Colors.greenAccent.withValues(alpha: 0.5)
-                                          : Colors.white.withValues(alpha: 0.16),
+                                          : palette.surfaceBorder,
                                     ),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                   ),
@@ -1170,20 +1174,20 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 SizedBox(
                   height: 34,
                   child: _isLoadingServers && _servers.isEmpty
-                      ? const Row(
+                      ? Row(
                           children: [
-                            SizedBox(
+                            const SizedBox(
                               width: 14,
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
                             ),
-                            SizedBox(width: 8),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 'Checking available sources...',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                style: TextStyle(color: palette.textSecondary, fontSize: 12),
                               ),
                             ),
                           ],
@@ -1206,13 +1210,13 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: selected
-                                      ? AppColors.accent.withValues(alpha: 0.55)
-                                      : AppColors.surfaceElevated,
+                                      ? AppColors.accent.withValues(alpha: palette.isDark ? 0.55 : 0.88)
+                                      : palette.surfaceElevated,
                                   borderRadius: BorderRadius.circular(AppRadii.pill),
                                   border: Border.all(
                                     color: selected
                                         ? AppColors.accentBright
-                                        : Colors.white.withValues(alpha: 0.10),
+                                        : palette.surfaceBorder,
                                   ),
                                 ),
                                 child: Row(
@@ -1222,14 +1226,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                       Icon(
                                         Icons.bolt_rounded,
                                         size: 14,
-                                        color: selected ? AppColors.accentBright : AppColors.textSecondary,
+                                        color: selected ? Colors.white : palette.textSecondary,
                                       ),
                                       const SizedBox(width: 5),
                                     ] else if (asciiCode.isNotEmpty) ...[
                                       Text(
                                         asciiCode,
                                         style: TextStyle(
-                                          color: selected ? AppColors.accentBright : AppColors.textMuted,
+                                          color: selected ? Colors.white70 : palette.textMuted,
                                           fontSize: 10,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 0.3,
@@ -1240,7 +1244,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                     Text(
                                       srv.name,
                                       style: TextStyle(
-                                        color: selected ? Colors.white : AppColors.textSecondary,
+                                        color: selected ? Colors.white : palette.textSecondary,
                                         fontSize: 11.5,
                                         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                       ),
@@ -1283,7 +1287,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 Text(
                   media.overview ?? 'No description available for this title.',
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
+                    color: palette.textSecondary,
                     fontSize: 13,
                     height: 1.5,
                   ),
@@ -1297,13 +1301,13 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.05),
+                          color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
                           borderRadius: BorderRadius.circular(AppRadii.pill),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                          border: Border.all(color: palette.surfaceBorder),
                         ),
                         child: Text(
                           genre,
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.w500),
+                          style: TextStyle(color: palette.textSecondary, fontSize: 11, fontWeight: FontWeight.w500),
                         ),
                       );
                     }).toList(),
@@ -1315,15 +1319,15 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
                   // TV Series: Season Dropdown + Episode Grid
                   if (_isSeries) ...[
-                    const Divider(color: Colors.white10),
+                    Divider(color: palette.surfaceBorder),
                     Padding(
                       padding: EdgeInsets.fromLTRB(contentPadding, 10, contentPadding, 10),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Episodes',
-                            style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                            style: TextStyle(color: palette.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
                           ),
 
                           Flexible(
@@ -1344,18 +1348,26 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                                           decoration: BoxDecoration(
-                                            color: AppColors.accent.withValues(alpha: 0.35),
+                                            color: AppColors.accent.withValues(alpha: palette.isDark ? 0.35 : 0.14),
                                             borderRadius: BorderRadius.circular(8),
                                             border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.5)),
                                           ),
-                                          child: const Row(
+                                          child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Icon(Icons.download_for_offline_rounded, color: Colors.white, size: 15),
-                                              SizedBox(width: 5),
+                                              Icon(
+                                                Icons.download_for_offline_rounded,
+                                                color: palette.isDark ? Colors.white : AppColors.accent,
+                                                size: 15,
+                                              ),
+                                              const SizedBox(width: 5),
                                               Text(
                                                 'Season',
-                                                style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                                style: TextStyle(
+                                                  color: palette.isDark ? Colors.white : AppColors.accent,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
                                               ),
                                             ],
                                           ),
@@ -1367,16 +1379,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: AppColors.surfaceElevated,
+                                    color: palette.surfaceElevated,
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: Colors.white12),
+                                    border: Border.all(color: palette.surfaceBorder),
                                   ),
                                   child: DropdownButtonHideUnderline(
                                     child: DropdownButton<int>(
                                       value: _selectedSeason,
-                                      dropdownColor: AppColors.surfaceElevated,
+                                      dropdownColor: palette.surfaceElevated,
                                       icon: const Icon(Icons.arrow_drop_down, color: AppColors.accentBright),
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
                                       items: (media.seasons ?? [1]).map((s) {
                                         return DropdownMenuItem<int>(
                                           value: s,
@@ -1404,15 +1416,15 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       child: _isLoadingEpisodes
                           ? const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(color: AppColors.accent)))
                           : _episodes.isEmpty
-                              ? const Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: Text('No episodes found for this season.', style: TextStyle(color: AppColors.textSecondary)),
+                              ? Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Text('No episodes found for this season.', style: TextStyle(color: palette.textSecondary)),
                                 )
                               : ListView.separated(
                                   shrinkWrap: true,
                                   physics: const NeverScrollableScrollPhysics(),
                                   itemCount: _episodes.length,
-                                  separatorBuilder: (_, __) => const Divider(color: Colors.white10, height: 12),
+                                  separatorBuilder: (_, __) => Divider(color: palette.surfaceBorder, height: 12),
                                   itemBuilder: (ctx, idx) {
                                     final ep = _episodes[idx];
                                     return InkWell(
@@ -1427,14 +1439,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                               width: 34,
                                               height: 34,
                                               decoration: BoxDecoration(
-                                                color: Colors.white.withOpacity(0.08),
+                                                color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
                                                 borderRadius: BorderRadius.circular(8),
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
                                                 '${ep.number}',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
+                                                style: TextStyle(
+                                                  color: palette.textPrimary,
                                                   fontWeight: FontWeight.bold,
                                                   fontSize: 13,
                                                 ),
@@ -1448,8 +1460,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                                 children: [
                                                   Text(
                                                     ep.title,
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
+                                                    style: TextStyle(
+                                                      color: palette.textPrimary,
                                                       fontWeight: FontWeight.bold,
                                                       fontSize: 13,
                                                     ),
@@ -1460,8 +1472,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                                       ep.overview!,
                                                       maxLines: 2,
                                                       overflow: TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        color: AppColors.textSecondary,
+                                                      style: TextStyle(
+                                                        color: palette.textSecondary,
                                                         fontSize: 11,
                                                         height: 1.3,
                                                       ),
@@ -1495,7 +1507,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                                           )
                                                         : Icon(
                                                             epDone ? Icons.offline_pin_rounded : Icons.download_rounded,
-                                                            color: epDone ? Colors.greenAccent : Colors.white60,
+                                                            color: epDone ? Colors.greenAccent : palette.iconMuted,
                                                             size: 20,
                                                           ),
                                                     onPressed: () {
@@ -1549,14 +1561,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                   : MediaQuery.of(context).size.height * 0.9,
             ),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: palette.surface,
               borderRadius: isMobile
                   ? BorderRadius.vertical(top: Radius.circular(cardRadius))
                   : BorderRadius.circular(cardRadius),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              border: Border.all(color: palette.surfaceBorder),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.85),
+                  color: Colors.black.withValues(alpha: palette.isDark ? 0.85 : 0.22),
                   blurRadius: 40,
                   offset: const Offset(0, 15),
                 ),

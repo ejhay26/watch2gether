@@ -14,7 +14,10 @@ import 'services/p2p_mesh_service.dart';
 import 'services/room_service.dart';
 import 'services/playback_service.dart';
 import 'services/settings_service.dart';
+import 'services/volume_control_service.dart';
 import 'ui/components/apple_controls.dart';
+import 'ui/components/theme_reveal_shell.dart';
+import 'ui/components/volume_hud_overlay.dart';
 import 'ui/splash/splash_loading_screen.dart';
 
 void main() async {
@@ -55,6 +58,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => PlaybackService()),
         ChangeNotifierProvider(create: (_) => SettingsService()),
         ChangeNotifierProvider(create: (_) => DownloadService()),
+        ChangeNotifierProvider(create: (_) => VolumeControlService()),
       ],
       child: const Watch2GetherApp(),
     ),
@@ -66,12 +70,25 @@ class Watch2GetherApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Tomo',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme(),
-      scrollBehavior: const AppleScrollBehavior(),
-      home: const SplashLoadingScreen(),
+    return Selector<SettingsService, bool>(
+      selector: (_, settings) => settings.darkMode,
+      builder: (context, isDarkMode, _) {
+        return MaterialApp(
+          title: 'Tomo',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme(),
+          darkTheme: AppTheme.darkTheme(),
+          themeMode: ThemeMode.dark,
+          scrollBehavior: const AppleScrollBehavior(),
+          builder: (context, child) => CircularThemeRevealShell(
+            darkMode: isDarkMode,
+            child: VolumeHudOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+          home: const SplashLoadingScreen(),
+        );
+      },
     );
   }
 }

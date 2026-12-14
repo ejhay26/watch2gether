@@ -350,6 +350,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final mesh = Provider.of<P2PMeshService>(context);
     final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
     final mq = MediaQuery.of(context);
+    final palette = AppColors.of(context);
     final screenWidth = mq.size.width;
     final topPad = mq.padding.top;
     final isMobile = screenWidth < 650 || (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
@@ -358,23 +359,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final username = localStore.username.isNotEmpty ? localStore.username : (auth.username ?? 'Viewer');
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: palette.background,
       body: Stack(
         children: [
           Positioned.fill(
-            child: SafeArea(
-              top: false,
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 740),
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      isMobile ? 16 : 24,
-                      topPad + 16,
-                      isMobile ? 16 : 24,
-                      isDesktop ? 88 : 96,
-                    ),
+            child: ProgressiveBlurScrollRegion(
+              topExtent: topPad + 24,
+              sigma: 20.0,
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 740),
+                    child: ListView(
+                      padding: EdgeInsets.fromLTRB(
+                        isMobile ? 16 : 24,
+                        topPad + 18,
+                        isMobile ? 16 : 24,
+                        isDesktop ? 88 : 96,
+                      ),
               children: [
                 // Page Header
                 Row(
@@ -384,19 +388,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       decoration: BoxDecoration(
                         color: AppColors.accent.withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.35)),
+                        border: Border.all(color: palette.accentBright.withValues(alpha: 0.35)),
                       ),
-                      child: const Icon(Icons.tune_rounded, color: AppColors.accentBright, size: 24),
+                      child: Icon(Icons.tune_rounded, color: palette.accentBright, size: 24),
                     ),
                     const SizedBox(width: 14),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Settings',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: palette.textPrimary,
                               fontSize: 22,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.2,
@@ -404,7 +408,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           Text(
                             'Decentralized Peer-to-Peer & Local Preferences',
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                            style: TextStyle(color: palette.textSecondary, fontSize: 12),
                           ),
                         ],
                       ),
@@ -445,7 +449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     Flexible(
                                       child: Text(
                                         username,
-                                        style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                                        style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
@@ -453,9 +457,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     InkWell(
                                       borderRadius: BorderRadius.circular(6),
                                       onTap: () => _showEditUsernameDialog(username),
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(3),
-                                        child: Icon(Icons.edit_rounded, color: AppColors.accentBright, size: 16),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(3),
+                                        child: Icon(Icons.edit_rounded, color: palette.accentBright, size: 16),
                                       ),
                                     ),
                                   ],
@@ -467,13 +471,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: Colors.white10,
+                                          color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
                                           borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: Colors.white12),
+                                          border: Border.all(color: palette.surfaceBorder),
                                         ),
                                         child: Text(
                                           peerId,
-                                          style: const TextStyle(color: Colors.white70, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w600),
+                                          style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w600),
                                           overflow: TextOverflow.ellipsis,
                                           maxLines: 1,
                                         ),
@@ -486,9 +490,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                         Clipboard.setData(ClipboardData(text: peerId));
                                         AppToast.show(context, 'Peer ID copied to clipboard');
                                       },
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(3),
-                                        child: Icon(Icons.copy_rounded, color: Colors.white54, size: 14),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(3),
+                                        child: Icon(Icons.copy_rounded, color: palette.iconMuted, size: 14),
                                       ),
                                     ),
                                   ],
@@ -518,16 +522,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      const Divider(color: Colors.white10, height: 1),
+                      Divider(color: palette.divider, height: 1),
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          Icon(Icons.lock_outline_rounded, color: AppColors.textSecondary, size: 14),
+                          Icon(Icons.lock_outline_rounded, color: palette.textSecondary, size: 14),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               'Identity, watch progress, and favorites are 100% private and stored locally on this ${localStore.deviceType}.',
-                              style: const TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
+                              style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
                             ),
                           ),
                         ],
@@ -560,11 +564,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                               child: const Icon(Icons.dns_rounded, color: Colors.blueAccent, size: 20),
                             ),
-                            title: const Text('Companion Scraper Backend', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                            title: Text('Companion Scraper Backend', style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
                             subtitle: Text(
                               '$effectiveBackendUrl ${(_pingResult != null ? "• $_pingResult" : "")}',
                               style: TextStyle(
-                                color: _pingResult != null && _pingResult!.startsWith('Online') ? Colors.greenAccent : AppColors.textSecondary,
+                                color: _pingResult != null && _pingResult!.startsWith('Online') ? Colors.green : palette.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -574,12 +578,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 IconButton(
                                   icon: _isTestingPing
                                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent))
-                                      : const Icon(Icons.network_ping_rounded, color: Colors.white60, size: 20),
+                                      : Icon(Icons.network_ping_rounded, color: palette.iconMuted, size: 20),
                                   tooltip: 'Ping Backend',
                                   onPressed: _isTestingPing ? null : () => _testCompanionPing(effectiveBackendUrl),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.settings_suggest_rounded, color: AppColors.accentBright, size: 20),
+                                  icon: Icon(Icons.settings_suggest_rounded, color: palette.accentBright, size: 20),
                                   tooltip: 'Edit Server URL',
                                   onPressed: () => _showEditBackendDialog(effectiveBackendUrl),
                                 ),
@@ -588,7 +592,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           );
                         },
                       ),
-                      const Divider(color: Colors.white10, height: 1, indent: 56),
+                      Divider(color: palette.divider, height: 1, indent: 56),
 
                       // Direct LAN P2P Host Address
                       ListTile(
@@ -600,15 +604,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           child: const Icon(Icons.hub_rounded, color: Colors.purpleAccent, size: 20),
                         ),
-                        title: const Text('Direct LAN Host IP', style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
+                        title: Text('Direct LAN Host IP', style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
                         subtitle: Text(
                           mesh.localIpAddress != null
                               ? '${mesh.localIpAddress}:${localStore.meshDirectPort} (Mesh Code: ${P2PMeshService.encodeIpToCode(mesh.localIpAddress!)})'
                               : 'Detecting local Wi-Fi interface...',
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
                         trailing: IconButton(
-                          icon: const Icon(Icons.refresh_rounded, color: Colors.white60, size: 20),
+                          icon: Icon(Icons.refresh_rounded, color: palette.iconMuted, size: 20),
                           tooltip: 'Detect IP',
                           onPressed: () async {
                             final ip = await mesh.detectLocalIp();
@@ -636,20 +640,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Connected Circles',
-                            style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                            style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                           ),
                           Row(
                             children: [
                               OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: Colors.white24),
+                                  side: BorderSide(color: palette.surfaceBorder),
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                 ),
-                                icon: const Icon(Icons.login_rounded, size: 14, color: Colors.white70),
-                                label: const Text('Join', style: TextStyle(fontSize: 12, color: Colors.white)),
+                                icon: Icon(Icons.login_rounded, size: 14, color: palette.textSecondary),
+                                label: Text('Join', style: TextStyle(fontSize: 12, color: palette.textPrimary)),
                                 onPressed: () => _showJoinCircleDialog(),
                               ),
                               const SizedBox(width: 8),
@@ -672,15 +676,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       if (localStore.groups.isEmpty)
                         Container(
                           padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.03), borderRadius: BorderRadius.circular(10)),
-                          child: const Row(
+                          decoration: BoxDecoration(
+                            color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
                             children: [
-                              Icon(Icons.info_outline_rounded, color: Colors.white38, size: 18),
-                              SizedBox(width: 10),
+                              Icon(Icons.info_outline_rounded, color: palette.textMuted, size: 18),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   'No persistent circles yet. Create one to pair your Windows PC and Android mobile without typing room codes.',
-                                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
                                 ),
                               ),
                             ],
@@ -692,25 +699,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.04),
+                              color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.white10),
+                              border: Border.all(color: palette.divider),
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.group_rounded, color: AppColors.accent, size: 20),
+                                Icon(Icons.group_rounded, color: palette.accentBright, size: 20),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(g.groupName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5)),
-                                      Text('Code: ${g.groupId} • ${g.peers.length} linked peer(s)', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                                      Text(g.groupName, style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5)),
+                                      Text('Code: ${g.groupId} • ${g.peers.length} linked peer(s)', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
                                     ],
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.copy_rounded, color: Colors.white54, size: 16),
+                                  icon: Icon(Icons.copy_rounded, color: palette.iconMuted, size: 16),
                                   tooltip: 'Copy Code',
                                   onPressed: () {
                                     Clipboard.setData(ClipboardData(text: g.groupId));
@@ -831,13 +838,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 LiquidGlassCard(
                   borderRadius: 18,
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: _buildToggleTile(
-                    icon: Icons.blur_on_rounded,
-                    iconColor: AppColors.accentBright,
-                    title: 'Frosted Glass UI',
-                    subtitle: 'Translucent frosted blur surfaces with crisp, readable foreground contrast.',
-                    value: settings.liquidGlass,
-                    onChanged: (val) => settings.setLiquidGlass(val),
+                  child: Column(
+                    children: [
+                      _buildToggleTile(
+                        icon: Icons.dark_mode_rounded,
+                        iconColor: palette.accentBright,
+                        title: 'Dark Mode',
+                        subtitle: 'Obsidian cinema palette with top-right circular transition.',
+                        value: settings.darkMode,
+                        onChanged: (val) => settings.setDarkMode(val),
+                      ),
+                      Divider(color: palette.divider, height: 1, indent: 56),
+                      _buildToggleTile(
+                        icon: Icons.blur_on_rounded,
+                        iconColor: palette.accentBright,
+                        title: 'Frosted Glass UI',
+                        subtitle: 'Translucent frosted blur surfaces with crisp, readable foreground contrast.',
+                        value: settings.liquidGlass,
+                        onChanged: (val) => settings.setLiquidGlass(val),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 22),
@@ -857,24 +877,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             color: AppColors.accent.withValues(alpha: 0.22),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(Icons.tune_rounded, color: AppColors.accentBright, size: 20),
+                          child: Icon(Icons.tune_rounded, color: palette.accentBright, size: 20),
                         ),
-                        title: const Text(
+                        title: Text(
                           'Playback Settings',
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                         ),
                         subtitle: Text(
                           'Seek duration (${settings.seekDurationSeconds}s), auto-hide (${settings.autoHideControlsSeconds > 0 ? "${settings.autoHideControlsSeconds}s" : "Never"}), subtitles & styling',
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 22),
+                        trailing: Icon(Icons.chevron_right_rounded, color: palette.iconMuted, size: 22),
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(builder: (_) => const PlaybackSettingsScreen()),
                           );
                         },
                       ),
-                      const Divider(color: Colors.white10, height: 1, indent: 56),
+                      Divider(color: palette.divider, height: 1, indent: 56),
                       ListTile(
                         leading: Container(
                           padding: const EdgeInsets.all(8),
@@ -884,31 +904,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           child: const Icon(Icons.subtitles_outlined, color: Colors.amberAccent, size: 20),
                         ),
-                        title: const Text(
+                        title: Text(
                           'Subtitle Appearance & Timing',
-                          style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
                         ),
                         subtitle: Text(
                           '${settings.subtitleFontSize.round()}px • Bottom ${settings.subtitleBottomPadding.round()}px • Sync ${settings.subtitleDelaySeconds >= 0 ? "+" : ""}${settings.subtitleDelaySeconds.toStringAsFixed(1)}s',
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 22),
+                        trailing: Icon(Icons.chevron_right_rounded, color: palette.iconMuted, size: 22),
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(builder: (_) => const PlaybackSettingsScreen()),
                           );
                         },
                       ),
-                      const Divider(color: Colors.white10, height: 1, indent: 56),
+                      Divider(color: palette.divider, height: 1, indent: 56),
                       _buildToggleTile(
                         icon: Icons.sync_rounded,
-                        iconColor: AppColors.accentBright,
+                        iconColor: palette.accentBright,
                         title: 'Auto-Sync Watch Party',
                         subtitle: 'Automatically micro-adjust video drift within 150ms when watching with friends.',
                         value: settings.autoSyncParty,
                         onChanged: (val) => settings.setAutoSyncParty(val),
                       ),
-                      const Divider(color: Colors.white10, height: 1, indent: 56),
+                      Divider(color: palette.divider, height: 1, indent: 56),
                       _buildToggleTile(
                         icon: Icons.subtitles_rounded,
                         iconColor: Colors.amberAccent,
@@ -934,26 +954,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.greenAccent.withValues(alpha: 0.15),
+                            color: Colors.green.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
-                          child: const Icon(Icons.system_update_rounded, color: Colors.greenAccent, size: 20),
+                          child: const Icon(Icons.system_update_rounded, color: Colors.green, size: 20),
                         ),
-                        title: const Text(
+                        title: Text(
                           'Check for App Update',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
+                          style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 14.5),
                         ),
                         subtitle: Text(
                           'Installed: v$_appVersion (Build $_buildNumber) • In-app installer',
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
                         trailing: _isCheckingAppUpdate
                             ? const SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.greenAccent),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.green),
                               )
-                            : const Icon(Icons.download_for_offline_rounded, color: Colors.greenAccent, size: 20),
+                            : const Icon(Icons.download_for_offline_rounded, color: Colors.green, size: 20),
                         onTap: _isCheckingAppUpdate
                             ? null
                             : () async {
@@ -980,7 +1000,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 }
                               },
                       ),
-                      const Divider(color: Colors.white10, height: 1, indent: 56),
+                      Divider(color: palette.divider, height: 1, indent: 56),
                       ListTile(
                         leading: Container(
                           padding: const EdgeInsets.all(8),
@@ -988,15 +1008,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             color: AppColors.accent.withValues(alpha: 0.22),
                             borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
-                          child: const Icon(Icons.cloud_sync_rounded, color: AppColors.accentBright, size: 20),
+                          child: Icon(Icons.cloud_sync_rounded, color: palette.accentBright, size: 20),
                         ),
-                        title: const Text(
+                        title: Text(
                           'Update Sources Now',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
+                          style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 14.5),
                         ),
                         subtitle: Text(
                           'Active config: v$_sourceVersion • $_sourceStatusLabel',
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
                         trailing: _isUpdatingSources
                             ? const SizedBox(
@@ -1004,7 +1024,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 height: 18,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent),
                               )
-                            : const Icon(Icons.refresh_rounded, color: AppColors.accentBright, size: 20),
+                            : Icon(Icons.refresh_rounded, color: palette.accentBright, size: 20),
                         onTap: _isUpdatingSources
                             ? null
                             : () async {
@@ -1066,12 +1086,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Text(
                         'Tomo v$_appVersion (Build $_buildNumber)',
-                        style: const TextStyle(color: Colors.white38, fontSize: 12),
+                        style: TextStyle(color: palette.textMuted, fontSize: 12),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Running on ${_getPlatformLabel()} • Powered by media_kit & Go',
-                        style: const TextStyle(color: Colors.white24, fontSize: 11),
+                        style: TextStyle(color: palette.textMuted, fontSize: 11),
                       ),
                     ],
                   ),
@@ -1081,14 +1101,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: topPad + 24,
-            child: const IgnorePointer(
-              child: FadedBlurAppBarBackground(),
             ),
           ),
         ],
@@ -1097,17 +1109,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildSectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4),
-      child: Text(
-        title,
-        style: const TextStyle(
-          color: Colors.white70,
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.5,
-        ),
-      ),
+    return Builder(
+      builder: (context) {
+        final palette = AppColors.of(context);
+        return Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Text(
+            title,
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1119,21 +1136,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    return ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, color: iconColor, size: 20),
-      ),
-      title: Text(title, style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold)),
-      subtitle: Text(subtitle, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3)),
-      trailing: AppleToggleSwitch(
-        value: value,
-        onChanged: onChanged,
-      ),
+    return Builder(
+      builder: (context) {
+        final palette = AppColors.of(context);
+        return ListTile(
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          title: Text(title, style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
+          subtitle: Text(subtitle, style: TextStyle(color: palette.textSecondary, fontSize: 12, height: 1.3)),
+          trailing: AppleToggleSwitch(
+            value: value,
+            onChanged: onChanged,
+          ),
+        );
+      },
     );
   }
 }

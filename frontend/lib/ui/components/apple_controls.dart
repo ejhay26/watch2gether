@@ -32,6 +32,7 @@ class _AppleToggleSwitchState extends State<AppleToggleSwitch> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onChanged != null;
+    final palette = AppColors.of(context);
     final activeTrack = widget.activeColor ?? AppColors.accentMid;
     final activeBorder = Color.lerp(activeTrack, Colors.white, 0.25) ?? AppColors.accentBright;
 
@@ -57,11 +58,15 @@ class _AppleToggleSwitchState extends State<AppleToggleSwitch> {
               borderRadius: BorderRadius.circular(16),
               color: widget.value
                   ? activeTrack.withValues(alpha: 0.92)
-                  : Colors.white.withValues(alpha: 0.14),
+                  : (palette.isDark
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : Colors.black.withValues(alpha: 0.12)),
               border: Border.all(
                 color: widget.value
                     ? activeBorder.withValues(alpha: 0.65)
-                    : Colors.white.withValues(alpha: 0.16),
+                    : (palette.isDark
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : Colors.black.withValues(alpha: 0.14)),
                 width: 1.0,
               ),
               boxShadow: widget.value
@@ -85,10 +90,10 @@ class _AppleToggleSwitchState extends State<AppleToggleSwitch> {
                 height: 25,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(13),
-                  color: widget.value ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                  color: Colors.white,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.32),
+                      color: Colors.black.withValues(alpha: palette.isDark ? 0.32 : 0.22),
                       blurRadius: 6,
                       offset: const Offset(0, 2),
                     ),

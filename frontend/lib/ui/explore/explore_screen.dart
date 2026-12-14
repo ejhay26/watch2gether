@@ -98,18 +98,22 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Widget build(BuildContext context) {
     final items = _filteredResults;
     final mq = MediaQuery.of(context);
+    final palette = AppColors.of(context);
     final screenWidth = mq.size.width;
     final topPad = mq.padding.top;
     final crossAxisCount = screenWidth > 1100 ? 6 : (screenWidth > 750 ? 4 : 3);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: palette.background,
       body: Stack(
         children: [
           Positioned.fill(
-            child: SafeArea(
-              bottom: false,
-              child: Column(
+            child: ProgressiveBlurScrollRegion(
+              topExtent: topPad + 24,
+              sigma: 20.0,
+              child: SafeArea(
+                bottom: false,
+                child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Search Bar with dedicated Submit/Search button
@@ -120,23 +124,23 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   Expanded(
                     child: Container(
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
+                        color: palette.surface,
                         borderRadius: BorderRadius.circular(AppRadii.md),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+                        border: Border.all(color: palette.surfaceBorder),
                       ),
                       child: TextField(
                         controller: _searchController,
                         focusNode: _focusNode,
-                        style: const TextStyle(color: Colors.white, fontSize: 14.5),
+                        style: TextStyle(color: palette.textPrimary, fontSize: 14.5),
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) => _performSearch(),
                         decoration: InputDecoration(
                           hintText: 'Search movies, series, anime...',
-                          hintStyle: const TextStyle(color: Colors.white38, fontSize: 14),
-                          prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 20),
+                          hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
+                          prefixIcon: Icon(Icons.search_rounded, color: palette.iconMuted, size: 20),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 18),
+                                  icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
                                   onPressed: () {
                                     _searchController.clear();
                                     setState(() {});
@@ -191,17 +195,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       curve: AppMotion.easeOut,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       decoration: BoxDecoration(
-                        color: selected ? AppColors.accent.withValues(alpha: 0.22) : AppColors.surface,
+                        color: selected ? AppColors.accent : palette.surface,
                         borderRadius: BorderRadius.circular(AppRadii.pill),
                         border: Border.all(
-                          color: selected ? AppColors.accent : Colors.white.withValues(alpha: 0.10),
+                          color: selected ? AppColors.accentBright.withValues(alpha: 0.65) : palette.surfaceBorder,
                         ),
                       ),
                       alignment: Alignment.center,
                       child: Text(
                         f,
                         style: TextStyle(
-                          color: selected ? Colors.white : Colors.white60,
+                          color: selected ? Colors.white : palette.textSecondary,
                           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                           fontSize: 12.5,
                         ),
@@ -216,7 +220,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Text(
                 _lastQuery.isEmpty ? 'Explore Popular' : 'Results for "$_lastQuery"',
-                style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(color: palette.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
 
@@ -299,14 +303,6 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ],
         ),
             ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: topPad + 18,
-            child: const IgnorePointer(
-              child: FadedBlurAppBarBackground(),
             ),
           ),
         ],

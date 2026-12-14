@@ -21,6 +21,7 @@ import '../../services/local_store_service.dart';
 import '../../services/room_service.dart';
 import '../../services/playback_service.dart';
 import '../../services/settings_service.dart';
+import '../../services/volume_control_service.dart';
 import '../auth/auth_guard.dart';
 import 'desktop_hud.dart';
 import 'episodes_drawer.dart';
@@ -202,12 +203,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _historyTimer;
   Timer? _syncCheckTimer;
   Timer? _bufferingWatchdog;
+  Timer? _seekFeedbackTimer;
+  bool _showSeekFeedback = false;
+  bool _seekFeedbackIsLeft = false;
+  int _seekFeedbackTotalSeconds = 0;
+  int _seekFeedbackStepSeconds = 10;
+  bool _isRightEdgeVolumeDrag = false;
+  VolumeControlService? _volumeService;
   bool _controlsVisible = true;
   bool _isFullscreen = false;
   bool _isPinnedOnTop = false;
   bool _wasMaximizedBeforeFullscreen = false;
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
+  bool _isNativeMobileLandscape = false;
+  static const bool _useHybridOsLandscape = true;
   bool _isBuffering = false;
 
   // Episodes & Recommended State
@@ -427,6 +437,15 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     // Register global hardware key listener (independent of widget focus)
     HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _volumeService = _tryVolumeService(context);
+      _volumeService?.attachPlayerVolumeHandler(
+        (vol) => _player.setVolume((vol * 100.0).clamp(0.0, 100.0)),
+        initialVolume: (_player.state.volume / 100.0).clamp(0.0, 1.0),
+      );
+    });
 
     _startHideControlsTimer();
     _initRoomAndSync();
@@ -1690,7 +1709,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    // Mobile single continuous GPU virtual-landscape morph (zero OS orientation switch or double-rotate)
+    // Mobile: Option 3 hybrid virtual-landscape morph + OS landscape jumpcut (or Option 1 virtual stage if disabled)
     if (enter) {
       final startRect = customStartRect ?? _measureVideoRect();
       _savedPortraitVideoRect = _computeNonFullscreenPlayerRect(context);
@@ -1698,6 +1717,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _morphStartRect = startRect;
         _fullscreenMorphEntering = true;
         _isFullscreenMorphActive = true;
+        _isNativeMobileLandscape = false;
         _controlsVisible = false;
         _settingsDrawerMounted = false;
         _isPlayerSettingsOpen = false;
@@ -1707,21 +1727,53 @@ class _PlayerScreenState extends State<PlayerScreen>
       await _fullscreenAnimController.forward(from: 0.0);
       if (!mounted) return;
 
+      bool enteredNativeLandscape = false;
+      if (_useHybridOsLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        await _setAndroidRotationAnimation('jumpcut');
+        try {
+          await SystemChrome.setPreferredOrientations([
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ]);
+        } catch (_) {}
+        enteredNativeLandscape = await _waitForMobileOrientation(landscape: true);
+        if (!mounted) return;
+      }
+
       setState(() {
         _isFullscreen = true;
         _isFullscreenMorphActive = false;
+        _isNativeMobileLandscape = enteredNativeLandscape;
       });
+      _syncVolumeOrientationState();
       WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
     } else {
       _savedPortraitVideoRect ??= _computeNonFullscreenPlayerRect(context);
+      final mqSize = MediaQuery.of(context).size;
+      final bool wasNativeLandscape = _isNativeMobileLandscape || mqSize.width > mqSize.height;
+
+      _fullscreenAnimController.value = 1.0;
       setState(() {
         _morphStartRect = _savedPortraitVideoRect;
         _fullscreenMorphEntering = false;
         _isFullscreenMorphActive = true;
+        _isNativeMobileLandscape = false;
         _controlsVisible = false;
         _settingsDrawerMounted = false;
         _isPlayerSettingsOpen = false;
       });
+      _syncVolumeOrientationState();
+
+      if (wasNativeLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        await _setAndroidRotationAnimation('jumpcut');
+        try {
+          await SystemChrome.setPreferredOrientations([
+            DeviceOrientation.portraitUp,
+          ]);
+        } catch (_) {}
+        await _waitForMobileOrientation(landscape: false);
+        if (!mounted) return;
+      }
 
       await _fullscreenAnimController.reverse(from: 1.0);
       if (!mounted) return;
@@ -1731,10 +1783,154 @@ class _PlayerScreenState extends State<PlayerScreen>
         setState(() {
           _isFullscreen = false;
           _isFullscreenMorphActive = false;
+          _isNativeMobileLandscape = false;
         });
+        _syncVolumeOrientationState();
         WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
       }
     }
+  }
+
+  VolumeControlService? _tryVolumeService(BuildContext ctx, {bool listen = false}) {
+    try {
+      return Provider.of<VolumeControlService>(ctx, listen: listen);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _syncVolumeOrientationState() {
+    if (!mounted) return;
+    final virtualLand = !_isDesktop &&
+        _isFullscreen &&
+        !_isNativeMobileLandscape &&
+        MediaQuery.of(context).size.width < MediaQuery.of(context).size.height;
+    (_volumeService ?? _tryVolumeService(context))?.setVirtualLandscape(virtualLand);
+  }
+
+  void _handleDoubleTapSeek(bool isLeft) {
+    final step = _settingsService?.seekDurationSeconds ?? 10;
+    final dur = _player.state.duration;
+    final rawTarget = isLeft
+        ? _player.state.position - Duration(seconds: step)
+        : _player.state.position + Duration(seconds: step);
+    final clamped = rawTarget < Duration.zero
+        ? Duration.zero
+        : (dur > Duration.zero && rawTarget > dur ? dur : rawTarget);
+    _seek(clamped);
+
+    if (!mounted) return;
+    setState(() {
+      if (_showSeekFeedback && _seekFeedbackIsLeft == isLeft) {
+        _seekFeedbackTotalSeconds += step;
+      } else {
+        _seekFeedbackTotalSeconds = step;
+      }
+      _seekFeedbackIsLeft = isLeft;
+      _seekFeedbackStepSeconds = step;
+      _showSeekFeedback = true;
+    });
+    _seekFeedbackTimer?.cancel();
+    _seekFeedbackTimer = Timer(const Duration(milliseconds: 750), () {
+      if (mounted) {
+        setState(() {
+          _showSeekFeedback = false;
+          _seekFeedbackTotalSeconds = 0;
+        });
+      }
+    });
+  }
+
+  IconData _seekFeedbackIcon(bool isLeft, int step) {
+    if (step == 5) {
+      return isLeft ? Icons.replay_5_rounded : Icons.forward_5_rounded;
+    }
+    if (step == 10) {
+      return isLeft ? Icons.replay_10_rounded : Icons.forward_10_rounded;
+    }
+    if (step == 30) {
+      return isLeft ? Icons.replay_30_rounded : Icons.forward_30_rounded;
+    }
+    return isLeft ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded;
+  }
+
+  Widget _buildSeekFeedbackOverlay() {
+    final prefix = _seekFeedbackIsLeft ? '-' : '+';
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: _showSeekFeedback ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 160),
+          child: Align(
+            alignment: _seekFeedbackIsLeft
+                ? const Alignment(-0.64, 0.0)
+                : const Alignment(0.64, 0.0),
+            child: AnimatedScale(
+              scale: _showSeekFeedback ? 1.0 : 0.90,
+              duration: const Duration(milliseconds: 160),
+              curve: AppMotion.easeOut,
+              child: Container(
+                key: Key(_seekFeedbackIsLeft ? 'seek_indicator_left' : 'seek_indicator_right'),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.74),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.accent.withValues(alpha: 0.22),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _seekFeedbackIcon(_seekFeedbackIsLeft, _seekFeedbackStepSeconds),
+                      color: AppColors.accentBright,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      '$prefix${_seekFeedbackTotalSeconds}s',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setAndroidRotationAnimation(String mode) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _pipChannel.invokeMethod('setRotationAnimation', {'mode': mode});
+    } catch (_) {}
+  }
+
+  Future<bool> _waitForMobileOrientation({required bool landscape}) async {
+    for (var i = 0; i < 20; i++) {
+      if (!mounted) return false;
+      final views = WidgetsBinding.instance.platformDispatcher.views;
+      final size = views.isNotEmpty
+          ? views.first.physicalSize / views.first.devicePixelRatio
+          : MediaQuery.of(context).size;
+      if ((size.width > size.height) == landscape) {
+        return true;
+      }
+      await Future.delayed(const Duration(milliseconds: 25));
+    }
+    return false;
   }
 
   Future<void> _toggleFullscreen() async {
@@ -1743,12 +1939,19 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _restoreMobileOrientation() async {
     if (_isDesktop) return;
+    if (mounted && _isNativeMobileLandscape) {
+      setState(() => _isNativeMobileLandscape = false);
+    } else {
+      _isNativeMobileLandscape = false;
+    }
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
       ]);
+      await _setAndroidRotationAnimation('default');
     } catch (_) {}
+    _volumeService?.setVirtualLandscape(false);
   }
 
   Future<void> _createRoomOnDemand() async {
@@ -1865,7 +2068,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   bool _handleGlobalKeyEvent(KeyEvent event) {
-    if (event is! KeyDownEvent) return false;
+    final isRepeat = event is KeyRepeatEvent;
+    if (event is! KeyDownEvent && !isRepeat) return false;
 
     // If an editable text field is currently focused (like typing in chat), let it handle the key
     final primaryFocus = FocusManager.instance.primaryFocus;
@@ -1876,33 +2080,48 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
-    if (event.logicalKey == LogicalKeyboardKey.keyF || event.logicalKey == LogicalKeyboardKey.f11) {
+    if ((event.logicalKey == LogicalKeyboardKey.keyF || event.logicalKey == LogicalKeyboardKey.f11) && !isRepeat) {
       _toggleFullscreen();
       return true;
-    } else if (event.logicalKey == LogicalKeyboardKey.space) {
+    } else if (event.logicalKey == LogicalKeyboardKey.space && !isRepeat) {
       _togglePlayPause();
       return true;
-    } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+    } else if (event.logicalKey == LogicalKeyboardKey.escape && !isRepeat) {
       if (_isFullscreen) {
         _toggleFullscreen();
         return true;
       }
-    } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
-      _player.setVolume(_player.state.volume > 0 ? 0.0 : 100.0);
+    } else if (event.logicalKey == LogicalKeyboardKey.keyM && !isRepeat) {
+      final volSvc = _volumeService ?? _tryVolumeService(context);
+      if (volSvc != null) {
+        volSvc.toggleMute();
+      } else {
+        _player.setVolume(_player.state.volume > 0 ? 0.0 : 100.0);
+      }
       _onUserInteraction();
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      _seek(_player.state.position - const Duration(seconds: 5));
+      _handleDoubleTapSeek(true);
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-      _seek(_player.state.position + const Duration(seconds: 5));
+      _handleDoubleTapSeek(false);
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      _player.setVolume((_player.state.volume + 10).clamp(0.0, 100.0));
+      final volSvc = _volumeService ?? _tryVolumeService(context);
+      if (volSvc != null) {
+        volSvc.adjustByDelta(0.06, fromContinuousInput: isRepeat);
+      } else {
+        _player.setVolume((_player.state.volume + 6).clamp(0.0, 100.0));
+      }
       _onUserInteraction();
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      _player.setVolume((_player.state.volume - 10).clamp(0.0, 100.0));
+      final volSvc = _volumeService ?? _tryVolumeService(context);
+      if (volSvc != null) {
+        volSvc.adjustByDelta(-0.06, fromContinuousInput: isRepeat);
+      } else {
+        _player.setVolume((_player.state.volume - 6).clamp(0.0, 100.0));
+      }
       _onUserInteraction();
       return true;
     }
@@ -2021,6 +2240,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _hideControlsTimer?.cancel();
     _historyTimer?.cancel();
     _syncCheckTimer?.cancel();
+    _seekFeedbackTimer?.cancel();
+    _volumeService?.setVirtualLandscape(false);
+    _volumeService?.attachPlayerVolumeHandler(null);
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
 
     final roomService = Provider.of<RoomService>(context, listen: false);
@@ -2111,15 +2333,22 @@ class _PlayerScreenState extends State<PlayerScreen>
           return videoWidget;
         }
 
+        final bool usesPortraitMinimizeWrapper = !_isFullscreen && !_isFullscreenMorphActive && !_isDesktop;
         final gesturesOverlay = MobileGesturesOverlay(
           seekDurationSeconds: settings.seekDurationSeconds,
+          showBuiltinIndicator: false,
           onTap: _handleBackgroundTap,
-          onDoubleTapLeft: () {
-            _seek(_player.state.position - Duration(seconds: settings.seekDurationSeconds));
-          },
-          onDoubleTapRight: () {
-            _seek(_player.state.position + Duration(seconds: settings.seekDurationSeconds));
-          },
+          onDoubleTapLeft: () => _handleDoubleTapSeek(true),
+          onDoubleTapRight: () => _handleDoubleTapSeek(false),
+          onVolumeSwipeStart: usesPortraitMinimizeWrapper
+              ? null
+              : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+          onVolumeSwipeUpdate: usesPortraitMinimizeWrapper
+              ? null
+              : (delta) => (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+          onVolumeSwipeEnd: usesPortraitMinimizeWrapper
+              ? null
+              : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -2145,39 +2374,66 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         );
 
-        if (!_isFullscreen && !_isFullscreenMorphActive && !_isDesktop) {
-          return GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onVerticalDragStart: (_) {
-              _minimizeDragAccum = 0.0;
-              _minimizeStartRect = _measureVideoRect();
+        if (usesPortraitMinimizeWrapper) {
+          return LayoutBuilder(
+            builder: (ctx, boxConstraints) {
+              final width = boxConstraints.maxWidth > 0 ? boxConstraints.maxWidth : MediaQuery.of(ctx).size.width;
+              final height = boxConstraints.maxHeight > 0 ? boxConstraints.maxHeight : 220.0;
+              return GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragStart: (details) {
+                  _isRightEdgeVolumeDrag = details.localPosition.dx >= width * 0.72;
+                  if (_isRightEdgeVolumeDrag) {
+                    (_volumeService ?? _tryVolumeService(context))?.beginDrag();
+                  } else {
+                    _minimizeDragAccum = 0.0;
+                    _minimizeStartRect = _measureVideoRect();
+                  }
+                },
+                onVerticalDragUpdate: (details) {
+                  if (_isRightEdgeVolumeDrag) {
+                    (_volumeService ?? _tryVolumeService(context))
+                        ?.updateDragDelta(-details.delta.dy / (height * 0.72));
+                    return;
+                  }
+                  _minimizeDragAccum += details.delta.dy;
+                  if (_minimizeDragAccum > 8.0) {
+                    if (!_isMinimizing) {
+                      setState(() {
+                        _isMinimizing = true;
+                        _controlsVisible = false;
+                      });
+                    }
+                    _minimizeController.value = (_minimizeDragAccum / 230.0).clamp(0.0, 1.0);
+                  }
+                },
+                onVerticalDragEnd: (details) {
+                  if (_isRightEdgeVolumeDrag) {
+                    _isRightEdgeVolumeDrag = false;
+                    (_volumeService ?? _tryVolumeService(context))?.endDrag();
+                    return;
+                  }
+                  if (!_isMinimizing) return;
+                  final vel = details.primaryVelocity ?? 0.0;
+                  if (vel > 450.0 || _minimizeController.value >= 0.28) {
+                    _minimizeToMiniPlayerAnimated();
+                  } else {
+                    _minimizeController
+                        .animateTo(0.0, duration: const Duration(milliseconds: 180), curve: AppMotion.easeOut)
+                        .whenComplete(() {
+                      if (mounted) setState(() => _isMinimizing = false);
+                    });
+                  }
+                },
+                onVerticalDragCancel: () {
+                  if (_isRightEdgeVolumeDrag) {
+                    _isRightEdgeVolumeDrag = false;
+                    (_volumeService ?? _tryVolumeService(context))?.endDrag();
+                  }
+                },
+                child: gesturesOverlay,
+              );
             },
-            onVerticalDragUpdate: (details) {
-              _minimizeDragAccum += details.delta.dy;
-              if (_minimizeDragAccum > 8.0) {
-                if (!_isMinimizing) {
-                  setState(() {
-                    _isMinimizing = true;
-                    _controlsVisible = false;
-                  });
-                }
-                _minimizeController.value = (_minimizeDragAccum / 230.0).clamp(0.0, 1.0);
-              }
-            },
-            onVerticalDragEnd: (details) {
-              if (!_isMinimizing) return;
-              final vel = details.primaryVelocity ?? 0.0;
-              if (vel > 450.0 || _minimizeController.value >= 0.28) {
-                _minimizeToMiniPlayerAnimated();
-              } else {
-                _minimizeController
-                    .animateTo(0.0, duration: const Duration(milliseconds: 180), curve: AppMotion.easeOut)
-                    .whenComplete(() {
-                  if (mounted) setState(() => _isMinimizing = false);
-                });
-              }
-            },
-            child: gesturesOverlay,
           );
         }
         return gesturesOverlay;
@@ -2222,7 +2478,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                     stream: _player.stream.position,
                     builder: (context, snapshotPos) {
                       final position = snapshotPos.data ?? Duration.zero;
-                      final volume = _player.state.volume / 100.0;
+                      final volSvc = _tryVolumeService(context, listen: true);
+                      final double volume = (!kIsWeb && Platform.isAndroid && volSvc != null)
+                          ? volSvc.volume
+                          : (_player.state.volume / 100.0).clamp(0.0, 1.0);
 
                       return DesktopHUD(
                         isVisible: _controlsVisible,
@@ -2254,11 +2513,21 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onPlayPause: _togglePlayPause,
                         onSeek: _seek,
                     onVolumeChange: (val) {
-                      _player.setVolume(val * 100.0);
+                      final volSvc = _volumeService ?? _tryVolumeService(context);
+                      if (volSvc != null) {
+                        volSvc.setVolume(val, showHud: true);
+                      } else {
+                        _player.setVolume(val * 100.0);
+                      }
                       _onUserInteraction();
                     },
                     onToggleMute: () {
-                      _player.setVolume(volume > 0 ? 0.0 : 100.0);
+                      final volSvc = _volumeService ?? _tryVolumeService(context);
+                      if (volSvc != null) {
+                        volSvc.toggleMute();
+                      } else {
+                        _player.setVolume(volume > 0 ? 0.0 : 100.0);
+                      }
                       _onUserInteraction();
                     },
                     onToggleFullscreen: _toggleFullscreen,
@@ -2293,6 +2562,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                     onCastPressed: _showCastDialog,
                     isPinnedOnTop: _isPinnedOnTop,
                     onTogglePinOnTop: _isDesktop ? _togglePinOnTop : null,
+                    onDoubleTapSeek: _handleDoubleTapSeek,
+                    onOpenVolumeHud: () {
+                      (_volumeService ?? _tryVolumeService(context))?.showExpanded();
+                      _onUserInteraction();
+                    },
+                    onVolumeSwipeStart: () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+                    onVolumeSwipeUpdate: (delta) =>
+                        (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+                    onVolumeSwipeEnd: () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
                       );
                     },
                   );
@@ -2300,6 +2578,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               );
             },
           ),
+          _buildSeekFeedbackOverlay(),
           if (_settingsDrawerMounted)
             Positioned.fill(
               child: Builder(
@@ -3221,6 +3500,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     }
 
+    final mqBuild = MediaQuery.of(context);
+    final bool isHardwareLandscape = !_isDesktop && mqBuild.size.width > mqBuild.size.height;
+
     Widget bodyContent;
     if (isMinimizingOrRestoring) {
       final mq = MediaQuery.of(context);
@@ -3346,9 +3628,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         },
       );
-    } else if (!_isDesktop && (_isFullscreen || _isFullscreenMorphActive)) {
-      // Single unified mobile tree for both continuous morph and settled fullscreen
-      final mq = MediaQuery.of(context);
+    } else if (!_isDesktop && !isHardwareLandscape && (_isFullscreenMorphActive || (_isFullscreen && !_isNativeMobileLandscape))) {
+      // Virtual landscape morph stage before OS jumpcut completes or under Option 1 fallback
+      final mq = mqBuild;
       final screenSize = mq.size;
       final nonFsRect = _computeNonFullscreenPlayerRect(context);
 
@@ -3418,7 +3700,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         },
       );
-    } else if (_isFullscreen) {
+    } else if (_isFullscreen || (!_isDesktop && isHardwareLandscape && _isFullscreenMorphActive)) {
       bodyContent = _buildFullscreenLayout(roomService, isRoomActive, videoSlot: videoPlayerBox);
     } else {
       bodyContent = buildNonFullscreenBody(slot: videoPlayerBox);

@@ -70,108 +70,113 @@ class AppToast {
             ),
           ),
           child: Material(
-          color: Colors.transparent,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xF5140F1C),
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(color: borderColor, width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  blurRadius: 22,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: iconColor.withValues(alpha: 0.16),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(iconData, color: iconColor, size: 19),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 160),
-                        child: SingleChildScrollView(
-                          child: Text(
-                            message,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              height: 1.4,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.1,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (!isNarrow && actionLabel != null && onAction != null) ...[
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () {
-                          if (entry.mounted) entry.remove();
-                          onAction();
-                        },
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.accentBright,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
-                        ),
-                        child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            color: Colors.transparent,
+            child: Builder(
+              builder: (ctx) {
+                final palette = AppColors.of(ctx);
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: palette.isDark ? const Color(0xF5140F1C) : const Color(0xF5FFFFFF),
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                    border: Border.all(color: borderColor, width: 1.2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: palette.isDark ? 0.65 : 0.16),
+                        blurRadius: 22,
+                        offset: const Offset(0, 8),
                       ),
                     ],
-                    const SizedBox(width: 4),
-                    GestureDetector(
-                      onTap: () {
-                        if (entry.mounted) entry.remove();
-                      },
-                      child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(Icons.close_rounded, color: Colors.white38, size: 16),
-                      ),
-                    ),
-                  ],
-                ),
-                if (isNarrow && actionLabel != null && onAction != null) ...[
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () {
-                        if (entry.mounted) entry.remove();
-                        onAction();
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.accentBright,
-                        backgroundColor: AppColors.accent.withValues(alpha: 0.14),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
-                      ),
-                      child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                    ),
                   ),
-                ],
-              ],
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: iconColor.withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(iconData, color: iconColor, size: 19),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 160),
+                              child: SingleChildScrollView(
+                                child: Text(
+                                  message,
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 13,
+                                    height: 1.4,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: 0.1,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (!isNarrow && actionLabel != null && onAction != null) ...[
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: () {
+                                if (entry.mounted) entry.remove();
+                                onAction();
+                              },
+                              style: TextButton.styleFrom(
+                                foregroundColor: palette.accentBright,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                              ),
+                              child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            ),
+                          ],
+                          const SizedBox(width: 4),
+                          GestureDetector(
+                            onTap: () {
+                              if (entry.mounted) entry.remove();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Icon(Icons.close_rounded, color: palette.textMuted, size: 16),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (isNarrow && actionLabel != null && onAction != null) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              if (entry.mounted) entry.remove();
+                              onAction();
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: palette.accentBright,
+                              backgroundColor: AppColors.accent.withValues(alpha: 0.14),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                            ),
+                            child: Text(actionLabel, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
           ),
-        ),
         ),
       ),
     );

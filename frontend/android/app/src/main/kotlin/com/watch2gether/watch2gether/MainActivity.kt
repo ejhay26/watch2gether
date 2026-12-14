@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +19,8 @@ import android.os.Environment
 import android.os.Process
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -38,6 +41,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pipChannel: MethodChannel? = null
+    private var volumeChannel: MethodChannel? = null
+    private var volumeTakeoverEnabled: Boolean = true
     private var autoPipEnabled: Boolean = false
     private var isPlayingState: Boolean = true
     private var sourceRectHint: Rect? = null
@@ -51,8 +56,65 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun readNormalizedMusicVolume(): Double {
+        return try {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (max > 0) (cur.toDouble() / max.toDouble()).coerceIn(0.0, 1.0) else 0.5
+        } catch (_: Exception) {
+            0.5
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (volumeTakeoverEnabled && !inPip &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                try {
+                    val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val dir = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                        AudioManager.ADJUST_RAISE
+                    } else {
+                        AudioManager.ADJUST_LOWER
+                    }
+                    // Flags = 0 suppresses the system volume overlay on Android / HyperOS.
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0)
+                    val normalized = readNormalizedMusicVolume()
+                    volumeChannel?.invokeMethod(
+                        "onHardwareVolumeKey",
+                        mapOf(
+                            "volume" to normalized,
+                            "delta" to if (dir == AudioManager.ADJUST_RAISE) 1 else -1,
+                            "repeatCount" to event.repeatCount
+                        )
+                    )
+                } catch (_: Exception) {
+                }
+                return true
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                volumeChannel?.invokeMethod("onHardwareVolumeKeyUp", null)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val attrs = window.attributes
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                attrs.rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
+                window.attributes = attrs
+            } catch (_: Exception) {
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 splashScreen.setOnExitAnimationListener { splashView ->
@@ -220,6 +282,27 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 }
+                "setRotationAnimation" -> {
+                    val mode = call.argument<String>("mode") ?: "default"
+                    runOnUiThread {
+                        try {
+                            val attrs = window.attributes
+                            attrs.rotationAnimation = when (mode) {
+                                "jumpcut" -> WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
+                                "seamless" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+                                } else {
+                                    WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
+                                }
+                                else -> WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE
+                            }
+                            window.attributes = attrs
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -293,6 +376,34 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        volumeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "watch2gether/volume")
+        volumeChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getVolume" -> {
+                    result.success(readNormalizedMusicVolume())
+                }
+                "setVolume" -> {
+                    try {
+                        val vol = (call.argument<Double>("volume") ?: 0.5).coerceIn(0.0, 1.0)
+                        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        val maxVol = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        if (maxVol > 0) {
+                            val target = Math.round((vol * maxVol).toFloat()).coerceIn(0, maxVol)
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                        }
+                        result.success(readNormalizedMusicVolume())
+                    } catch (_: Exception) {
+                        result.success(readNormalizedMusicVolume())
+                    }
+                }
+                "setTakeoverEnabled" -> {
+                    volumeTakeoverEnabled = call.argument<Boolean>("enabled") ?: true
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onUserLeaveHint() {

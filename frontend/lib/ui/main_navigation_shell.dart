@@ -97,16 +97,16 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
     final isActive = _currentIndex == index;
     return IgnorePointer(
       ignoring: !isActive,
-      child: TickerMode(
-        enabled: isActive,
-        child: AnimatedOpacity(
-          opacity: isActive ? 1.0 : 0.0,
-          duration: AppMotion.normal,
+      child: AnimatedOpacity(
+        opacity: isActive ? 1.0 : 0.0,
+        duration: AppMotion.fast,
+        curve: AppMotion.easeOut,
+        child: AnimatedScale(
+          scale: isActive ? 1.0 : 0.985,
+          duration: AppMotion.fast,
           curve: AppMotion.easeOut,
-          child: AnimatedScale(
-            scale: isActive ? 1.0 : 0.985,
-            duration: AppMotion.normal,
-            curve: AppMotion.easeOut,
+          child: TickerMode(
+            enabled: isActive,
             child: child,
           ),
         ),

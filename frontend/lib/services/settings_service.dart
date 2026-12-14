@@ -18,6 +18,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keySubBottomPadding = 'settings_sub_bottom_padding';
   static const String _keySubDelaySeconds = 'settings_sub_delay_seconds';
   static const String _keyAutoPipEnabled = 'settings_auto_pip_enabled';
+  static const String _keyDarkMode = 'settings_dark_mode';
 
   bool _liquidGlass = true;
   bool _autoSyncParty = true;
@@ -33,6 +34,7 @@ class SettingsService extends ChangeNotifier {
   double _subtitleBottomPadding = 24.0;
   double _subtitleDelaySeconds = 0.0;
   bool _autoPipEnabled = true;
+  bool _darkMode = true;
   bool _isLoaded = false;
 
   bool get liquidGlass => _liquidGlass;
@@ -49,6 +51,7 @@ class SettingsService extends ChangeNotifier {
   double get subtitleBottomPadding => _subtitleBottomPadding;
   double get subtitleDelaySeconds => _subtitleDelaySeconds;
   bool get autoPipEnabled => _autoPipEnabled;
+  bool get darkMode => _darkMode;
   bool get isLoaded => _isLoaded;
 
   SettingsService() {
@@ -72,6 +75,7 @@ class SettingsService extends ChangeNotifier {
       _subtitleBottomPadding = prefs.getDouble(_keySubBottomPadding) ?? 24.0;
       _subtitleDelaySeconds = prefs.getDouble(_keySubDelaySeconds) ?? 0.0;
       _autoPipEnabled = prefs.getBool(_keyAutoPipEnabled) ?? true;
+      _darkMode = prefs.getBool(_keyDarkMode) ?? true;
       _isLoaded = true;
       notifyListeners();
 
@@ -101,6 +105,7 @@ class SettingsService extends ChangeNotifier {
         _subtitleBottomPadding = remote.subtitleBottomPadding;
         _subtitleDelaySeconds = remote.subtitleDelaySeconds;
         _autoPipEnabled = remote.autoPipEnabled;
+        _darkMode = remote.darkMode;
 
         // Cache locally
         final prefs = await SharedPreferences.getInstance();
@@ -118,6 +123,7 @@ class SettingsService extends ChangeNotifier {
         await prefs.setDouble(_keySubBottomPadding, _subtitleBottomPadding);
         await prefs.setDouble(_keySubDelaySeconds, _subtitleDelaySeconds);
         await prefs.setBool(_keyAutoPipEnabled, _autoPipEnabled);
+        await prefs.setBool(_keyDarkMode, _darkMode);
 
         notifyListeners();
       }
@@ -254,6 +260,14 @@ class SettingsService extends ChangeNotifier {
     _pushToRemote();
   }
 
+  Future<void> setDarkMode(bool value) async {
+    if (_darkMode == value) return;
+    _darkMode = value;
+    notifyListeners();
+    _persistLocally(_keyDarkMode, value);
+    _pushToRemote();
+  }
+
   Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -284,6 +298,7 @@ class SettingsService extends ChangeNotifier {
       subtitleBottomPadding: _subtitleBottomPadding,
       subtitleDelaySeconds: _subtitleDelaySeconds,
       autoPipEnabled: _autoPipEnabled,
+      darkMode: _darkMode,
     );
     ApiService().saveUserSettings(model);
   }

@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
+import 'package:watch2gether/services/volume_control_service.dart';
 import 'package:watch2gether/ui/components/app_toast.dart';
 import 'package:watch2gether/ui/components/apple_controls.dart';
 import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
+import 'package:watch2gether/ui/components/theme_reveal_shell.dart';
+import 'package:watch2gether/ui/components/volume_hud_overlay.dart';
 import 'package:watch2gether/ui/media/media_overview_modal.dart';
 import 'package:watch2gether/ui/player/desktop_hud.dart';
+import 'package:watch2gether/ui/player/mobile_gestures.dart';
 
 void main() {
   group('UI/UX & Model Serialization Tests', () {
@@ -328,6 +333,275 @@ void main() {
       await tester.tap(find.byType(AppleToggleSwitch));
       await tester.pumpAndSettle();
       expect(toggled, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Nav tab transitions fade out previous tabs and keep switched tabs interactive', (WidgetTester tester) async {
+      int activeTab = 0;
+      int homeTaps = 0;
+      int historyTaps = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              Widget buildTab(int idx, Widget child) {
+                final isActive = activeTab == idx;
+                return IgnorePointer(
+                  ignoring: !isActive,
+                  child: AnimatedOpacity(
+                    opacity: isActive ? 1.0 : 0.0,
+                    duration: AppMotion.fast,
+                    curve: AppMotion.easeOut,
+                    child: AnimatedScale(
+                      scale: isActive ? 1.0 : 0.985,
+                      duration: AppMotion.fast,
+                      curve: AppMotion.easeOut,
+                      child: TickerMode(
+                        enabled: isActive,
+                        child: child,
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              return Scaffold(
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    buildTab(
+                      0,
+                      Center(
+                        child: ElevatedButton(
+                          onPressed: () => setState(() => homeTaps++),
+                          child: const Text('Tab 0 Action'),
+                        ),
+                      ),
+                    ),
+                    buildTab(1, const Center(child: Text('Explore Page'))),
+                    buildTab(
+                      2,
+                      Center(
+                        child: ElevatedButton(
+                          onPressed: () => setState(() => historyTaps++),
+                          child: const Text('Tab 2 Action'),
+                        ),
+                      ),
+                    ),
+                    buildTab(3, const Center(child: Text('Settings Page'))),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 12,
+                      child: FloatingNavBar(
+                        currentIndex: activeTab,
+                        onTap: (idx) => setState(() => activeTab = idx),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(activeTab, 3);
+
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+      expect(activeTab, 0);
+      await tester.tap(find.text('Tab 0 Action'));
+      await tester.pumpAndSettle();
+      expect(homeTaps, 1);
+
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(activeTab, 2);
+      await tester.tap(find.text('Tab 2 Action'));
+      await tester.pumpAndSettle();
+      expect(historyTaps, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ProgressiveBlurScrollRegion renders single-pass enabled and matte fallback without errors', (WidgetTester tester) async {
+      for (final enabled in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: Scaffold(
+              body: ProgressiveBlurScrollRegion(
+                topExtent: 88.0,
+                sigma: 22.0,
+                enabled: enabled,
+                child: ListView.builder(
+                  itemCount: 8,
+                  itemBuilder: (_, idx) => SizedBox(
+                    height: 70,
+                    child: Center(child: Text('Item $idx ($enabled)')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Item 0 ($enabled)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('CircularThemeRevealShell animates Dark <-> Light live from top-right without blocking UI', (WidgetTester tester) async {
+      bool isDark = true;
+      int taps = 0;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            return MaterialApp(
+              theme: AppTheme.darkTheme(),
+              builder: (ctx, child) => CircularThemeRevealShell(
+                darkMode: isDark,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ElevatedButton(
+                        onPressed: () => setState(() => isDark = !isDark),
+                        child: const Text('Toggle Theme'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => setState(() => taps++),
+                        child: const Text('Live Tap'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.tap(find.text('Toggle Theme'));
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(find.byType(ClipPath), findsWidgets);
+
+      await tester.tap(find.text('Live Tap'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(taps, 1);
+      expect(isDark, isFalse);
+
+      await tester.tap(find.text('Toggle Theme'));
+      await tester.pumpAndSettle();
+      expect(isDark, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('MobileGesturesOverlay anchors double-tap seek strictly left or right and never centers', (WidgetTester tester) async {
+      int leftTaps = 0;
+      int rightTaps = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 400,
+                height: 300,
+                child: MobileGesturesOverlay(
+                  seekDurationSeconds: 15,
+                  onTap: () {},
+                  onDoubleTapLeft: () => leftTaps++,
+                  onDoubleTapRight: () => rightTaps++,
+                  child: const ColoredBox(color: Colors.black),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final origin = tester.getTopLeft(find.byType(MobileGesturesOverlay));
+      // Left side double tap
+      await tester.tapAt(origin + const Offset(70, 150));
+      await tester.pump(const Duration(milliseconds: 70));
+      await tester.tapAt(origin + const Offset(70, 150));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(leftTaps, 1);
+      expect(find.byKey(const Key('seek_indicator_left')), findsOneWidget);
+      expect(find.text('-15s'), findsOneWidget);
+      expect(tester.getCenter(find.byKey(const Key('seek_indicator_left'))).dx - origin.dx, lessThan(160.0));
+      await tester.pump(const Duration(milliseconds: 800));
+
+      // Right side double tap
+      await tester.tapAt(origin + const Offset(340, 150));
+      await tester.pump(const Duration(milliseconds: 70));
+      await tester.tapAt(origin + const Offset(340, 150));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(rightTaps, 1);
+      expect(find.byKey(const Key('seek_indicator_right')), findsOneWidget);
+      expect(find.text('+15s'), findsOneWidget);
+      expect(tester.getCenter(find.byKey(const Key('seek_indicator_right'))).dx - origin.dx, greaterThan(240.0));
+      await tester.pump(const Duration(milliseconds: 800));
+
+      // Center double tap -> no indicator at center
+      await tester.tapAt(origin + const Offset(200, 150));
+      await tester.pump(const Duration(milliseconds: 70));
+      await tester.tapAt(origin + const Offset(200, 150));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const Key('seek_indicator_left')), findsNothing);
+      expect(find.byKey(const Key('seek_indicator_right')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('VolumeHudOverlay shows expanded 34px pill and thins to 10px on continuous press or drag', (WidgetTester tester) async {
+      final volSvc = VolumeControlService();
+      addTearDown(volSvc.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<VolumeControlService>.value(
+          value: volSvc,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            builder: (context, child) => VolumeHudOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        ),
+      );
+
+      volSvc.handleHardwareVolumeKey(volume: 0.75, delta: 1, repeatCount: 0);
+      await tester.pumpAndSettle();
+      expect(volSvc.isVisible, isTrue);
+      expect(volSvc.isCondensed, isFalse);
+      expect(tester.getSize(find.byKey(const Key('volume_hud_pill'))).width, closeTo(34.0, 0.5));
+
+      volSvc.handleHardwareVolumeKey(volume: 0.85, delta: 1, repeatCount: 2);
+      await tester.pumpAndSettle();
+      expect(volSvc.isCondensed, isTrue);
+      expect(tester.getSize(find.byKey(const Key('volume_hud_pill'))).width, closeTo(10.0, 0.5));
+
+      volSvc.beginDrag();
+      volSvc.updateDragDelta(-0.25);
+      await tester.pumpAndSettle();
+      expect(volSvc.volume, closeTo(0.60, 0.02));
+      expect(volSvc.isCondensed, isTrue);
+      expect(tester.getSize(find.byKey(const Key('volume_hud_pill'))).width, closeTo(10.0, 0.5));
+
+      volSvc.endDrag();
+      await tester.pump(const Duration(seconds: 2));
+      expect(volSvc.isVisible, isFalse);
       expect(tester.takeException(), isNull);
     });
   });
