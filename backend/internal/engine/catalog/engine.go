@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ejhay26/watch2gether/backend/internal/engine/video"
@@ -21,6 +22,8 @@ type CatalogEngine struct {
 	baseURL         string
 	imageBase       string
 	client          *http.Client
+	ageCacheMu      sync.RWMutex
+	ageCache        map[string]string
 }
 
 func NewCatalogEngine(archiveProvider *video.ArchiveProvider, apiKeys []string) *CatalogEngine {
@@ -40,6 +43,7 @@ func NewCatalogEngine(archiveProvider *video.ArchiveProvider, apiKeys []string) 
 		client: &http.Client{
 			Timeout: 6 * time.Second,
 		},
+		ageCache: make(map[string]string),
 	}
 }
 
@@ -61,6 +65,203 @@ type tmdbItem struct {
 	FirstAirDate string  `json:"first_air_date"`
 	VoteAverage  float64 `json:"vote_average"`
 	Overview     string  `json:"overview"`
+	Adult        bool    `json:"adult"`
+}
+
+func normalizeAgeRating(raw string) string {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	switch s {
+	case "NC-17", "X", "18", "18+", "R-18", "R18", "TV-MA", "R", "MA15+", "MA 15+", "VM18", "FSK 18", "FSK18", "K-18":
+		return "18+"
+	case "16", "16+", "R-16", "R16", "M/16", "15", "15+", "FSK 16", "FSK16", "16A", "VM16", "M18":
+		return "16+"
+	case "14", "14+", "TV-14", "PG-13", "PG13", "13", "13+", "12", "12+", "12A", "FSK 12", "FSK12", "PG-12", "M":
+		if s == "14" || s == "14+" || s == "TV-14" {
+			return "14+"
+		}
+		return "13+"
+	case "PG", "TV-PG", "7+", "10+", "FSK 6", "6":
+		return "PG"
+	case "G", "TV-G", "TV-Y", "TV-Y7", "U", "ALL", "FSK 0", "AL":
+		return "ALL"
+	}
+	if len([]rune(s)) <= 6 {
+		return s
+	}
+	return ""
+}
+
+func (c *CatalogEngine) getCachedAgeRating(id string) (string, bool) {
+	c.ageCacheMu.RLock()
+	defer c.ageCacheMu.RUnlock()
+	if c.ageCache == nil {
+		return "", false
+	}
+	v, ok := c.ageCache[id]
+	return v, ok
+}
+
+func (c *CatalogEngine) setCachedAgeRating(id, rating string) {
+	c.ageCacheMu.Lock()
+	defer c.ageCacheMu.Unlock()
+	if c.ageCache == nil {
+		c.ageCache = make(map[string]string)
+	}
+	c.ageCache[id] = rating
+}
+
+func pickRegionalCert(entries []struct {
+	ISO3166_1 string
+	Certs     []string
+}) string {
+	preferred := []string{"US", "GB", "DE", "PH", "KR", "AU", "CA", "BR"}
+	for _, cc := range preferred {
+		for _, e := range entries {
+			if e.ISO3166_1 == cc {
+				for _, cert := range e.Certs {
+					if norm := normalizeAgeRating(cert); norm != "" {
+						return norm
+					}
+				}
+			}
+		}
+	}
+	for _, e := range entries {
+		for _, cert := range e.Certs {
+			if norm := normalizeAgeRating(cert); norm != "" {
+				return norm
+			}
+		}
+	}
+	return ""
+}
+
+func (c *CatalogEngine) fetchAgeRating(ctx context.Context, mType, tmdbID string) string {
+	id := fmt.Sprintf("tmdb-%s-%s", mType, tmdbID)
+	if cached, ok := c.getCachedAgeRating(id); ok {
+		return cached
+	}
+
+	var endpoint string
+	if mType == "tv" {
+		endpoint = fmt.Sprintf("%s/tv/%s/content_ratings?api_key=%s", c.baseURL, tmdbID, c.getKey())
+	} else {
+		endpoint = fmt.Sprintf("%s/movie/%s/release_dates?api_key=%s", c.baseURL, tmdbID, c.getKey())
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+
+	var cert string
+	if mType == "tv" {
+		var raw struct {
+			Results []struct {
+				ISO3166_1 string `json:"iso_3166_1"`
+				Rating    string `json:"rating"`
+			} `json:"results"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&raw); err == nil {
+			entries := make([]struct {
+				ISO3166_1 string
+				Certs     []string
+			}, 0, len(raw.Results))
+			for _, r := range raw.Results {
+				entries = append(entries, struct {
+					ISO3166_1 string
+					Certs     []string
+				}{ISO3166_1: r.ISO3166_1, Certs: []string{r.Rating}})
+			}
+			cert = pickRegionalCert(entries)
+		}
+	} else {
+		var raw struct {
+			Results []struct {
+				ISO3166_1    string `json:"iso_3166_1"`
+				ReleaseDates []struct {
+					Certification string `json:"certification"`
+				} `json:"release_dates"`
+			} `json:"results"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&raw); err == nil {
+			entries := make([]struct {
+				ISO3166_1 string
+				Certs     []string
+			}, 0, len(raw.Results))
+			for _, r := range raw.Results {
+				certs := make([]string, 0, len(r.ReleaseDates))
+				for _, rd := range r.ReleaseDates {
+					certs = append(certs, rd.Certification)
+				}
+				entries = append(entries, struct {
+					ISO3166_1 string
+					Certs     []string
+				}{ISO3166_1: r.ISO3166_1, Certs: certs})
+			}
+			cert = pickRegionalCert(entries)
+		}
+	}
+
+	c.setCachedAgeRating(id, cert)
+	return cert
+}
+
+func (c *CatalogEngine) enrichAgeRatings(ctx context.Context, items []model.MediaItem) {
+	if len(items) == 0 {
+		return
+	}
+	enrichCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
+	defer cancel()
+
+	limit := len(items)
+	if limit > 24 {
+		limit = 24
+	}
+
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < limit; i++ {
+		if items[i].AgeRating != "" {
+			continue
+		}
+		parts := strings.Split(items[i].ID, "-")
+		if len(parts) < 3 || parts[0] != "tmdb" {
+			continue
+		}
+		mType := parts[1]
+		tmdbID := parts[2]
+		if cached, ok := c.getCachedAgeRating(items[i].ID); ok {
+			items[i].AgeRating = cached
+			continue
+		}
+		idx := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-enrichCtx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			if cert := c.fetchAgeRating(enrichCtx, mType, tmdbID); cert != "" {
+				items[idx].AgeRating = cert
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 type tmdbListResponse struct {
@@ -128,6 +329,11 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 			overview = fmt.Sprintf("Stream %s on Tomo.", title)
 		}
 
+		ageRating := ""
+		if item.Adult {
+			ageRating = "18+"
+		}
+
 		items = append(items, model.MediaItem{
 			ID:           id,
 			Title:        title,
@@ -138,6 +344,7 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 			Rating:       rating,
 			RatingSource: "TMDB",
 			Quality:      "1080p HD",
+			AgeRating:    ageRating,
 			Overview:     overview,
 		})
 	}
@@ -162,10 +369,11 @@ func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, err
 		}
 	}
 
+	c.enrichAgeRatings(ctx, items)
 	return items, nil
 }
 
-// GetDiscoverCategory fetches paginated TMDB discovery shelves for lazy infinite home scrolling.
+// GetDiscoverCategory fetches a paginated discover category for lazy infinite home scrolling.
 func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string, page int) ([]model.MediaItem, error) {
 	if page < 1 {
 		page = 1
@@ -257,7 +465,9 @@ func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return nil, err
 	}
-	return c.mapTMDBItems(res.Results, fallbackType, nil), nil
+	items := c.mapTMDBItems(res.Results, fallbackType, nil)
+	c.enrichAgeRatings(ctx, items)
+	return items, nil
 }
 
 func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.MediaItem, error) {
@@ -402,6 +612,7 @@ func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.Media
 		resp.Body.Close()
 	}
 
+	c.enrichAgeRatings(ctx, items)
 	return items, nil
 }
 
@@ -598,6 +809,8 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 		rating = fmt.Sprintf("%.1f", detailsRaw.VoteAverage)
 	}
 
+	ageRating := c.fetchAgeRating(ctx, mType, tmdbID)
+
 	return &model.MediaDetails{
 		MediaItem: model.MediaItem{
 			ID:           id,
@@ -609,6 +822,7 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 			Rating:       rating,
 			RatingSource: "TMDB",
 			Quality:      "1080p HD",
+			AgeRating:    ageRating,
 			Duration:     duration,
 			Overview:     detailsRaw.Overview,
 		},

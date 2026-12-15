@@ -6,9 +6,9 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.backgroundColor = NSColor.black
-    self.appearance = NSAppearance(named: .darkAqua)
     self.titlebarAppearsTransparent = true
     self.isOpaque = true
+    self.collectionBehavior.insert(.fullScreenPrimary)
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
 

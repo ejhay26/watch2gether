@@ -10,10 +10,11 @@ import '../../services/api_service.dart';
 import '../../services/settings_service.dart';
 import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
+import '../components/audio_equalizer_controls.dart';
 import '../components/liquid_glass.dart';
 import '../components/subtitle_adjustment_controls.dart';
 
-enum PlayerSettingsTab { quality, subs, servers, speed }
+enum PlayerSettingsTab { quality, audio, subs, servers, speed }
 
 enum ServerStateStatus { idle, loading, failed, active }
 
@@ -224,7 +225,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               ),
             ),
 
-            // Tab Bar [Quality] [Subs] [Servers] [Speed]
+            // Tab Bar [Quality] [Audio] [Subs] [Servers] [Speed]
             Container(
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.08))),
@@ -232,6 +233,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               child: Row(
                 children: [
                   _buildTabItem(PlayerSettingsTab.quality, Icons.tv_rounded, 'Quality'),
+                  _buildTabItem(PlayerSettingsTab.audio, Icons.graphic_eq_rounded, 'Audio'),
                   _buildTabItem(PlayerSettingsTab.subs, Icons.chat_bubble_outline_rounded, 'Subs'),
                   _buildTabItem(PlayerSettingsTab.servers, Icons.dns_outlined, 'Servers'),
                   _buildTabItem(PlayerSettingsTab.speed, Icons.speed_rounded, 'Speed'),
@@ -313,24 +315,30 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               ),
             ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isSelected ? AppColors.accentBright : Colors.white60,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: isSelected ? AppColors.accentBright : Colors.white60,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : Colors.white60,
+                      fontSize: 12,
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? Colors.white : Colors.white60,
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -341,6 +349,14 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     switch (_activeTab) {
       case PlayerSettingsTab.quality:
         return _buildQualityTab();
+      case PlayerSettingsTab.audio:
+        return Theme(
+          data: AppTheme.darkTheme(),
+          child: const SingleChildScrollView(
+            padding: EdgeInsets.all(14),
+            child: AudioEqualizerControls(compact: true),
+          ),
+        );
       case PlayerSettingsTab.subs:
         if (_isSearchingOpenSubtitles) {
           return _buildOpenSubtitlesSearchView();

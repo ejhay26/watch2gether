@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../services/settings_service.dart';
+import '../../utils/audio_dsp.dart';
 import '../components/apple_controls.dart';
+import '../components/audio_equalizer_controls.dart';
 import '../components/liquid_glass.dart';
 import '../components/subtitle_adjustment_controls.dart';
 
@@ -369,6 +371,16 @@ class PlaybackSettingsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 22),
 
+                // Section 3.8: Volume Boost & Sound Equalizer
+                _buildSectionHeader(context, 'Volume Boost & Sound Equalizer'),
+                const SizedBox(height: 10),
+                const AppleGroupedContainer(
+                  borderRadius: 18,
+                  padding: EdgeInsets.all(16),
+                  child: AudioEqualizerControls(),
+                ),
+                const SizedBox(height: 22),
+
                 // Section 4: Continuous Playback & Engine
                 _buildSectionHeader(context, 'Continuous Playback & Engine'),
                 const SizedBox(height: 10),
@@ -402,8 +414,8 @@ class PlaybackSettingsScreen extends StatelessWidget {
                           context: context,
                           icon: Icons.speed_rounded,
                           iconColor: Colors.orangeAccent,
-                          title: 'Hardware Acceleration (Direct3D 11)',
-                          subtitle: 'Utilize dedicated GPU for stutter-free 1080p 60fps streaming',
+                          title: platformHardwareAccelTitle(),
+                          subtitle: platformHardwareAccelSubtitle(),
                           value: settings.hardwareAccel,
                           onChanged: (val) => settings.setHardwareAccel(val),
                         ),

@@ -16,6 +16,10 @@ func TestGetDiscoverCategory_PaginationAndCategories(t *testing.T) {
 	var capturedQuery string
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/discover/") {
+			http.NotFound(w, r)
+			return
+		}
 		capturedPath = r.URL.Path
 		capturedQuery = r.URL.RawQuery
 		w.Header().Set("Content-Type", "application/json")
@@ -73,6 +77,10 @@ func TestGetDiscoverCategory_TVAndFallback(t *testing.T) {
 	var paths []string
 	var queries []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/discover/") && !strings.HasPrefix(r.URL.Path, "/trending/") {
+			http.NotFound(w, r)
+			return
+		}
 		paths = append(paths, r.URL.Path)
 		queries = append(queries, r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
@@ -121,6 +129,10 @@ func TestGetDiscoverCategory_AsianCategories(t *testing.T) {
 	var paths []string
 	var queries []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/discover/") {
+			http.NotFound(w, r)
+			return
+		}
 		paths = append(paths, r.URL.Path)
 		queries = append(queries, r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
@@ -173,5 +185,72 @@ func TestGetDiscoverCategory_AsianCategories(t *testing.T) {
 		if !strings.Contains(queries[i], c.wantQ) {
 			t.Errorf("%s query %q missing %q", c.category, queries[i], c.wantQ)
 		}
+	}
+}
+
+func TestNormalizeAgeRatingAndEnrichment(t *testing.T) {
+	cases := map[string]string{
+		"16":     "16+",
+		"R-16":   "16+",
+		"R":      "18+",
+		"TV-MA":  "18+",
+		"NC-17":  "18+",
+		"PG-13":  "13+",
+		"TV-14":  "14+",
+		"PG":     "PG",
+		"G":      "ALL",
+	}
+	for in, want := range cases {
+		if got := normalizeAgeRating(in); got != want {
+			t.Errorf("normalizeAgeRating(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	var releaseHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/trending/all/day":
+			_ = json.NewEncoder(w).Encode(tmdbListResponse{
+				Results: []tmdbItem{
+					{ID: 7001, Title: "Action Cut", MediaType: "movie"},
+					{ID: 7002, Name: "Night Series", MediaType: "tv"},
+				},
+			})
+		case "/movie/7001/release_dates":
+			releaseHits++
+			_, _ = w.Write([]byte(`{"results":[{"iso_3166_1":"DE","release_dates":[{"certification":"16"}]}]}`))
+		case "/tv/7002/content_ratings":
+			_, _ = w.Write([]byte(`{"results":[{"iso_3166_1":"US","rating":"TV-MA"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	engine := NewCatalogEngine(nil, []string{"test-key"})
+	engine.baseURL = srv.URL
+
+	items, err := engine.GetTrending(context.Background())
+	if err != nil {
+		t.Fatalf("GetTrending error: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(items))
+	}
+	if items[0].AgeRating != "16+" {
+		t.Errorf("expected movie age rating 16+, got %q", items[0].AgeRating)
+	}
+	if items[1].AgeRating != "18+" {
+		t.Errorf("expected tv age rating 18+, got %q", items[1].AgeRating)
+	}
+
+	// Second call should read cached age rating without hitting /release_dates again.
+	items2, err := engine.GetTrending(context.Background())
+	if err != nil {
+		t.Fatalf("second GetTrending error: %v", err)
+	}
+	if items2[0].AgeRating != "16+" || releaseHits != 1 {
+		t.Errorf("expected cached 16+ with releaseHits=1, got %q hits=%d", items2[0].AgeRating, releaseHits)
 	}
 }

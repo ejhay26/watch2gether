@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/theme.dart';
 import '../models/settings_model.dart';
+import '../utils/audio_dsp.dart';
 import 'api_service.dart';
 
 class SettingsService extends ChangeNotifier {
@@ -25,6 +27,17 @@ class SettingsService extends ChangeNotifier {
   static const String _keyLgDepth = 'settings_lg_depth';
   static const String _keyLgDispersion = 'settings_lg_dispersion';
   static const String _keyLgMagnification = 'settings_lg_magnification';
+  static const String _keyAlwaysOnTopMiniPlayer = 'settings_always_on_top_mini_player';
+  static const String _keyVolumeBoost = 'settings_audio_volume_boost';
+  static const String _keyEqEnabled = 'settings_audio_eq_enabled';
+  static const String _keyEqBandCount = 'settings_audio_eq_bands';
+  static const String _keyEqPreset = 'settings_audio_eq_preset';
+  static const String _keyEqBandGains = 'settings_audio_eq_gains';
+  static const String _keyBassGain = 'settings_audio_bass_db';
+  static const String _keyMidGain = 'settings_audio_mid_db';
+  static const String _keyTrebleGain = 'settings_audio_treble_db';
+  static const String _keySurroundMode = 'settings_audio_surround_mode';
+  static const String _keySurroundStrength = 'settings_audio_surround_strength';
 
   static const double defaultLiquidGlassBlur = 2.2;
   static const double defaultLiquidGlassDepth = 1.26;
@@ -50,6 +63,17 @@ class SettingsService extends ChangeNotifier {
   double _liquidGlassDepth = defaultLiquidGlassDepth;
   double _liquidGlassDispersion = defaultLiquidGlassDispersion;
   double _liquidGlassMagnification = defaultLiquidGlassMagnification;
+  bool _alwaysOnTopMiniPlayer = true;
+  int _volumeBoostPercent = 100;
+  bool _eqEnabled = false;
+  int _eqBandCount = 10;
+  String _eqPreset = 'Flat';
+  List<double> _eqBandGains = List<double>.filled(10, 0.0);
+  double _bassGainDb = 0.0;
+  double _midGainDb = 0.0;
+  double _trebleGainDb = 0.0;
+  String _surroundMode = 'off';
+  double _surroundStrength = 0.5;
   bool _isLoaded = false;
 
   UiSurfaceStyle get surfaceStyle => _surfaceStyle;
@@ -74,6 +98,17 @@ class SettingsService extends ChangeNotifier {
   double get liquidGlassDepth => _liquidGlassDepth;
   double get liquidGlassDispersion => _liquidGlassDispersion;
   double get liquidGlassMagnification => _liquidGlassMagnification;
+  bool get alwaysOnTopMiniPlayer => _alwaysOnTopMiniPlayer;
+  int get volumeBoostPercent => _volumeBoostPercent;
+  bool get eqEnabled => _eqEnabled;
+  int get eqBandCount => _eqBandCount;
+  String get eqPreset => _eqPreset;
+  List<double> get eqBandGains => List<double>.unmodifiable(_eqBandGains);
+  double get bassGainDb => _bassGainDb;
+  double get midGainDb => _midGainDb;
+  double get trebleGainDb => _trebleGainDb;
+  String get surroundMode => _surroundMode;
+  double get surroundStrength => _surroundStrength;
   bool get isLoaded => _isLoaded;
 
   @override
@@ -139,6 +174,17 @@ class SettingsService extends ChangeNotifier {
       _liquidGlassDispersion = (prefs.getDouble(_keyLgDispersion) ?? defaultLiquidGlassDispersion).clamp(0.0, 8.0);
       _liquidGlassMagnification =
           (prefs.getDouble(_keyLgMagnification) ?? defaultLiquidGlassMagnification).clamp(1.0, 1.15);
+      _alwaysOnTopMiniPlayer = prefs.getBool(_keyAlwaysOnTopMiniPlayer) ?? true;
+      _volumeBoostPercent = (prefs.getInt(_keyVolumeBoost) ?? 100).clamp(100, 250);
+      _eqEnabled = prefs.getBool(_keyEqEnabled) ?? false;
+      _eqBandCount = (prefs.getInt(_keyEqBandCount) ?? 10) == 15 ? 15 : 10;
+      _eqPreset = prefs.getString(_keyEqPreset) ?? 'Flat';
+      _eqBandGains = _decodeBandGains(prefs.getString(_keyEqBandGains), _eqBandCount);
+      _bassGainDb = (prefs.getDouble(_keyBassGain) ?? 0.0).clamp(-12.0, 12.0);
+      _midGainDb = (prefs.getDouble(_keyMidGain) ?? 0.0).clamp(-12.0, 12.0);
+      _trebleGainDb = (prefs.getDouble(_keyTrebleGain) ?? 0.0).clamp(-12.0, 12.0);
+      _surroundMode = prefs.getString(_keySurroundMode) ?? 'off';
+      _surroundStrength = (prefs.getDouble(_keySurroundStrength) ?? 0.5).clamp(0.0, 1.0);
       _isLoaded = true;
       notifyListeners();
 
@@ -399,10 +445,169 @@ class SettingsService extends ChangeNotifier {
     _pushToRemote();
   }
 
+  List<double> _decodeBandGains(String? raw, int bandCount) {
+    if (raw == null || raw.isEmpty) {
+      return List<double>.filled(bandCount, 0.0);
+    }
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final list = decoded
+          .map((e) => ((e as num?)?.toDouble() ?? 0.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb))
+          .toList();
+      return AudioDsp.resampleEqBands(list, bandCount);
+    } catch (_) {
+      return List<double>.filled(bandCount, 0.0);
+    }
+  }
+
+  Future<void> setAlwaysOnTopMiniPlayer(bool value) async {
+    if (_alwaysOnTopMiniPlayer == value) return;
+    _alwaysOnTopMiniPlayer = value;
+    notifyListeners();
+    await _persistLocally(_keyAlwaysOnTopMiniPlayer, value);
+    _pushToRemote();
+  }
+
+  Future<void> setVolumeBoostPercent(int value) async {
+    final clamped = value.clamp(AudioDsp.minVolumeBoostPercent, AudioDsp.maxVolumeBoostPercent);
+    if (_volumeBoostPercent == clamped) return;
+    _volumeBoostPercent = clamped;
+    notifyListeners();
+    await _persistInt(_keyVolumeBoost, clamped);
+    _pushToRemote();
+  }
+
+  Future<void> setEqEnabled(bool value) async {
+    if (_eqEnabled == value) return;
+    _eqEnabled = value;
+    notifyListeners();
+    await _persistLocally(_keyEqEnabled, value);
+    _pushToRemote();
+  }
+
+  Future<void> setEqBandCount(int count) async {
+    final nextCount = count == 15 ? 15 : 10;
+    if (_eqBandCount == nextCount) return;
+    _eqBandCount = nextCount;
+    _eqBandGains = _eqPreset == 'Custom'
+        ? AudioDsp.resampleEqBands(_eqBandGains, nextCount)
+        : AudioDsp.presetBandsFor(_eqPreset, nextCount);
+    notifyListeners();
+    await Future.wait([
+      _persistInt(_keyEqBandCount, nextCount),
+      _persistString(_keyEqBandGains, jsonEncode(_eqBandGains)),
+    ]);
+    _pushToRemote();
+  }
+
+  Future<void> applyEqPreset(String preset) async {
+    final nextBands = AudioDsp.presetBandsFor(preset, _eqBandCount);
+    _eqPreset = AudioDsp.eqPresets10.containsKey(preset) ? preset : 'Flat';
+    _eqBandGains = nextBands;
+    _eqEnabled = _eqPreset != 'Flat' || _eqEnabled;
+    notifyListeners();
+    await Future.wait([
+      _persistLocally(_keyEqEnabled, _eqEnabled),
+      _persistString(_keyEqPreset, _eqPreset),
+      _persistString(_keyEqBandGains, jsonEncode(_eqBandGains)),
+    ]);
+    _pushToRemote();
+  }
+
+  Future<void> setEqBandGain(int index, double db) async {
+    final padded = AudioDsp.resampleEqBands(_eqBandGains, _eqBandCount);
+    if (index < 0 || index >= padded.length) return;
+    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    if ((padded[index] - snapped).abs() < 0.01 && _eqEnabled) return;
+    padded[index] = snapped;
+    _eqBandGains = padded;
+    _eqPreset = 'Custom';
+    _eqEnabled = true;
+    notifyListeners();
+    await Future.wait([
+      _persistLocally(_keyEqEnabled, true),
+      _persistString(_keyEqPreset, _eqPreset),
+      _persistString(_keyEqBandGains, jsonEncode(_eqBandGains)),
+    ]);
+    _pushToRemote();
+  }
+
+  Future<void> resetAudioEq() async {
+    _eqPreset = 'Flat';
+    _eqBandGains = List<double>.filled(_eqBandCount, 0.0);
+    _eqEnabled = false;
+    notifyListeners();
+    await Future.wait([
+      _persistLocally(_keyEqEnabled, false),
+      _persistString(_keyEqPreset, _eqPreset),
+      _persistString(_keyEqBandGains, jsonEncode(_eqBandGains)),
+    ]);
+    _pushToRemote();
+  }
+
+  Future<void> setBassGainDb(double db) async {
+    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    if ((_bassGainDb - snapped).abs() < 0.01) return;
+    _bassGainDb = snapped;
+    notifyListeners();
+    await _persistDouble(_keyBassGain, snapped);
+    _pushToRemote();
+  }
+
+  Future<void> setMidGainDb(double db) async {
+    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    if ((_midGainDb - snapped).abs() < 0.01) return;
+    _midGainDb = snapped;
+    notifyListeners();
+    await _persistDouble(_keyMidGain, snapped);
+    _pushToRemote();
+  }
+
+  Future<void> setTrebleGainDb(double db) async {
+    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    if ((_trebleGainDb - snapped).abs() < 0.01) return;
+    _trebleGainDb = snapped;
+    notifyListeners();
+    await _persistDouble(_keyTrebleGain, snapped);
+    _pushToRemote();
+  }
+
+  Future<void> setSurroundMode(String mode) async {
+    final normalized = mode.trim().toLowerCase();
+    if (_surroundMode == normalized) return;
+    _surroundMode = normalized;
+    notifyListeners();
+    await _persistString(_keySurroundMode, normalized);
+    _pushToRemote();
+  }
+
+  Future<void> setSurroundStrength(double strength) async {
+    final clamped = ((strength * 20).round() / 20.0).clamp(0.0, 1.0);
+    if ((_surroundStrength - clamped).abs() < 0.01) return;
+    _surroundStrength = clamped;
+    notifyListeners();
+    await _persistDouble(_keySurroundStrength, clamped);
+    _pushToRemote();
+  }
+
   Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(key, val);
+    } catch (_) {}
+  }
+
+  Future<void> _persistInt(String key, int val) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(key, val);
+    } catch (_) {}
+  }
+
+  Future<void> _persistString(String key, String val) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, val);
     } catch (_) {}
   }
 
@@ -435,6 +640,17 @@ class SettingsService extends ChangeNotifier {
       liquidGlassDepth: _liquidGlassDepth,
       liquidGlassDispersion: _liquidGlassDispersion,
       liquidGlassMagnification: _liquidGlassMagnification,
+      alwaysOnTopMiniPlayer: _alwaysOnTopMiniPlayer,
+      volumeBoostPercent: _volumeBoostPercent,
+      eqEnabled: _eqEnabled,
+      eqBandCount: _eqBandCount,
+      eqPreset: _eqPreset,
+      eqBandGains: _eqBandGains,
+      bassGainDb: _bassGainDb,
+      midGainDb: _midGainDb,
+      trebleGainDb: _trebleGainDb,
+      surroundMode: _surroundMode,
+      surroundStrength: _surroundStrength,
     );
     ApiService().saveUserSettings(model);
   }

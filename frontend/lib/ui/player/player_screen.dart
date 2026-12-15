@@ -17,11 +17,13 @@ import '../../models/media_item.dart' hide SubtitleTrack;
 import '../../models/media_item.dart' as models show SubtitleTrack;
 import '../../services/api_service.dart';
 import '../../services/auth_service.dart';
+import '../../services/detached_player_service.dart';
 import '../../services/local_store_service.dart';
 import '../../services/room_service.dart';
 import '../../services/playback_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/volume_control_service.dart';
+import '../../utils/audio_dsp.dart';
 import '../auth/auth_guard.dart';
 import 'desktop_hud.dart';
 import 'episodes_drawer.dart';
@@ -144,6 +146,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   SettingsService? _settingsService;
   PlaybackService? _playbackService;
   double _lastAppliedSubDelay = 0.0;
+  String _lastAppliedAudioFilter = '';
+  bool _lastAppliedHardwareAccel = true;
   bool _wasInAndroidPip = false;
   bool _isFullscreenMorphActive = false;
   bool _fullscreenMorphEntering = true;
@@ -215,6 +219,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isFullscreen = false;
   bool _isPinnedOnTop = false;
   bool _windowCover = false;
+  DetachedPlayerSession? _detachedSession;
   bool _wasMaximizedBeforeFullscreen = false;
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
@@ -275,20 +280,29 @@ class _PlayerScreenState extends State<PlayerScreen>
       _currentAudioTrack = widget.initialAudioTrack!;
     }
 
+    _settingsService = Provider.of<SettingsService>(context, listen: false);
+    _playbackService = Provider.of<PlaybackService>(context, listen: false);
+    _lastAppliedSubDelay = _settingsService!.subtitleDelaySeconds;
+    _lastAppliedHardwareAccel = _settingsService!.hardwareAccel;
+    _wasInAndroidPip = _playbackService!.isInAndroidPip;
+
     if (widget.existingPlayer != null && widget.existingController != null) {
       _player = widget.existingPlayer!;
       _controller = widget.existingController!;
       _playbackSpeed = _player.state.rate;
     } else {
+      final hwEnabled = _settingsService?.hardwareAccel ?? true;
       _player = Player();
-      _controller = VideoController(_player);
+      _controller = VideoController(
+        _player,
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: hwEnabled,
+          hwdec: hwEnabled ? 'auto-safe' : 'no',
+        ),
+      );
       _openMedia(_currentStreamUrl, headers: widget.streamResult?.headers);
     }
 
-    _settingsService = Provider.of<SettingsService>(context, listen: false);
-    _playbackService = Provider.of<PlaybackService>(context, listen: false);
-    _lastAppliedSubDelay = _settingsService!.subtitleDelaySeconds;
-    _wasInAndroidPip = _playbackService!.isInAndroidPip;
     _settingsService!.addListener(_onSettingsChanged);
     _playbackService!.addListener(_onPlaybackPipChanged);
     _playbackService!.onPipPlayPauseRequested = _togglePlayPause;
@@ -481,14 +495,45 @@ class _PlayerScreenState extends State<PlayerScreen>
           'demuxer-lavf-o',
           'allowed_extensions=ALL',
         );
+        await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
+        final hwEnabled = _settingsService?.hardwareAccel ?? true;
+        _lastAppliedHardwareAccel = hwEnabled;
+        await np.setProperty('hwdec', hwEnabled ? 'auto-safe' : 'no');
+        if (!kIsWeb && Platform.isMacOS) {
+          await np.setProperty('video-sync', 'audio');
+          await np.setProperty('framedrop', 'vo');
+        }
         final audioLower = _currentAudioTrack.toLowerCase();
         final serverIdLower = (_currentServer?.id ?? _currentEpisodeId ?? '').toLowerCase();
         if (!audioLower.contains('japanese') && !serverIdLower.contains('-srv-dub-')) {
           await np.setProperty('alang', 'en,eng,english');
         }
         _nativePlayerConfigured = true;
+        await _applyAudioDsp(force: true);
       } catch (_) {}
     }
+  }
+
+  Future<void> _applyAudioDsp({bool force = false}) async {
+    final svc = _settingsService;
+    if (svc == null || _player.platform is! NativePlayer) return;
+    final filter = AudioDsp.buildMpvAudioFilter(
+      volumeBoostPercent: svc.volumeBoostPercent,
+      eqEnabled: svc.eqEnabled,
+      eqBandCount: svc.eqBandCount,
+      eqBandGains: svc.eqBandGains,
+      bassGainDb: svc.bassGainDb,
+      midGainDb: svc.midGainDb,
+      trebleGainDb: svc.trebleGainDb,
+      surroundMode: svc.surroundMode,
+      surroundStrength: svc.surroundStrength,
+    );
+    if (!force && filter == _lastAppliedAudioFilter) return;
+    _lastAppliedAudioFilter = filter;
+    try {
+      final np = _player.platform as NativePlayer;
+      await np.setProperty('af', filter);
+    } catch (_) {}
   }
 
   Future<void> _openMedia(String url, {Map<String, String>? headers, bool play = true}) async {
@@ -528,6 +573,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       _lastAppliedSubDelay = svc.subtitleDelaySeconds;
       _applySubtitleDelay(svc.subtitleDelaySeconds);
     }
+    if (svc.hardwareAccel != _lastAppliedHardwareAccel) {
+      _lastAppliedHardwareAccel = svc.hardwareAccel;
+      if (_player.platform is NativePlayer) {
+        try {
+          (_player.platform as NativePlayer).setProperty(
+            'hwdec',
+            svc.hardwareAccel ? 'auto-safe' : 'no',
+          );
+        } catch (_) {}
+      }
+    }
+    _applyAudioDsp();
     _syncAutoPip();
   }
 
@@ -799,58 +856,81 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  Future<void> _animateWindowBounds(Rect from, Rect to) async {
-    // Resizing a native window step by step re-lays out the whole UI each frame and flickers on
-    // Windows. Cover the surface, jump once, then fade the cover away for a clean transition.
-    if (mounted) setState(() => _windowCover = true);
-    await Future.delayed(const Duration(milliseconds: 180));
-    await windowManager.setBounds(to, animate: false);
-    await Future.delayed(const Duration(milliseconds: 160));
-    if (mounted) setState(() => _windowCover = false);
-    await Future.delayed(const Duration(milliseconds: 260));
-  }
-
   Future<void> _togglePinOnTop() async {
     if (!_isDesktop) return;
-    final next = !_isPinnedOnTop;
-    if (next) {
-      await windowManager.setFullScreen(false);
-      final wasMax = await windowManager.isMaximized();
-      if (wasMax) {
-        await windowManager.unmaximize();
-        await Future.delayed(const Duration(milliseconds: 40));
-      }
-      final currentBounds = await windowManager.getBounds();
-      _preDetachWindowBounds = currentBounds;
-      const miniSize = Size(480, 270);
-      final targetRect = Rect.fromLTWH(
-        currentBounds.right - miniSize.width,
-        currentBounds.top,
-        miniSize.width,
-        miniSize.height,
+    if (_isPinnedOnTop && _detachedSession != null) {
+      _detachedSession!.requestReattach();
+      return;
+    }
+
+    final posMs = _player.state.position.inMilliseconds;
+    final wasPlaying = _player.state.playing;
+    final volNorm = (_player.state.volume / 100.0).clamp(0.0, 1.0);
+    final subUrl = _externalSubtitleUrlMap[_currentSubtitleTrack] ?? widget.localSubtitlePath;
+
+    await _player.pause();
+    final roomService = Provider.of<RoomService>(context, listen: false);
+    if (roomService.isInParty && roomService.isHost) {
+      roomService.sendPause(posMs / 1000.0);
+    }
+
+    try {
+      final session = await DetachedPlayerService.launchDetachedWindow(
+        payloadWithoutPort: DetachedPlayerPayload(
+          ipcPort: 0,
+          streamUrl: _currentStreamUrl,
+          headers: _currentStreamResult?.headers ?? const {},
+          title: _currentTitle,
+          subtitle: _currentSubtitle,
+          positionMs: posMs,
+          isPlaying: wasPlaying,
+          volume: volNorm,
+          speed: _playbackSpeed,
+          subtitleUrl: subUrl,
+          mediaId: widget.mediaId,
+          episodeId: _currentEpisodeId,
+          alwaysOnTop: _settingsService?.alwaysOnTopMiniPlayer ?? true,
+          hardwareAccel: _settingsService?.hardwareAccel ?? true,
+          audioFilter: _lastAppliedAudioFilter,
+        ),
+        onReattach: (returnedPosMs, returnedPlaying) async {
+          await windowManager.restore();
+          await windowManager.show();
+          await windowManager.focus();
+          if (!mounted) return;
+          setState(() {
+            _isPinnedOnTop = false;
+            _detachedSession = null;
+          });
+          if (returnedPosMs > 0) {
+            await _player.seek(Duration(milliseconds: returnedPosMs));
+          }
+          if (returnedPlaying) {
+            await _player.play();
+          }
+        },
+        onClosed: () {
+          if (!mounted) return;
+          setState(() {
+            _isPinnedOnTop = false;
+            _detachedSession = null;
+          });
+        },
       );
-      await windowManager.setAlwaysOnTop(true);
-      await _animateWindowBounds(currentBounds, targetRect);
-      if (mounted) {
-        setState(() {
-          _isPinnedOnTop = true;
-          _isFullscreen = false;
-        });
-        AppToast.show(context, 'Player detached & pinned on top', type: ToastType.success);
+
+      if (!mounted) {
+        await session.dispose();
+        return;
       }
-    } else {
-      final currentBounds = await windowManager.getBounds();
-      final restoreBounds = _preDetachWindowBounds ??
-          Rect.fromCenter(
-            center: currentBounds.center,
-            width: 1280,
-            height: 720,
-          );
-      await windowManager.setAlwaysOnTop(false);
-      await _animateWindowBounds(currentBounds, restoreBounds);
+      setState(() {
+        _detachedSession = session;
+        _isPinnedOnTop = true;
+        _isFullscreen = false;
+      });
+      await windowManager.minimize();
+    } catch (e) {
       if (mounted) {
-        setState(() => _isPinnedOnTop = false);
-        AppToast.show(context, 'Restored normal window', type: ToastType.info);
+        AppToast.show(context, 'Failed to launch floating player window: $e', type: ToastType.error);
       }
     }
   }
@@ -1718,59 +1798,56 @@ class _PlayerScreenState extends State<PlayerScreen>
     final screenSize = MediaQuery.of(context).size;
 
     if (_isDesktop) {
-      if (enter) {
-        final startRect = customStartRect ?? _measureVideoRect();
-        _savedDesktopVideoRect = _computeNonFullscreenPlayerRect(context);
+      if (Platform.isMacOS) {
+        // Let macOS Spaces native CoreAnimation perform a single smooth zoom without Flutter morphing.
         setState(() {
-          _morphStartRect = startRect;
-          _fullscreenMorphEntering = true;
-          _isFullscreenMorphActive = true;
+          _isFullscreen = enter;
           _controlsVisible = false;
           _settingsDrawerMounted = false;
           _isPlayerSettingsOpen = false;
         });
+        await windowManager.setFullScreen(enter);
+        await windowManager.focus();
+        return;
+      }
 
+      // Windows / Linux: DWM snaps window bounds natively, so avoid running a second Flutter morph
+      // on top of the OS resize. Briefly shield with a blackout veil during the single swap.
+      setState(() {
+        _windowCover = true;
+        _isFullscreenMorphActive = true;
+        _controlsVisible = false;
+        _settingsDrawerMounted = false;
+        _isPlayerSettingsOpen = false;
+      });
+      await Future.delayed(const Duration(milliseconds: 110));
+
+      if (enter) {
         final isMax = await windowManager.isMaximized();
         _wasMaximizedBeforeFullscreen = isMax;
         if (isMax) {
           await windowManager.unmaximize();
-          await Future.delayed(const Duration(milliseconds: 40));
+          await Future.delayed(const Duration(milliseconds: 30));
         }
+        if (mounted) setState(() => _isFullscreen = true);
         await windowManager.setFullScreen(true);
         await windowManager.focus();
-        if (!mounted) return;
-        _fullscreenAnimController.duration = const Duration(milliseconds: 480);
-        await _fullscreenAnimController.forward(from: 0.0);
-        if (mounted) {
-          setState(() {
-            _isFullscreen = true;
-            _isFullscreenMorphActive = false;
-          });
-        }
       } else {
-        setState(() {
-          _morphStartRect = Offset.zero & screenSize;
-          _fullscreenMorphEntering = false;
-          _isFullscreenMorphActive = true;
-          _controlsVisible = false;
-          _settingsDrawerMounted = false;
-          _isPlayerSettingsOpen = false;
-        });
         await windowManager.setFullScreen(false);
-        await Future.delayed(const Duration(milliseconds: 40));
+        await Future.delayed(const Duration(milliseconds: 30));
         if (_wasMaximizedBeforeFullscreen) {
           await windowManager.maximize();
           _wasMaximizedBeforeFullscreen = false;
         }
-        if (!mounted) return;
-        _fullscreenAnimController.duration = const Duration(milliseconds: 480);
-        await _fullscreenAnimController.forward(from: 0.0);
-        if (mounted) {
-          setState(() {
-            _isFullscreen = false;
-            _isFullscreenMorphActive = false;
-          });
-        }
+        if (mounted) setState(() => _isFullscreen = false);
+      }
+
+      await Future.delayed(const Duration(milliseconds: 100));
+      if (mounted) {
+        setState(() {
+          _windowCover = false;
+          _isFullscreenMorphActive = false;
+        });
       }
       return;
     }
@@ -2327,6 +2404,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       _player.stop();
       _player.dispose();
     }
+    _detachedSession?.requestClose();
+    _detachedSession?.dispose();
     if (_isDesktop) {
       windowManager.isFullScreen().then((f) {
         if (f) {
@@ -2405,19 +2484,20 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
 
         final bool usesPortraitMinimizeWrapper = !_isFullscreen && !_isFullscreenMorphActive && !_isDesktop;
+        final bool disableEdgeVolumeHud = usesPortraitMinimizeWrapper || _isDesktop;
         final gesturesOverlay = MobileGesturesOverlay(
           seekDurationSeconds: settings.seekDurationSeconds,
           showBuiltinIndicator: false,
           onTap: _handleBackgroundTap,
           onDoubleTapLeft: () => _handleDoubleTapSeek(true),
           onDoubleTapRight: () => _handleDoubleTapSeek(false),
-          onVolumeSwipeStart: usesPortraitMinimizeWrapper
+          onVolumeSwipeStart: disableEdgeVolumeHud
               ? null
               : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
-          onVolumeSwipeUpdate: usesPortraitMinimizeWrapper
+          onVolumeSwipeUpdate: disableEdgeVolumeHud
               ? null
               : (delta) => (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
-          onVolumeSwipeEnd: usesPortraitMinimizeWrapper
+          onVolumeSwipeEnd: disableEdgeVolumeHud
               ? null
               : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
           child: Stack(
@@ -2634,14 +2714,22 @@ class _PlayerScreenState extends State<PlayerScreen>
                     isPinnedOnTop: _isPinnedOnTop,
                     onTogglePinOnTop: _isDesktop ? _togglePinOnTop : null,
                     onDoubleTapSeek: _handleDoubleTapSeek,
-                    onOpenVolumeHud: () {
-                      (_volumeService ?? _tryVolumeService(context))?.showExpanded();
-                      _onUserInteraction();
-                    },
-                    onVolumeSwipeStart: () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
-                    onVolumeSwipeUpdate: (delta) =>
-                        (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
-                    onVolumeSwipeEnd: () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+                    onOpenVolumeHud: _isDesktop
+                        ? null
+                        : () {
+                            (_volumeService ?? _tryVolumeService(context))?.showExpanded();
+                            _onUserInteraction();
+                          },
+                    onVolumeSwipeStart: _isDesktop
+                        ? null
+                        : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+                    onVolumeSwipeUpdate: _isDesktop
+                        ? null
+                        : (delta) =>
+                            (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+                    onVolumeSwipeEnd: _isDesktop
+                        ? null
+                        : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
                       );
                     },
                   );
@@ -3557,11 +3645,75 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     }
 
-    // Single persistent video host so VideoController never re-attaches or flashes across morphs.
-    final Widget videoPlayerBox = KeyedSubtree(
-      key: _videoSurfaceHostKey,
-      child: _buildVideoPlayerWithHUD(roomService, isRoomActive),
-    );
+    final Widget videoPlayerBox = (_isPinnedOnTop && _detachedSession != null)
+        ? Container(
+            key: _videoSurfaceHostKey,
+            color: const Color(0xFF0A070D),
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.22),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                      ),
+                      child: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white, size: 28),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Playing in Detached Window',
+                      style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Video is floating above all windows.',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.accent,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.open_in_full_rounded, size: 18),
+                          label: const Text('Return to Main Window'),
+                          onPressed: _togglePinOnTop,
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          label: const Text('Close Detached'),
+                          onPressed: () => _detachedSession?.requestClose(),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        : KeyedSubtree(
+            key: _videoSurfaceHostKey,
+            child: _buildVideoPlayerWithHUD(roomService, isRoomActive),
+          );
 
     final bool isMinimizingOrRestoring = _isMinimizing || _minimizeController.value > 0.0;
 
@@ -3663,46 +3815,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         },
       );
     } else if (_isDesktop && _isFullscreenMorphActive) {
-      final screenSize = MediaQuery.of(context).size;
-      bodyContent = AnimatedBuilder(
-        animation: _fullscreenAnimController,
-        builder: (context, _) {
-          final rawT = _fullscreenAnimController.value.clamp(0.0, 1.0);
-          final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(rawT);
-          final startR = _morphStartRect ?? _computeNonFullscreenPlayerRect(context);
-          final endR = _fullscreenMorphEntering
-              ? (Offset.zero & screenSize)
-              : (_savedDesktopVideoRect ?? _computeNonFullscreenPlayerRect(context));
-          final curRect = Rect.lerp(startR, endR, t) ?? endR;
-          final detailsOpacity = _fullscreenMorphEntering
-              ? (1.0 - t * 1.8).clamp(0.0, 1.0)
-              : t;
-          final liftingFromMini = _fullscreenMorphEntering && widget.startFromRect != null;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              IgnorePointer(
-                child: liftingFromMini
-                    ? Container(color: Colors.black.withValues(alpha: (t * 1.4).clamp(0.0, 1.0)))
-                    : Opacity(
-                        opacity: detailsOpacity,
-                        child: Container(
-                          color: Colors.black,
-                          child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
-                        ),
-                      ),
-              ),
-              Positioned.fromRect(
-                rect: curRect,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(liftingFromMini ? 13.0 * (1.0 - t) : 0.0),
-                  child: videoPlayerBox,
-                ),
-              ),
-            ],
-          );
-        },
-      );
+      // Desktop fullscreen uses the single-step _windowCover blackout instead of a double morph.
+      bodyContent = _isFullscreen
+          ? _buildFullscreenLayout(roomService, isRoomActive, videoSlot: videoPlayerBox)
+          : buildNonFullscreenBody(slot: videoPlayerBox);
     } else if (!_isDesktop && !isHardwareLandscape && (_isFullscreenMorphActive || (_isFullscreen && !_isNativeMobileLandscape))) {
       // First hybrid implementation: virtual landscape morph stage before OS jumpcut completes
       final mq = mqBuild;

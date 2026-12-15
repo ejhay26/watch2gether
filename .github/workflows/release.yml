@@ -361,6 +361,12 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+
       - name: Set up Flutter SDK
         uses: subosito/flutter-action@v2
         with:
@@ -389,17 +395,50 @@ jobs:
         working-directory: frontend
         run: flutter build macos --release
 
+      - name: Build Universal Go Companion Server (arm64 + x86_64)
+        run: |
+          APP_BUNDLE="frontend/build/macos/Build/Products/Release/watch2gether.app"
+          (
+            cd backend
+            CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w" -o "/tmp/server-arm64" ./cmd/server
+            CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w" -o "/tmp/server-amd64" ./cmd/server
+          )
+          lipo -create -output "$APP_BUNDLE/Contents/MacOS/server" /tmp/server-arm64 /tmp/server-amd64
+          chmod +x "$APP_BUNDLE/Contents/MacOS/server"
+          if [ -f "sources.json" ]; then
+            cp "sources.json" "$APP_BUNDLE/Contents/Resources/sources.json"
+          fi
+          codesign --force --deep --sign - "$APP_BUNDLE"
+
       - name: Package macOS Universal DMG (.dmg)
         run: |
           mkdir -p release-artifacts dmg_root
-          TAG="${{ steps.vars.outputs.tag }}"
-          
-          # Prepare DMG root with app bundle and Applications shortcut
-          cp -R "frontend/build/macos/Build/Products/Release/watch2gether.app" dmg_root/
-          ln -s /Applications dmg_root/Applications
-          
-          # Create universal DMG image
-          hdiutil create -volname "Tomo" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
+          rm -rf dmg_root/* release-artifacts/watch2gether-macos-universal.dmg
+
+          cp -R "frontend/build/macos/Build/Products/Release/watch2gether.app" "dmg_root/Tomo.app"
+          swift scripts/generate_macos_dmg_bg.swift dmg_bg.png
+
+          if brew install create-dmg; then
+            osascript -e 'tell application "Finder" to get version' >/dev/null 2>&1 || true
+            create-dmg \
+              --volname "Tomo" \
+              --background "dmg_bg.png" \
+              --window-pos 200 120 \
+              --window-size 600 380 \
+              --icon-size 112 \
+              --text-size 13 \
+              --icon "Tomo.app" 165 205 \
+              --hide-extension "Tomo.app" \
+              --app-drop-link 435 205 \
+              --no-internet-enable \
+              "release-artifacts/watch2gether-macos-universal.dmg" \
+              "dmg_root/" || true
+          fi
+
+          if [ ! -s "release-artifacts/watch2gether-macos-universal.dmg" ]; then
+            ln -s /Applications dmg_root/Applications
+            hdiutil create -volname "Tomo" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
+          fi
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
@@ -462,11 +501,10 @@ jobs:
           tag = os.environ.get("TAG", "v1.0.7")
           repo = os.environ.get("REPO", "ejhay26/watch2gether")
           body = f"""### What'\''s Changed in {tag}
-          - **Dark Magenta Brand Identity & Seamless Cold Start**: Custom obsidian-plum squircle intro matching the launcher icon cleanly without an intermediate Android default icon flash.
-          - **Progressive Frosted Header & 60-30-10 Dark Magenta UI**: Apple-style multi-band progressive blur headers with legible dark-surface contrast and frosted navigation controls.
-          - **Continuous Virtual-Landscape Fullscreen & Mini-Player Morph**: Seamless single-pass GPU player zoom/rotate animations across portrait, fullscreen, mini-player expand, and desktop detach.
-          - **Quality Tier Selector & Offline Batch Downloads**: Select `Auto`, `1080p`, `720p`, `480p`, or `360p` streams plus background MP4/HLS single and full-season offline downloads.
-          - **Persistent Android Signing & In-App Updater**: Sanitized release notes dialog, reliable CDN redirect streaming, and consistent release keystore configuration for in-place APK upgrades.
+          - **Volume Boost & Multi-Band Equalizer + Surround Virtualizer**: Pre-amp volume boost up to 250%, bass/mid/treble sliders, Cinema/Wide/Headphone 3D/Concert surround presets, and 10/15-band graphic EQ using iOS-style sliders.
+          - **macOS 12 Monterey Fixes & Styled Drag-to-Applications DMG**: Bundled universal Go companion binary (`arm64` + `x86_64`), Metal/VideoToolbox hardware acceleration support, working always-on-top mini-player toggle, crisp light-mode nav pill & header fade, and branded DMG installer artwork.
+          - **Detached Desktop Floating Window & Single-Step Fullscreen**: True secondary floating player window with always-on-top control, native macOS fullscreen Space animation, and single-step Windows fullscreen swap.
+          - **Liquid Glass GPU Optimization & Age Ratings**: Shader dispersion trimmed for faster frame pacing, scrollable card separation, sticky home filter bar, and TMDB age-rating badges on posters.
           - **Bundled Go Companion Engine & Accountless Watch Party**: Embedded Go Fiber scraper/proxy server with hot-reload `sources.json`, AES-encrypted Supabase Realtime + LAN P2P mesh sync, external subtitle proxy, PiP, and DLNA TV casting.
 
           ### Direct Application Downloads

@@ -13,6 +13,7 @@ import 'package:watch2gether/constants/theme.dart';
 import 'package:watch2gether/models/media_item.dart';
 import 'package:watch2gether/models/settings_model.dart';
 import 'package:watch2gether/services/auth_service.dart';
+import 'package:watch2gether/services/detached_player_service.dart';
 import 'package:watch2gether/services/download_service.dart';
 import 'package:watch2gether/services/local_store_service.dart';
 import 'package:watch2gether/services/p2p_mesh_service.dart';
@@ -27,6 +28,7 @@ import 'package:watch2gether/ui/components/floating_mini_player.dart';
 import 'package:watch2gether/ui/components/liquid_glass.dart';
 import 'package:watch2gether/ui/components/floating_nav_bar.dart';
 import 'package:watch2gether/ui/components/profile_name_modal.dart';
+import 'package:watch2gether/ui/components/shelf_widgets.dart';
 import 'package:watch2gether/ui/components/subtitle_adjustment_controls.dart';
 import 'package:watch2gether/ui/components/volume_hud_overlay.dart';
 import 'package:watch2gether/ui/explore/explore_screen.dart';
@@ -1143,6 +1145,266 @@ void main() {
       expect(initCount, 1);
       expect(find.text('Single Mount OK'), findsOneWidget);
       expect(SplashLoadingScreen.introCompleted.value, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('DetachedPlayerPayload JSON roundtrip serialization preserves playback state', () {
+      const payload = DetachedPlayerPayload(
+        ipcPort: 54321,
+        streamUrl: 'https://cdn.example.com/master.m3u8',
+        headers: {'Referer': 'https://example.com'},
+        title: 'Inception',
+        subtitle: '2010',
+        positionMs: 124500,
+        isPlaying: true,
+        volume: 0.85,
+        speed: 1.25,
+        subtitleUrl: 'https://cdn.example.com/en.vtt',
+        mediaId: 'tmdb-movie-27205',
+      );
+      final restored = DetachedPlayerPayload.fromJson(payload.toJson());
+      expect(restored.ipcPort, 54321);
+      expect(restored.streamUrl, payload.streamUrl);
+      expect(restored.headers['Referer'], 'https://example.com');
+      expect(restored.title, 'Inception');
+      expect(restored.positionMs, 124500);
+      expect(restored.isPlaying, isTrue);
+      expect(restored.volume, closeTo(0.85, 0.001));
+      expect(restored.speed, closeTo(1.25, 0.001));
+      expect(restored.subtitleUrl, payload.subtitleUrl);
+      expect(restored.mediaId, 'tmdb-movie-27205');
+    });
+
+    testWidgets('ProgressiveBlurScrollRegion preserves ListView scroll offset when surface style changes', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({
+        'settings_ui_surface_style': UiSurfaceStyle.liquidGlass.storageValue,
+      });
+      final settings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.liquidGlass);
+      final scrollCtrl = ScrollController();
+      addTearDown(scrollCtrl.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SettingsService>.value(
+          value: settings,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: Scaffold(
+              body: ProgressiveBlurScrollRegion(
+                topExtent: 88.0,
+                sigma: 18.0,
+                child: ListView.builder(
+                  controller: scrollCtrl,
+                  itemCount: 40,
+                  itemBuilder: (_, idx) => SizedBox(
+                    height: 60,
+                    child: Text('Row $idx'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      scrollCtrl.jumpTo(420.0);
+      await tester.pump();
+      expect(scrollCtrl.offset, closeTo(420.0, 1.0));
+
+      await settings.setSurfaceStyle(UiSurfaceStyle.solid);
+      await tester.pump();
+      expect(scrollCtrl.offset, closeTo(420.0, 1.0));
+
+      await settings.setSurfaceStyle(UiSurfaceStyle.frosted);
+      await tester.pump();
+      expect(scrollCtrl.offset, closeTo(420.0, 1.0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('AppleSlider uses LiquidGlassSlider in Liquid Glass mode and CupertinoSlider in Solid', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({
+        'settings_ui_surface_style': UiSurfaceStyle.liquidGlass.storageValue,
+      });
+      final glassSettings = SettingsService(initialSurfaceStyle: UiSurfaceStyle.liquidGlass);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SettingsService>.value(
+          value: glassSettings,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(24),
+                child: AppleSlider(
+                  value: 5.0,
+                  min: 0.0,
+                  max: 10.0,
+                  divisions: 10,
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(LiquidGlassSlider), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
+
+      SharedPreferences.setMockInitialValues({
+        'settings_ui_surface_style': UiSurfaceStyle.solid.storageValue,
+      });
+      await glassSettings.setSurfaceStyle(UiSurfaceStyle.solid);
+      await tester.pump();
+      expect(find.byType(CupertinoSlider), findsOneWidget);
+      expect(find.byType(LiquidGlassSlider), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('BackToTopGlassButton unmounts lens when hidden and triggers scroll callback when tapped', (WidgetTester tester) async {
+      bool tapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                BackToTopGlassButton(
+                  visible: false,
+                  onPressed: () => tapped = true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(Icons.keyboard_arrow_up_rounded), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                BackToTopGlassButton(
+                  visible: true,
+                  onPressed: () => tapped = true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.keyboard_arrow_up_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_up_rounded));
+      await tester.pumpAndSettle();
+      expect(tapped, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ExploreScreen floats Search bar outside ProgressiveBlurScrollRegion with logical Search button', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: const ExploreScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('Search'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_forward_rounded), findsNothing);
+      final searchInsideBlur = find.descendant(
+        of: find.byType(ProgressiveBlurScrollRegion),
+        matching: find.byType(TextField),
+      );
+      expect(searchInsideBlur, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('MediaOverviewModal displays age rating badge and dismisses cleanly via barrierDismissible', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(420, 840);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final item = MediaItem(
+        id: 'tmdb-movie-999',
+        title: 'Mature Test Film',
+        type: 'movie',
+        poster: '',
+        rating: '8.4',
+        year: '2026',
+        ageRating: '16+',
+        quality: '1080p HD',
+        overview: 'Preview test overview.',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () => MediaOverviewModal.show(ctx, item),
+                  child: const Text('Open Preview'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Preview'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mature Test Film'), findsOneWidget);
+      expect(find.text('16+'), findsOneWidget);
+
+      // Tap outside modal at top-left outside safe modal inset to dismiss
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Mature Test Film'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('buildAgeRatingBadge and ExpandableShelf render mature badge and animated grid expansion', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme(),
+          home: Scaffold(
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (buildAgeRatingBadge('16+') case final b?) b,
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: ExpandableShelf(
+                      title: 'Popular Movies Now',
+                      itemCount: 4,
+                      isMobile: true,
+                      itemBuilder: (ctx, i) => Container(
+                        color: Colors.black26,
+                        child: Text('Item $i'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('16+'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
+      await tester.tap(find.text('Popular Movies Now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Item 0'), findsOneWidget);
+      expect(find.text('Item 3'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

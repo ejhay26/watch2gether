@@ -141,15 +141,20 @@ class CategoryShelfSkeleton extends StatelessWidget {
 /// Poster grid skeleton for the Explore search and category screen.
 class ExploreGridSkeleton extends StatelessWidget {
   final int crossAxisCount;
+  final EdgeInsetsGeometry padding;
 
-  const ExploreGridSkeleton({super.key, required this.crossAxisCount});
+  const ExploreGridSkeleton({
+    super.key,
+    required this.crossAxisCount,
+    this.padding = const EdgeInsets.fromLTRB(16, 4, 16, 100),
+  });
 
   @override
   Widget build(BuildContext context) {
     final palette = AppColors.of(context);
     return AppSkeletonizer(
       child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+        padding: padding,
         physics: const NeverScrollableScrollPhysics(),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: crossAxisCount,

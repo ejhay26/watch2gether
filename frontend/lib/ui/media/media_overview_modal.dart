@@ -34,7 +34,8 @@ class MediaOverviewModal extends StatefulWidget {
         context: context,
         barrierDismissible: true,
         barrierLabel: 'Media Overview',
-        barrierColor: Colors.black.withValues(alpha: 0.78),
+        barrierColor: Colors.black.withValues(alpha: 0.72),
+        useSafeArea: false,
         transitionDuration: AppMotion.modal,
         transitionCurve: AppMotion.easeOut,
         builder: (ctx) => MediaOverviewModal(item: item),
@@ -867,42 +868,101 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     }
   }
 
+  static const List<Shadow> _heroTextShadows = [
+    Shadow(color: Color(0xD9000000), blurRadius: 8, offset: Offset(0, 1.5)),
+  ];
+
+  Widget _heroPill(Widget child, {Color? borderColor}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.62),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(
+          color: borderColor ?? Colors.white.withValues(alpha: 0.24),
+          width: 0.9,
+        ),
+      ),
+      child: child,
+    );
+  }
+
   List<Widget> _buildMinimalMetaSegments(MediaItem media, String ratingSrc, String rating) {
     final segments = <Widget>[
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 15),
-          const SizedBox(width: 4),
-          Text(
-            '$rating $ratingSrc',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+      _heroPill(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 14),
+            const SizedBox(width: 4),
+            Text(
+              '$rating $ratingSrc',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                shadows: _heroTextShadows,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+        borderColor: AppColors.ratingAmber.withValues(alpha: 0.45),
       ),
     ];
 
-    void addDotText(String value, {Color color = const Color(0xFFE2D8EE), FontWeight weight = FontWeight.w500}) {
-      segments.add(const Text('·', style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold)));
-      segments.add(Text(value, style: TextStyle(color: color, fontSize: 12, fontWeight: weight)));
-    }
-
     if (media.year != null && media.year!.isNotEmpty) {
-      addDotText(media.year!);
+      segments.add(_heroPill(
+        Text(
+          media.year!,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            shadows: _heroTextShadows,
+          ),
+        ),
+      ));
     }
     if (!_isSeries && media.duration != null && media.duration!.isNotEmpty) {
-      addDotText(media.duration!);
+      segments.add(_heroPill(
+        Text(
+          media.duration!,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            shadows: _heroTextShadows,
+          ),
+        ),
+      ));
     } else if (_isSeries && _isAnime) {
-      addDotText('${media.seasons?.length ?? 1} Seasons', color: AppColors.accentBright, weight: FontWeight.w600);
+      segments.add(_heroPill(
+        Text(
+          '${media.seasons?.length ?? 1} Seasons',
+          style: const TextStyle(
+            color: Color(0xFFFFB2EA),
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            shadows: _heroTextShadows,
+          ),
+        ),
+        borderColor: AppColors.accentBright.withValues(alpha: 0.55),
+      ));
     }
     if (media.ageRating != null && media.ageRating!.isNotEmpty) {
-      addDotText(media.ageRating!, color: Colors.white70, weight: FontWeight.w700);
+      segments.add(buildAgeRatingBadge(media.ageRating)!);
     }
-    addDotText(media.quality ?? '1080p', color: const Color(0xFFE2D8EE), weight: FontWeight.w600);
+    segments.add(_heroPill(
+      Text(
+        media.quality ?? '1080p',
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          shadows: _heroTextShadows,
+        ),
+      ),
+    ));
     return segments;
   }
 
@@ -962,19 +1022,19 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       end: Alignment.bottomCenter,
                       colors: isLiquidGlass
                           ? [
-                              Colors.black.withValues(alpha: 0.28),
+                              Colors.black.withValues(alpha: 0.34),
                               Colors.transparent,
-                              palette.surface.withValues(alpha: 0.36),
-                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.56),
+                              Colors.black.withValues(alpha: 0.88),
                             ]
                           : [
-                              Colors.black.withValues(alpha: 0.28),
+                              Colors.black.withValues(alpha: 0.30),
                               Colors.transparent,
                               palette.surface.withValues(alpha: 0.88),
                               palette.surface,
                             ],
                       stops: isLiquidGlass
-                          ? const [0.0, 0.38, 0.82, 1.0]
+                          ? const [0.0, 0.32, 0.70, 1.0]
                           : const [0.0, 0.34, 0.80, 1.0],
                     ),
                   ),
@@ -983,22 +1043,30 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               Positioned(
                 top: 12,
                 right: 12,
-                child: Material(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                      ),
-                      child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
-                    ),
-                  ),
+                child: AnimatedPressable(
+                  pressedScale: 0.9,
+                  onTap: () => Navigator.of(context).pop(),
+                  child: isLiquidGlass
+                      ? LiquidGlassCard(
+                          width: 36,
+                          height: 36,
+                          borderRadius: 18,
+                          blurBackdrop: false,
+                          includeShadow: false,
+                          child: const Center(
+                            child: Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                          ),
+                        )
+                      : Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.58),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                          ),
+                          child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                        ),
                 ),
               ),
               Positioned(
@@ -1016,6 +1084,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.4,
                         height: 1.15,
+                        shadows: _heroTextShadows,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -1071,31 +1140,61 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: palette.textPrimary,
-                            backgroundColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
-                            side: BorderSide(color: palette.surfaceBorder, width: 1.0),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                          icon: const Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 18),
-                          label: const Text(
-                            'Watch Together',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onPressed: _isLaunchingPlayer
-                              ? null
-                              : () {
-                                  AuthGuard.runGuarded(
-                                    context,
-                                    message: 'Sign in to host a synchronized Watch Party with friends.',
-                                    onAuthorized: () => _playMedia(createRoom: true),
-                                  );
-                                },
-                        ),
+                        child: isLiquidGlass
+                            ? LiquidGlassCard(
+                                borderRadius: 14,
+                                includeShadow: false,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: palette.textPrimary,
+                                    backgroundColor: Colors.transparent,
+                                    side: BorderSide.none,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                  icon: Icon(Icons.group_add_rounded, color: palette.accentBright, size: 18),
+                                  label: const Text(
+                                    'Watch Together',
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onPressed: _isLaunchingPlayer
+                                      ? null
+                                      : () {
+                                          AuthGuard.runGuarded(
+                                            context,
+                                            message: 'Sign in to host a synchronized Watch Party with friends.',
+                                            onAuthorized: () => _playMedia(createRoom: true),
+                                          );
+                                        },
+                                ),
+                              )
+                            : OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: palette.textPrimary,
+                                  backgroundColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                                  side: BorderSide(color: palette.surfaceBorder, width: 1.0),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                icon: const Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 18),
+                                label: const Text(
+                                  'Watch Together',
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onPressed: _isLaunchingPlayer
+                                    ? null
+                                    : () {
+                                        AuthGuard.runGuarded(
+                                          context,
+                                          message: 'Sign in to host a synchronized Watch Party with friends.',
+                                          onAuthorized: () => _playMedia(createRoom: true),
+                                        );
+                                      },
+                              ),
                       ),
                       if (!_isSeries && !kIsWeb)
                         Builder(
@@ -1268,42 +1367,55 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             ),
           ),
 
-          // Overview & Subtle Tags
+          // Overview & Subtle Tags (separated glass card in Liquid Glass mode)
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: contentPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  media.overview ?? 'No description available for this title.',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-                if (media.genres != null && media.genres!.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: media.genres!.map((genre) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(AppRadii.pill),
-                          border: Border.all(color: palette.surfaceBorder),
-                        ),
-                        child: Text(
-                          genre,
-                          style: TextStyle(color: palette.textSecondary, fontSize: 11, fontWeight: FontWeight.w500),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ],
+            padding: EdgeInsets.fromLTRB(contentPadding, 2, contentPadding, 10),
+            child: Builder(
+              builder: (ctx) {
+                final synopsisBody = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      media.overview ?? 'No description available for this title.',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13,
+                        height: 1.5,
+                      ),
+                    ),
+                    if (media.genres != null && media.genres!.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: media.genres!.map((genre) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(AppRadii.pill),
+                              border: Border.all(
+                                color: isLiquidGlass ? palette.glassBorder : palette.surfaceBorder,
+                              ),
+                            ),
+                            child: Text(
+                              genre,
+                              style: TextStyle(color: palette.textSecondary, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                );
+                if (!isLiquidGlass) return synopsisBody;
+                return LiquidGlassCard(
+                  borderRadius: 18,
+                  includeShadow: false,
+                  padding: const EdgeInsets.all(14),
+                  child: synopsisBody,
+                );
+              },
             ),
           ),
 
@@ -1400,14 +1512,19 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                   shrinkWrap: true,
                                   physics: const NeverScrollableScrollPhysics(),
                                   itemCount: _episodes.length,
-                                  separatorBuilder: (_, __) => Divider(color: palette.surfaceBorder, height: 12),
+                                  separatorBuilder: (_, __) => isLiquidGlass
+                                      ? const SizedBox(height: 8)
+                                      : Divider(color: palette.surfaceBorder, height: 12),
                                   itemBuilder: (ctx, idx) {
                                     final ep = _episodes[idx];
-                                    return InkWell(
-                                      borderRadius: BorderRadius.circular(8),
+                                    final epRow = InkWell(
+                                      borderRadius: BorderRadius.circular(14),
                                       onTap: () => _playMedia(episode: ep, createRoom: false),
                                       child: Padding(
-                                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: isLiquidGlass ? 10 : 6,
+                                          horizontal: isLiquidGlass ? 10 : 4,
+                                        ),
                                         child: Row(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
@@ -1505,6 +1622,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                         ),
                                       ),
                                     );
+                                    if (!isLiquidGlass) return epRow;
+                                    return LiquidGlassCard(
+                                      borderRadius: 16,
+                                      includeShadow: false,
+                                      child: epRow,
+                                    );
                                   },
                                 ),
                     ),
@@ -1516,18 +1639,34 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     );
 
     final Widget modalShell = useGlass
-        ? LiquidGlassCard(
-            width: 820,
-            borderRadius: cardRadius,
-            blurSigma: 14.0,
-            blurBackdrop: true,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: isMobile
-                    ? MediaQuery.of(context).size.height * 0.92
-                    : MediaQuery.of(context).size.height * 0.9,
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(cardRadius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: palette.isDark ? 0.55 : 0.18),
+                  blurRadius: 32,
+                  offset: const Offset(0, 14),
+                ),
+              ],
+            ),
+            child: LiquidGlassCard(
+              width: 820,
+              borderRadius: cardRadius,
+              blurSigma: 14.0,
+              blurBackdrop: true,
+              includeShadow: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: isMobile
+                      ? MediaQuery.of(context).size.height * 0.92
+                      : MediaQuery.of(context).size.height * 0.9,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(cardRadius),
+                  child: innerContent,
+                ),
               ),
-              child: innerContent,
             ),
           )
         : Container(
@@ -1562,21 +1701,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final insets = isMobile
         ? EdgeInsets.only(top: MediaQuery.of(context).padding.top + 20)
         : const EdgeInsets.symmetric(horizontal: 24, vertical: 24);
-    // Tapping anywhere outside the card dismisses the preview.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).maybePop(),
+    // Align lets taps outside modalShell hit the ModalBarrier directly without a fullscreen box clip.
+    return Align(
+      alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
       child: Padding(
         padding: insets,
-        child: Align(
-          alignment: isMobile ? Alignment.bottomCenter : Alignment.center,
-          child: GestureDetector(
-            onTap: () {},
-            child: Material(
-              type: MaterialType.transparency,
-              child: modalShell,
-            ),
-          ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: modalShell,
         ),
       ),
     );

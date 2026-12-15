@@ -156,6 +156,7 @@ class AppleSlider extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
   final Color? activeColor;
+  final bool useLiquidGlassThumb;
 
   const AppleSlider({
     super.key,
@@ -166,6 +167,7 @@ class AppleSlider extends StatefulWidget {
     required this.onChanged,
     this.onChangeEnd,
     this.activeColor,
+    this.useLiquidGlassThumb = true,
   });
 
   @override
@@ -189,22 +191,48 @@ class _AppleSliderState extends State<AppleSlider> {
     final safeMax = widget.max > safeMin ? widget.max : safeMin + 1.0;
     final clamped = widget.value.clamp(safeMin, safeMax).toDouble();
 
-    if (resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass && widget.onChanged != null) {
-      return _GlassSlider(
-        value: clamped,
-        min: safeMin,
-        max: safeMax,
-        divisions: widget.divisions,
-        activeColor: widget.activeColor ?? palette.accentBright,
-        onChanged: (v) {
-          final step = _stepFor(v);
-          if (step != null && step != _lastStep) {
-            _lastStep = step;
-            HapticFeedback.selectionClick();
-          }
-          widget.onChanged!(v);
+    if (widget.useLiquidGlassThumb &&
+        resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass &&
+        widget.onChanged != null) {
+      return LayoutBuilder(
+        builder: (ctx, constraints) {
+          final sliderWidth = constraints.maxWidth.isFinite && constraints.maxWidth > 40
+              ? constraints.maxWidth
+              : 300.0;
+          return LiquidGlassSlider(
+            value: clamped,
+            minimumValue: safeMin,
+            maximumValue: safeMax,
+            width: sliderWidth,
+            activeColor: widget.activeColor ?? palette.accentBright,
+            inactiveColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.20),
+            thumbColor: Colors.white,
+            pixelRatio: 0.75,
+            style: LiquidGlassSlider.defaultStyle.copyWith(
+              refractionIndex: 1.04,
+              refractionWidth: 10,
+              dispersion: 1.2,
+            ),
+            onChangeStart: (v) {
+              _lastStep = _stepFor(v);
+            },
+            onChanged: (v) {
+              double snapped = v.clamp(safeMin, safeMax);
+              final divs = widget.divisions;
+              if (divs != null && divs > 0 && safeMax > safeMin) {
+                final ratio = ((snapped - safeMin) / (safeMax - safeMin)).clamp(0.0, 1.0);
+                snapped = safeMin + ((ratio * divs).round() / divs) * (safeMax - safeMin);
+              }
+              final step = _stepFor(snapped);
+              if (step != null && step != _lastStep) {
+                _lastStep = step;
+                HapticFeedback.selectionClick();
+              }
+              widget.onChanged!(snapped);
+            },
+            onChangeEnd: widget.onChangeEnd,
+          );
         },
-        onChangeEnd: widget.onChangeEnd,
       );
     }
 
@@ -232,117 +260,6 @@ class _AppleSliderState extends State<AppleSlider> {
               },
         onChangeEnd: widget.onChangeEnd,
       ),
-    );
-  }
-}
-
-/// Slider with a thick track and a draggable liquid glass capsule thumb (Liquid Glass mode).
-class _GlassSlider extends StatefulWidget {
-  final double value;
-  final double min;
-  final double max;
-  final int? divisions;
-  final Color activeColor;
-  final ValueChanged<double> onChanged;
-  final ValueChanged<double>? onChangeEnd;
-
-  const _GlassSlider({
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.divisions,
-    required this.activeColor,
-    required this.onChanged,
-    this.onChangeEnd,
-  });
-
-  @override
-  State<_GlassSlider> createState() => _GlassSliderState();
-}
-
-class _GlassSliderState extends State<_GlassSlider> {
-  bool _dragging = false;
-
-  double _valueFor(double dx, double width, double thumbW) {
-    final usable = (width - thumbW).clamp(1.0, double.infinity);
-    var t = ((dx - thumbW / 2) / usable).clamp(0.0, 1.0);
-    final divs = widget.divisions;
-    if (divs != null && divs > 0) {
-      t = (t * divs).round() / divs;
-    }
-    return widget.min + t * (widget.max - widget.min);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = AppColors.of(context);
-    final thumbW = _dragging ? 58.0 : 46.0;
-    final thumbH = _dragging ? 36.0 : 30.0;
-    final frac = ((widget.value - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
-
-    return LayoutBuilder(
-      builder: (context, c) {
-        final width = c.maxWidth;
-        final usable = (width - thumbW).clamp(1.0, double.infinity);
-        final thumbLeft = frac * usable;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => widget.onChanged(_valueFor(d.localPosition.dx, width, thumbW)),
-          onHorizontalDragStart: (d) => setState(() => _dragging = true),
-          onHorizontalDragUpdate: (d) => widget.onChanged(_valueFor(d.localPosition.dx, width, thumbW)),
-          onHorizontalDragEnd: (_) {
-            setState(() => _dragging = false);
-            widget.onChangeEnd?.call(widget.value);
-          },
-          onHorizontalDragCancel: () => setState(() => _dragging = false),
-          child: SizedBox(
-            height: 44,
-            width: double.infinity,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  child: Container(
-                    height: 8,
-                    width: thumbLeft + thumbW / 2,
-                    decoration: BoxDecoration(
-                      color: widget.activeColor,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 90),
-                  curve: Curves.easeOut,
-                  left: thumbLeft,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutBack,
-                    width: thumbW,
-                    height: thumbH,
-                    child: LiquidGlassCard(
-                      borderRadius: thumbH / 2,
-                      blurBackdrop: true,
-                      width: thumbW,
-                      height: thumbH,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

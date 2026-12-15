@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File, Platform, Process, ProcessStartMode, Socket;
+import 'dart:io' show Directory, File, Platform, Process, ProcessStartMode, Socket;
 import 'dart:math' as math;
 import 'dart:ui' as ui show Gradient;
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -154,20 +154,27 @@ class _SplashLoadingScreenState extends State<SplashLoadingScreen>
       final serverName = Platform.isWindows ? 'server.exe' : 'server';
       final candidates = [
         '$exeDir/$serverName',
+        '$exeDir/../Resources/$serverName',
         '$exeDir/backend/$serverName',
         '$exeDir/../../backend/bin/$serverName',
       ];
+      final writableCwd = Platform.isWindows ? null : Directory.systemTemp.path;
       for (final path in candidates) {
         if (File(path).existsSync()) {
           try {
-            await Process.start(path, [], mode: ProcessStartMode.detached);
-            for (int i = 0; i < 4; i++) {
-              await Future.delayed(const Duration(milliseconds: 100));
+            await Process.start(
+              path,
+              const [],
+              workingDirectory: writableCwd,
+              mode: ProcessStartMode.detached,
+            );
+            for (int i = 0; i < 12; i++) {
+              await Future.delayed(const Duration(milliseconds: 120));
               try {
                 final s = await Socket.connect(
                   '127.0.0.1',
                   8080,
-                  timeout: const Duration(milliseconds: 150),
+                  timeout: const Duration(milliseconds: 180),
                 );
                 s.destroy();
                 return;

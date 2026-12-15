@@ -98,7 +98,6 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
     final isDesktop =
         !isMobile && (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
     final palette = AppColors.of(context);
-    final tuning = resolveAppLiquidGlassTuning(context);
 
     final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
     final double navHeight = isDesktop ? 60.0 : 66.0;
@@ -134,12 +133,12 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
         releaseDamping: 13,
       ),
       itemStyle: LiquidGlassTabItemStyle(
-        selectedColor: Colors.white,
+        selectedColor: palette.isDark ? const Color(0xFFFFA8EA) : const Color(0xFF7A0056),
         unselectedColor: palette.isDark
-            ? Colors.white.withValues(alpha: 0.80)
-            : palette.textPrimary.withValues(alpha: 0.80),
+            ? Colors.white.withValues(alpha: 0.84)
+            : const Color(0xFF2B1C35).withValues(alpha: 0.84),
         iconSize: isDesktop ? 19.0 : 21.0,
-        underGlassIconSize: isDesktop ? 19.0 : 21.0,
+        underGlassIconSize: isDesktop ? 21.5 : 23.5,
         labelFontSize: 10.5,
         underGlassLabelFontSize: 10.5,
         iconLabelGap: 2.0,
@@ -147,15 +146,22 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
       pillStyle: LiquidGlassTabPillStyle(
         mode: LiquidGlassPillMode.both,
         animated: true,
-        color: AppColors.accent.withValues(alpha: 0.62),
-        growHeight: 9.0,
-        growWidth: 14.0,
-        // Keep glyphs crisp under the dragged lens: no blur, tiny dispersion, near-flat magnification.
+        color: palette.isDark
+            ? AppColors.accentBright.withValues(alpha: 0.22)
+            : AppColors.accent.withValues(alpha: 0.11),
+        growHeight: 11.0,
+        growWidth: 16.0,
+        // Pure rim refraction (1.018) keeps focused icon & label crystal-clear and colored while
+        // the dragged pill morphs into a lively clear optical glass lens around it.
         blur: 0.0,
-        refractionIndex: (1.0 + (tuning.depth - 1.0) * 0.45).clamp(1.04, 1.2),
-        refractionWidth: 14.0,
-        magnification: (1.0 + (tuning.magnification - 1.0) * 0.4).clamp(1.0, 1.06),
-        dispersion: (tuning.dispersion * 0.2).clamp(0.0, 1.0),
+        refractionIndex: 1.018,
+        refractionWidth: 22.0,
+        magnification: 1.0,
+        dispersion: 1.4,
+        magnifierPill: const LiquidGlassTabMagnifierPillStyle(
+          enabled: true,
+          magnification: 0.86,
+        ),
         motion: const LiquidGlassLensMotionSpec(
           sampleWindow: 0.28,
           sensitivity: 0.00009,
@@ -183,7 +189,7 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
       body: widget.body,
       chromeChild: widget.chromeChild,
       bottomInset: mq.padding.bottom,
-      pixelRatio: 0.5,
+      pixelRatio: (!kIsWeb && Platform.isMacOS) ? 0.35 : 0.5,
       useSync: true,
       backgroundColor: palette.background,
     );
@@ -254,7 +260,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           width: navWidth,
           height: navHeight,
           itemStyle: LiquidGlassTabItemStyle(
-            selectedColor: Colors.white,
+            selectedColor: palette.isDark ? Colors.white : const Color(0xFF7A0056),
             unselectedColor: palette.isDark
                 ? Colors.white.withValues(alpha: 0.80)
                 : palette.textPrimary.withValues(alpha: 0.80),
@@ -265,7 +271,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           pillStyle: LiquidGlassTabPillStyle(
             mode: LiquidGlassPillMode.none,
             animated: true,
-            color: AppColors.accent.withValues(alpha: 0.68),
+            color: AppColors.accent.withValues(alpha: palette.isDark ? 0.55 : 0.14),
             animationDuration: const Duration(milliseconds: 460),
             animationCurve: const Cubic(0.34, 1.32, 0.64, 1.0),
           ),

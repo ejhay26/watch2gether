@@ -118,6 +118,7 @@ class LiquidGlassCard extends StatelessWidget {
   final UiSurfaceStyle? forceSurfaceStyle;
   final bool blurBackdrop;
   final bool interactiveFlex;
+  final bool includeShadow;
 
   const LiquidGlassCard({
     super.key,
@@ -132,6 +133,7 @@ class LiquidGlassCard extends StatelessWidget {
     this.forceSurfaceStyle,
     this.blurBackdrop = false,
     this.interactiveFlex = false,
+    this.includeShadow = true,
   });
 
   @override
@@ -209,7 +211,7 @@ class LiquidGlassCard extends StatelessWidget {
       final glassStyle = resolveAppLiquidGlassStyle(
         context,
         cornerRadius: borderRadius,
-        includeShadow: true,
+        includeShadow: includeShadow,
       );
       return Container(
         width: width,
@@ -291,9 +293,44 @@ class LiquidGlassCard extends StatelessWidget {
   }
 }
 
+/// Compact poster age-rating pill shown in card top-right corners so users see `16+` / `18+`
+/// before opening details. Returns `null` when [ageRating] is absent.
+Widget? buildAgeRatingBadge(String? ageRating) {
+  final raw = (ageRating ?? '').trim();
+  if (raw.isEmpty) return null;
+  final upper = raw.toUpperCase();
+  final isMature = upper.contains('16') ||
+      upper.contains('18') ||
+      upper == 'R' ||
+      upper == 'NC-17' ||
+      upper == 'TV-MA';
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2.5),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.78),
+      borderRadius: BorderRadius.circular(AppRadii.pill),
+      border: Border.all(
+        color: isMature
+            ? const Color(0xFFE11D48).withValues(alpha: 0.85)
+            : Colors.white.withValues(alpha: 0.28),
+        width: 0.9,
+      ),
+    ),
+    child: Text(
+      raw,
+      style: TextStyle(
+        color: isMature ? const Color(0xFFFFB4C4) : Colors.white,
+        fontSize: 9.5,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.2,
+      ),
+    ),
+  );
+}
+
 /// Progressive variable blur over scrollable content powered by `package:variable_blur`,
 /// fading smoothly from full blur at the top into crisp sharp content below without layered seams.
-class ProgressiveBlurScrollRegion extends StatelessWidget {
+class ProgressiveBlurScrollRegion extends StatefulWidget {
   final Widget child;
   final double topExtent;
   final double sigma;
@@ -312,30 +349,43 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
   });
 
   @override
+  State<ProgressiveBlurScrollRegion> createState() => _ProgressiveBlurScrollRegionState();
+}
+
+class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegion> {
+  final GlobalKey _childKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
     final palette = AppColors.of(context);
     final styleMode = resolveAppSurfaceStyle(
       context,
-      forceLiquidGlass: enabled,
+      forceLiquidGlass: widget.enabled,
     );
     final isBlurredMode = styleMode != UiSurfaceStyle.solid;
     final resolvedTint =
-        tintColor ?? palette.background.withValues(alpha: palette.isDark ? 0.34 : 0.44);
+        widget.tintColor ?? palette.background.withValues(alpha: palette.isDark ? 0.34 : 0.44);
 
-    if (topExtent <= 0) {
-      return RepaintBoundary(child: child);
+    // Keep child keyed identically across style toggles so scroll position never resets.
+    final Widget preservedChild = KeyedSubtree(
+      key: _childKey,
+      child: widget.child,
+    );
+
+    if (widget.topExtent <= 0) {
+      return RepaintBoundary(child: preservedChild);
     }
 
-    if (!isBlurredMode || sigma <= 0) {
+    if (!isBlurredMode || widget.sigma <= 0) {
       return Stack(
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(child: child),
+          RepaintBoundary(child: preservedChild),
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            height: topExtent,
+            height: widget.topExtent,
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -343,11 +393,11 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      palette.background.withValues(alpha: 0.94),
-                      palette.background.withValues(alpha: 0.56),
-                      Colors.transparent,
+                      palette.background,
+                      palette.background.withValues(alpha: 0.92),
+                      palette.background.withValues(alpha: 0.0),
                     ],
-                    stops: const [0.0, 0.55, 1.0],
+                    stops: const [0.0, 0.65, 1.0],
                   ),
                 ),
               ),
@@ -366,18 +416,18 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         VariableBlur(
-          sigma: sigma.clamp(6.0, 22.0),
-          blurSides: ResponsiveBlurSides.vertical(top: topExtent),
+          sigma: widget.sigma.clamp(6.0, 22.0),
+          blurSides: ResponsiveBlurSides.vertical(top: widget.topExtent),
           quality: BlurQuality.low,
-          edgeIntensity: edgeIntensity.clamp(0.02, 0.35),
+          edgeIntensity: widget.edgeIntensity.clamp(0.02, 0.35),
           useRepaintBoundary: true,
-          child: child,
+          child: preservedChild,
         ),
         Positioned(
           top: 0,
           left: 0,
           right: 0,
-          height: topExtent,
+          height: widget.topExtent,
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -389,7 +439,7 @@ class ProgressiveBlurScrollRegion extends StatelessWidget {
                     scrimBase.withValues(alpha: 0.48),
                     scrimBase.withValues(alpha: 0.24),
                     scrimBase.withValues(alpha: 0.08),
-                    Colors.transparent,
+                    scrimBase.withValues(alpha: 0.0),
                   ],
                   stops: const [0.0, 0.30, 0.58, 0.82, 1.0],
                 ),
@@ -427,13 +477,13 @@ class FadedBlurAppBarBackground extends StatelessWidget {
                   palette.background.withValues(alpha: 0.78),
                   palette.background.withValues(alpha: 0.56),
                   palette.background.withValues(alpha: 0.22),
-                  Colors.transparent,
+                  palette.background.withValues(alpha: 0.0),
                 ]
               : [
                   palette.background,
                   palette.background.withValues(alpha: 0.90),
                   palette.background.withValues(alpha: 0.45),
-                  Colors.transparent,
+                  palette.background.withValues(alpha: 0.0),
                 ],
           stops: const [0.0, 0.52, 0.82, 1.0],
         ),
@@ -786,4 +836,90 @@ Future<T?> showAppGlassSheet<T>({
       ),
     ),
   );
+}
+
+/// Floating circular Back-to-Top button rendered in Liquid Glass (unmounted when hidden so zero
+/// GPU backdrop work occurs at rest, and never wrapped in `Opacity`).
+class BackToTopGlassButton extends StatefulWidget {
+  final bool visible;
+  final VoidCallback onPressed;
+
+  const BackToTopGlassButton({
+    super.key,
+    required this.visible,
+    required this.onPressed,
+  });
+
+  @override
+  State<BackToTopGlassButton> createState() => _BackToTopGlassButtonState();
+}
+
+class _BackToTopGlassButtonState extends State<BackToTopGlassButton> {
+  bool _mounted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted = widget.visible;
+  }
+
+  @override
+  void didUpdateWidget(covariant BackToTopGlassButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && !_mounted) {
+      _mounted = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.visible && !_mounted) {
+      return const SizedBox.shrink();
+    }
+    final palette = AppColors.of(context);
+    final styleMode = resolveAppSurfaceStyle(context);
+
+    return AnimatedSlide(
+      offset: widget.visible ? Offset.zero : const Offset(0.0, 1.4),
+      duration: const Duration(milliseconds: 300),
+      curve: widget.visible ? Curves.easeOutBack : Curves.easeInCubic,
+      onEnd: () {
+        if (mounted && !widget.visible && _mounted) {
+          setState(() => _mounted = false);
+        }
+      },
+      child: AnimatedScale(
+        scale: widget.visible ? 1.0 : 0.65,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        child: IgnorePointer(
+          ignoring: !widget.visible,
+          child: Semantics(
+            button: true,
+            label: 'Back to top',
+            child: AnimatedPressable(
+              pressedScale: 0.9,
+              onTap: widget.onPressed,
+              child: LiquidGlassCard(
+                width: 46,
+                height: 46,
+                borderRadius: 23,
+                blurBackdrop: true,
+                interactiveFlex: true,
+                includeShadow: styleMode != UiSurfaceStyle.liquidGlass,
+                child: Center(
+                  child: Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    size: 26,
+                    color: palette.isDark ? Colors.white : palette.textPrimary,
+                    shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

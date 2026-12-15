@@ -1,6 +1,6 @@
 {
-  "version": "1.1.60",
-  "updated_at": "2026-12-14T18:00:00Z",
+  "version": "1.1.61",
+  "updated_at": "2026-12-14T20:15:00Z",
   "providers": {
     "castle_domain": "https://api.hlowb.com",
     "moviebox_api_domain": "https://h5-api.aoneroom.com",

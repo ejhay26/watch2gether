@@ -13,6 +13,7 @@ import 'package:window_manager/window_manager.dart';
 import 'constants/theme.dart';
 import 'models/settings_model.dart';
 import 'services/auth_service.dart';
+import 'services/detached_player_service.dart';
 import 'services/download_service.dart';
 import 'services/local_store_service.dart';
 import 'services/p2p_mesh_service.dart';
@@ -22,11 +23,38 @@ import 'services/settings_service.dart';
 import 'services/volume_control_service.dart';
 import 'ui/components/apple_controls.dart';
 import 'ui/components/volume_hud_overlay.dart';
+import 'ui/player/detached_player_window.dart';
 import 'ui/splash/splash_loading_screen.dart';
 
-void main() async {
+void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+
+  final detachedPath = DetachedPlayerService.resolveStartupPayloadPath(args);
+  if (detachedPath != null) {
+    final payload = DetachedPlayerService.readPayloadFile(detachedPath);
+    if (payload != null) {
+      await windowManager.ensureInitialized();
+      windowManager.waitUntilReadyToShow(
+        WindowOptions(
+          size: const Size(480, 270),
+          minimumSize: const Size(320, 180),
+          alwaysOnTop: payload.alwaysOnTop,
+          backgroundColor: Colors.black,
+          titleBarStyle: TitleBarStyle.hidden,
+          title: 'Tomo Player',
+        ),
+        () async {
+          await windowManager.setAlwaysOnTop(payload.alwaysOnTop);
+          await windowManager.show();
+          await windowManager.focus();
+        },
+      );
+      runApp(DetachedPlayerApp(payload: payload, payloadPath: detachedPath));
+      return;
+    }
+  }
+
   await LocalStoreService().init();
 
   bool initialDarkMode = true;
@@ -57,11 +85,13 @@ void main() async {
   } catch (_) {}
 
   // Configure liquid_glass_easy for fast single-pass GPU shader blur & shape caching.
+  // Keeping shaderBlurDispersion off cuts texture reads 3x per blur tap on mobile GPUs.
   LiquidGlassConfiguration.blurMethod = LiquidGlassBlurMethod.shader;
   LiquidGlassConfiguration.batchBlurMethod = LiquidGlassBlurMethod.shader;
   LiquidGlassConfiguration.batchMode = LiquidGlassBatchMode.singlePass;
   LiquidGlassConfiguration.shapeCache = true;
-  LiquidGlassConfiguration.shaderBlurDispersion = true;
+  LiquidGlassConfiguration.shaderBlurDispersion = false;
+  LiquidGlassConfiguration.batchShaderBlurDispersion = false;
 
   if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
     await SystemChrome.setPreferredOrientations([
@@ -142,14 +172,18 @@ class Watch2GetherApp extends StatelessWidget {
           theme: activeTheme,
           themeMode: activeTheme.brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
           scrollBehavior: const AppleScrollBehavior(),
-          builder: (context, child) => ThemeSwitchingArea(
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: overlayStyle,
-              child: VolumeHudOverlay(
-                child: child ?? const SizedBox.shrink(),
+          builder: (context, child) {
+            final appChild = child ?? const SizedBox.shrink();
+            final useMobileVolumeHud = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+            return ThemeSwitchingArea(
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: overlayStyle,
+                child: useMobileVolumeHud
+                    ? VolumeHudOverlay(child: appChild)
+                    : appChild,
               ),
-            ),
-          ),
+            );
+          },
           home: const SplashLoadingScreen(),
         );
       },

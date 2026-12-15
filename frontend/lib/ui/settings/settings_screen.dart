@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
+import '../../utils/audio_dsp.dart';
 import '../../services/app_update_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/local_store_service.dart';
@@ -29,6 +30,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final ScrollController _scrollController = ScrollController();
   String _appVersion = AppUpdateService.currentVersion;
   String _buildNumber = '${AppUpdateService.currentBuildNumber}';
   String? _pingResult;
@@ -54,6 +56,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadAppInfo();
     _initCompanionStatus();
     P2PMeshService().detectLocalIp();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _initCompanionStatus() async {
@@ -368,6 +376,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 740),
                     child: ListView(
+                      key: const PageStorageKey('settings_list_scroll'),
+                      controller: _scrollController,
                       padding: EdgeInsets.fromLTRB(
                         isMobile ? 16 : 24,
                         topPad + 18,
@@ -745,19 +755,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _buildToggleTile(
                           icon: Icons.speed_rounded,
                           iconColor: Colors.orangeAccent,
-                          title: 'Hardware Acceleration (Direct3D 11 GPU)',
-                          subtitle: 'Utilize dedicated GPU hardware decoding for stutter-free 1080p 60fps streaming.',
+                          title: platformHardwareAccelTitle(),
+                          subtitle: platformHardwareAccelSubtitle(),
                           value: settings.hardwareAccel,
                           onChanged: (val) => settings.setHardwareAccel(val),
                         ),
-                        const Divider(color: Colors.white10, height: 1, indent: 56),
+                        Divider(color: palette.divider, height: 1, indent: 56),
                         _buildToggleTile(
                           icon: Icons.picture_in_picture_alt_rounded,
                           iconColor: Colors.blueAccent,
                           title: 'Always on Top during Mini-Player',
-                          subtitle: 'Keep playback window floating over other desktop applications when browsing.',
-                          value: true,
-                          onChanged: (_) {},
+                          subtitle: 'Keep detached mini-player window floating above other desktop apps.',
+                          value: settings.alwaysOnTopMiniPlayer,
+                          onChanged: (val) => settings.setAlwaysOnTopMiniPlayer(val),
                         ),
                       ],
                     ),

@@ -44,6 +44,17 @@ class UserSettingsModel {
   final double liquidGlassDepth;
   final double liquidGlassDispersion;
   final double liquidGlassMagnification;
+  final bool alwaysOnTopMiniPlayer;
+  final int volumeBoostPercent;
+  final bool eqEnabled;
+  final int eqBandCount;
+  final String eqPreset;
+  final List<double> eqBandGains;
+  final double bassGainDb;
+  final double midGainDb;
+  final double trebleGainDb;
+  final String surroundMode;
+  final double surroundStrength;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -66,6 +77,17 @@ class UserSettingsModel {
     this.liquidGlassDepth = 1.26,
     this.liquidGlassDispersion = 2.4,
     this.liquidGlassMagnification = 1.04,
+    this.alwaysOnTopMiniPlayer = true,
+    this.volumeBoostPercent = 100,
+    this.eqEnabled = false,
+    this.eqBandCount = 10,
+    this.eqPreset = 'Flat',
+    this.eqBandGains = const [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    this.bassGainDb = 0.0,
+    this.midGainDb = 0.0,
+    this.trebleGainDb = 0.0,
+    this.surroundMode = 'off',
+    this.surroundStrength = 0.5,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -74,6 +96,12 @@ class UserSettingsModel {
       json['ui_surface_style'] as String?,
       fallbackGlass: fallbackGlass,
     );
+    final rawBandCount = (json['eq_band_count'] as num?)?.toInt() ?? 10;
+    final bandCount = rawBandCount == 15 ? 15 : 10;
+    final rawBands = (json['eq_band_gains'] as List<dynamic>?)
+            ?.map((e) => ((e as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0))
+            .toList() ??
+        List<double>.filled(bandCount, 0.0);
     return UserSettingsModel(
       liquidGlass: parsedStyle != UiSurfaceStyle.solid,
       surfaceStyle: parsedStyle,
@@ -95,6 +123,17 @@ class UserSettingsModel {
       liquidGlassDepth: (json['liquid_glass_depth'] as num?)?.toDouble().clamp(1.0, 1.5) ?? 1.26,
       liquidGlassDispersion: (json['liquid_glass_dispersion'] as num?)?.toDouble().clamp(0.0, 8.0) ?? 2.4,
       liquidGlassMagnification: (json['liquid_glass_magnification'] as num?)?.toDouble().clamp(1.0, 1.15) ?? 1.04,
+      alwaysOnTopMiniPlayer: json['always_on_top_mini_player'] as bool? ?? true,
+      volumeBoostPercent: ((json['volume_boost_percent'] as num?)?.toInt() ?? 100).clamp(100, 250),
+      eqEnabled: json['eq_enabled'] as bool? ?? false,
+      eqBandCount: bandCount,
+      eqPreset: (json['eq_preset'] as String?) ?? 'Flat',
+      eqBandGains: rawBands.length == bandCount ? rawBands : List<double>.filled(bandCount, 0.0),
+      bassGainDb: ((json['bass_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
+      midGainDb: ((json['mid_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
+      trebleGainDb: ((json['treble_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
+      surroundMode: (json['surround_mode'] as String?) ?? 'off',
+      surroundStrength: ((json['surround_strength'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0),
     );
   }
 
@@ -120,6 +159,17 @@ class UserSettingsModel {
       'liquid_glass_depth': liquidGlassDepth,
       'liquid_glass_dispersion': liquidGlassDispersion,
       'liquid_glass_magnification': liquidGlassMagnification,
+      'always_on_top_mini_player': alwaysOnTopMiniPlayer,
+      'volume_boost_percent': volumeBoostPercent,
+      'eq_enabled': eqEnabled,
+      'eq_band_count': eqBandCount,
+      'eq_preset': eqPreset,
+      'eq_band_gains': eqBandGains,
+      'bass_gain_db': bassGainDb,
+      'mid_gain_db': midGainDb,
+      'treble_gain_db': trebleGainDb,
+      'surround_mode': surroundMode,
+      'surround_strength': surroundStrength,
     };
   }
 
@@ -144,11 +194,23 @@ class UserSettingsModel {
     double? liquidGlassDepth,
     double? liquidGlassDispersion,
     double? liquidGlassMagnification,
+    bool? alwaysOnTopMiniPlayer,
+    int? volumeBoostPercent,
+    bool? eqEnabled,
+    int? eqBandCount,
+    String? eqPreset,
+    List<double>? eqBandGains,
+    double? bassGainDb,
+    double? midGainDb,
+    double? trebleGainDb,
+    String? surroundMode,
+    double? surroundStrength,
   }) {
     final nextStyle = surfaceStyle ??
         (liquidGlass != null
             ? (liquidGlass ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid)
             : this.surfaceStyle);
+    final nextBands = (eqBandCount ?? this.eqBandCount) == 15 ? 15 : 10;
     return UserSettingsModel(
       liquidGlass: nextStyle != UiSurfaceStyle.solid,
       surfaceStyle: nextStyle,
@@ -170,6 +232,17 @@ class UserSettingsModel {
       liquidGlassDepth: (liquidGlassDepth ?? this.liquidGlassDepth).clamp(1.0, 1.5),
       liquidGlassDispersion: (liquidGlassDispersion ?? this.liquidGlassDispersion).clamp(0.0, 8.0),
       liquidGlassMagnification: (liquidGlassMagnification ?? this.liquidGlassMagnification).clamp(1.0, 1.15),
+      alwaysOnTopMiniPlayer: alwaysOnTopMiniPlayer ?? this.alwaysOnTopMiniPlayer,
+      volumeBoostPercent: (volumeBoostPercent ?? this.volumeBoostPercent).clamp(100, 250),
+      eqEnabled: eqEnabled ?? this.eqEnabled,
+      eqBandCount: nextBands,
+      eqPreset: eqPreset ?? this.eqPreset,
+      eqBandGains: eqBandGains ?? this.eqBandGains,
+      bassGainDb: (bassGainDb ?? this.bassGainDb).clamp(-12.0, 12.0),
+      midGainDb: (midGainDb ?? this.midGainDb).clamp(-12.0, 12.0),
+      trebleGainDb: (trebleGainDb ?? this.trebleGainDb).clamp(-12.0, 12.0),
+      surroundMode: surroundMode ?? this.surroundMode,
+      surroundStrength: (surroundStrength ?? this.surroundStrength).clamp(0.0, 1.0),
     );
   }
 }

@@ -7,11 +7,12 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import '../constants/theme.dart';
 import '../models/media_item.dart';
+import '../models/settings_model.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
 import '../services/local_store_service.dart';
@@ -46,6 +47,9 @@ class _HomeScreenState extends State<HomeScreen> {
   final FocusNode _searchFocusNode = FocusNode();
   final FocusNode _keyboardFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _filterAnchorKey = GlobalKey();
+  bool _isFilterBarPinned = false;
+  bool _showBackToTop = false;
 
   List<MediaItem> _items = [];
   List<WatchHistoryItem> _recentHistory = [];
@@ -201,11 +205,34 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onHomeScroll() {
-    if (_isLoadingNextShelf || !_scrollController.hasClients) return;
+    if (!mounted || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+
+    // 1. Toggle Back-to-Top button visibility.
+    final wantTop = pos.pixels > 360;
+    if (wantTop != _showBackToTop) {
+      setState(() => _showBackToTop = wantTop);
+    }
+
+    // 2. Check whether the inline filter pill row has reached the header dock line.
+    final anchorCtx = _filterAnchorKey.currentContext;
+    if (anchorCtx != null) {
+      final ro = anchorCtx.findRenderObject();
+      if (ro is RenderBox && ro.attached && ro.hasSize) {
+        final topPad = MediaQuery.of(context).padding.top;
+        final dockY = topPad + kToolbarHeight + 2.0;
+        final anchorY = ro.localToGlobal(Offset.zero).dy;
+        final shouldPin = anchorY <= dockY;
+        if (shouldPin != _isFilterBarPinned) {
+          setState(() => _isFilterBarPinned = shouldPin);
+        }
+      }
+    }
+
+    if (_isLoadingNextShelf) return;
     if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) {
       return;
     }
-    final pos = _scrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 550) {
       _loadNextDiscoveryShelf();
     }
@@ -1645,30 +1672,222 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCategoryChip(int index, String label) {
+  Widget _buildCategoryChip(int index, String label, {bool isPinned = false}) {
     final isSelected = _selectedFilter == index;
     final palette = AppColors.of(context);
-    return InkWell(
-      onTap: () => _selectFilter(index),
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.accent : palette.surfaceElevated,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isSelected ? AppColors.accent : palette.surfaceBorder,
+    final isGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+
+    final innerLabel = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? AppColors.accent.withValues(alpha: isGlass ? 0.72 : 1.0)
+            : (isGlass
+                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+                : palette.surfaceElevated),
+        borderRadius: BorderRadius.circular(18),
+        border: isGlass
+            ? null
+            : Border.all(
+                color: isSelected ? AppColors.accent : palette.surfaceBorder,
+              ),
+      ),
+      child: Center(
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected ? Colors.white : palette.textPrimary,
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+            shadows: (isGlass && palette.isDark) ? AppColors.frostedTextShadows : null,
           ),
         ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.white : palette.textSecondary,
-              fontSize: 12,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            ),
+      ),
+    );
+
+    return AnimatedPressable(
+      onTap: () => _selectFilter(index),
+      child: isGlass
+          ? LiquidGlassCard(
+              borderRadius: 18,
+              blurBackdrop: isPinned,
+              includeShadow: false,
+              child: innerLabel,
+            )
+          : innerLabel,
+    );
+  }
+
+  Widget _buildFilterBarContent(BuildContext context, bool isMobile, {required bool isPinned}) {
+    final palette = AppColors.of(context);
+    final isGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final hasActiveFilter = _selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0;
+
+    Widget wrapBatch(Widget child) => isGlass
+        ? LiquidGlassBatch(child: child)
+        : child;
+
+    if (isMobile) {
+      final pillChild = OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: isGlass
+              ? (hasActiveFilter
+                  ? AppColors.accent.withValues(alpha: 0.48)
+                  : Colors.transparent)
+              : (hasActiveFilter
+                  ? AppColors.accent.withValues(alpha: 0.15)
+                  : palette.surfaceElevated),
+          foregroundColor: hasActiveFilter
+              ? (isGlass ? Colors.white : AppColors.accentBright)
+              : palette.textPrimary,
+          side: BorderSide(
+            color: isGlass
+                ? Colors.white.withValues(alpha: 0.22)
+                : (hasActiveFilter ? AppColors.accentMid : palette.surfaceBorder),
           ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        ),
+        icon: Icon(
+          Icons.tune_rounded,
+          size: 15,
+          color: hasActiveFilter
+              ? (isGlass ? Colors.white : AppColors.accentBright)
+              : palette.textSecondary,
+        ),
+        label: Text(
+          hasActiveFilter ? "Filters • Active" : "Filters",
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        ),
+        onPressed: _showMobileFiltersSheet,
+      );
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                _searchController.text.trim().isNotEmpty
+                    ? 'Results for "${_searchController.text.trim()}"'
+                    : _selectedGenre != "All"
+                        ? "$_selectedGenre Titles"
+                        : _selectedFilter == 1
+                            ? "Anime & Animation"
+                            : _selectedFilter == 2
+                                ? "Movies"
+                                : _selectedFilter == 3
+                                    ? "TV Series"
+                                    : "Discover Categories",
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  letterSpacing: -0.2,
+                  shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            isGlass && isPinned
+                ? LiquidGlassCard(
+                    borderRadius: 20,
+                    blurBackdrop: true,
+                    includeShadow: false,
+                    child: pillChild,
+                  )
+                : pillChild,
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 6.0),
+      child: wrapBatch(
+        Row(
+          children: [
+            _buildCategoryChip(0, "All", isPinned: isPinned),
+            const SizedBox(width: 8),
+            _buildCategoryChip(1, "Anime", isPinned: isPinned),
+            const SizedBox(width: 8),
+            _buildCategoryChip(2, "Movies", isPinned: isPinned),
+            const SizedBox(width: 8),
+            _buildCategoryChip(3, "TV Series", isPinned: isPinned),
+            const SizedBox(width: 12),
+            Container(height: 20, width: 1, color: palette.surfaceBorder),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SizedBox(
+                height: 34,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: _genres.map((g) {
+                    final isSel = _selectedGenre == g;
+                    final chipInner = Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isSel
+                            ? AppColors.accent.withValues(alpha: isGlass ? 0.72 : 1.0)
+                            : (isGlass
+                                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+                                : palette.surfaceElevated),
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        border: isGlass
+                            ? null
+                            : Border.all(
+                                color: isSel ? AppColors.accent : palette.surfaceBorder,
+                              ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          g,
+                          style: TextStyle(
+                            color: isSel ? Colors.white : palette.textPrimary,
+                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                            fontSize: 11.5,
+                            shadows: (isGlass && palette.isDark) ? AppColors.frostedTextShadows : null,
+                          ),
+                        ),
+                      ),
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: AnimatedPressable(
+                        onTap: () {
+                          final val = !isSel || g == "All";
+                          setState(() => _selectedGenre = val ? g : "All");
+                          if (val && g != "All") {
+                            _api.search(g).then((res) {
+                              if (mounted) setState(() => _items = res);
+                            });
+                          }
+                        },
+                        child: isGlass
+                            ? LiquidGlassCard(
+                                borderRadius: 18,
+                                blurBackdrop: isPinned,
+                                includeShadow: false,
+                                child: chipInner,
+                              )
+                            : chipInner,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            GlassDropdown<String>(
+              value: _selectedYear,
+              items: _years,
+              labelOf: (y) => y,
+              onChanged: (val) => setState(() => _selectedYear = val),
+            ),
+          ],
         ),
       ),
     );
@@ -1721,7 +1940,9 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Positioned.fill(
               child: ProgressiveBlurScrollRegion(
-                topExtent: topPad + kToolbarHeight + 56,
+                topExtent: _isFilterBarPinned
+                    ? topPad + kToolbarHeight + 104
+                    : topPad + kToolbarHeight + 56,
                 sigma: 18.0,
                 edgeIntensity: 0.085,
                 child: RefreshIndicator(
@@ -1765,135 +1986,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
 
-                  // Category & Genre Filters
+                  // Category & Genre Filters (pinned below header once scrolled past)
                   SliverToBoxAdapter(
-                    child: isMobile
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _searchController.text.trim().isNotEmpty
-                                        ? 'Results for "${_searchController.text.trim()}"'
-                                        : _selectedGenre != "All"
-                                            ? "$_selectedGenre Titles"
-                                            : _selectedFilter == 1
-                                                ? "Anime & Animation"
-                                                : _selectedFilter == 2
-                                                    ? "Movies"
-                                                    : _selectedFilter == 3
-                                                        ? "TV Series"
-                                                        : "Discover Categories",
-                                    style: TextStyle(
-                                      color: palette.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                      letterSpacing: -0.2,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    backgroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                        ? AppColors.accent.withValues(alpha: 0.15)
-                                        : palette.surfaceElevated,
-                                    foregroundColor: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                        ? AppColors.accentBright
-                                        : palette.textPrimary,
-                                    side: BorderSide(
-                                      color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                          ? AppColors.accentMid
-                                          : palette.surfaceBorder,
-                                    ),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  ),
-                                  icon: Icon(
-                                    Icons.tune_rounded,
-                                    size: 15,
-                                    color: (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                        ? AppColors.accentBright
-                                        : palette.textSecondary,
-                                  ),
-                                  label: Text(
-                                    (_selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0)
-                                        ? "Filters • Active"
-                                        : "Filters",
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                                  ),
-                                  onPressed: _showMobileFiltersSheet,
-                                ),
-                              ],
-                            ),
-                          )
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 6.0),
-                            child: Row(
-                              children: [
-                                _buildCategoryChip(0, "All"),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(1, "Anime"),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(2, "Movies"),
-                                const SizedBox(width: 8),
-                                _buildCategoryChip(3, "TV Series"),
-                                const SizedBox(width: 12),
-                                Container(height: 20, width: 1, color: palette.surfaceBorder),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: SizedBox(
-                                    height: 34,
-                                    child: ListView(
-                                      scrollDirection: Axis.horizontal,
-                                      children: _genres.map((g) {
-                                        final isSel = _selectedGenre == g;
-                                        return Padding(
-                                          padding: const EdgeInsets.only(right: 6),
-                                          child: FilterChip(
-                                            showCheckmark: false,
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.circular(AppRadii.pill),
-                                            ),
-                                            side: BorderSide(
-                                              color: isSel ? AppColors.accent : palette.surfaceBorder,
-                                            ),
-                                            label: Text(g),
-                                            selected: isSel,
-                                            selectedColor: AppColors.accent,
-                                            backgroundColor: palette.surfaceElevated,
-                                            labelStyle: TextStyle(
-                                              color: isSel ? Colors.white : palette.textPrimary,
-                                              fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                                              fontSize: 11.5,
-                                            ),
-                                            onSelected: (val) {
-                                              setState(() => _selectedGenre = val ? g : "All");
-                                              if (val && g != "All") {
-                                                _api.search(g).then((res) {
-                                                  if (mounted) setState(() => _items = res);
-                                                });
-                                              }
-                                            },
-                                          ),
-                                        );
-                                      }).toList(),
-                                    ),
-                                  ),
-                                ),
-                                GlassDropdown<String>(
-                                  value: _selectedYear,
-                                  items: _years,
-                                  labelOf: (y) => y,
-                                  onChanged: (val) => setState(() => _selectedYear = val),
-                                ),
-                              ],
-                            ),
-                          ),
+                    child: KeyedSubtree(
+                      key: _filterAnchorKey,
+                      child: Visibility(
+                        visible: !_isFilterBarPinned,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
+                        child: _buildFilterBarContent(context, isMobile, isPinned: false),
+                      ),
+                    ),
                   ),
 
                   // Filtered/Error/Loading or Infinite Lazy Category Shelves
@@ -2065,6 +2169,31 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             ),
+            ),
+
+            if (_isFilterBarPinned)
+              Positioned(
+                top: topPad + kToolbarHeight + 2,
+                left: 0,
+                right: 0,
+                child: _buildFilterBarContent(context, isMobile, isPinned: true),
+              ),
+
+            Positioned(
+              right: 16,
+              bottom: (isMobile ? 96.0 : 84.0) + mq.padding.bottom,
+              child: BackToTopGlassButton(
+                visible: _showBackToTop,
+                onPressed: () {
+                  if (_scrollController.hasClients) {
+                    _scrollController.animateTo(
+                      0,
+                      duration: const Duration(milliseconds: 520),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
+              ),
             ),
 
             // Translucent header controls over single-pass progressive fade blur
@@ -2483,6 +2612,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
+
+                  // Age Rating badge (top right, before tap)
+                  if (buildAgeRatingBadge(item.ageRating) case final ageBadge?)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: ageBadge,
+                    ),
 
                   // Play Button hint
                   Positioned(

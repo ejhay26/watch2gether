@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import '../../constants/theme.dart';
 import '../../models/media_item.dart';
+import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../components/app_skeleton.dart';
 import '../components/liquid_glass.dart';
@@ -17,11 +19,13 @@ class ExploreScreen extends StatefulWidget {
 
 class _ExploreScreenState extends State<ExploreScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   late final FocusNode _focusNode;
   List<MediaItem> _results = [];
   List<MediaItem> _asianBrowseItems = [];
   bool _isLoading = true;
   bool _loadingAsianBrowse = false;
+  bool _showBackToTop = false;
   String _activeFilter = 'All';
   String _lastQuery = '';
 
@@ -31,11 +35,21 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void initState() {
     super.initState();
     _focusNode = widget.searchFocusNode ?? FocusNode();
+    _scrollController.addListener(_onScroll);
     _loadInitialExplore();
+  }
+
+  void _onScroll() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final wantTop = _scrollController.offset > 360;
+    if (wantTop != _showBackToTop) {
+      setState(() => _showBackToTop = wantTop);
+    }
   }
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _searchController.dispose();
     if (widget.searchFocusNode == null) {
       _focusNode.dispose();
@@ -147,9 +161,178 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final items = _filteredResults;
     final mq = MediaQuery.of(context);
     final palette = AppColors.of(context);
+    final isGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
     final screenWidth = mq.size.width;
     final topPad = mq.padding.top;
     final crossAxisCount = screenWidth > 1100 ? 6 : (screenWidth > 750 ? 4 : 3);
+    final headerClearance = topPad + 150.0;
+
+    final Widget searchFieldWidget = Container(
+      decoration: BoxDecoration(
+        color: isGlass ? Colors.transparent : palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: isGlass ? null : Border.all(color: palette.surfaceBorder),
+      ),
+      child: TextField(
+        controller: _searchController,
+        focusNode: _focusNode,
+        style: TextStyle(color: palette.textPrimary, fontSize: 14.5),
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _performSearch(),
+        decoration: InputDecoration(
+          hintText: 'Search movies, series, anime...',
+          hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
+          suffixIcon: _searchController.text.isNotEmpty
+              ? IconButton(
+                  icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
+                  onPressed: () {
+                    _searchController.clear();
+                    _lastQuery = '';
+                    setState(() {});
+                    if (_activeFilter == 'Asian' && _asianBrowseItems.isEmpty) {
+                      _loadAsianBrowseItems();
+                    } else {
+                      _loadInitialExplore();
+                    }
+                  },
+                )
+              : null,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          filled: false,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+    );
+
+    final Widget searchSubmitContent = Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 15),
+      decoration: BoxDecoration(
+        color: AppColors.accent.withValues(alpha: isGlass ? 0.68 : 1.0),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.search_rounded, color: Colors.white, size: 19),
+          SizedBox(width: 6),
+          Text(
+            'Search',
+            style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+
+    final Widget floatingHeaderRow = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: isGlass
+                    ? LiquidGlassCard(
+                        borderRadius: 16,
+                        blurBackdrop: true,
+                        includeShadow: false,
+                        child: searchFieldWidget,
+                      )
+                    : searchFieldWidget,
+              ),
+              const SizedBox(width: 10),
+              AnimatedPressable(
+                pressedScale: 0.94,
+                onTap: _performSearch,
+                child: isGlass
+                    ? LiquidGlassCard(
+                        borderRadius: 16,
+                        blurBackdrop: true,
+                        includeShadow: false,
+                        height: 48,
+                        child: searchSubmitContent,
+                      )
+                    : searchSubmitContent,
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 38,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: _filters.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (ctx, idx) {
+              final f = _filters[idx];
+              final selected = _activeFilter == f;
+              final pillInner = AnimatedContainer(
+                duration: AppMotion.fast,
+                curve: AppMotion.easeOut,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? AppColors.accent.withValues(alpha: isGlass ? 0.72 : 1.0)
+                      : (isGlass ? Colors.transparent : palette.surface),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  border: isGlass
+                      ? null
+                      : Border.all(
+                          color: selected
+                              ? AppColors.accentBright.withValues(alpha: 0.65)
+                              : palette.surfaceBorder,
+                        ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  f,
+                  style: TextStyle(
+                    color: selected ? Colors.white : palette.textPrimary,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    fontSize: 12.5,
+                    shadows: (isGlass && palette.isDark) ? AppColors.frostedTextShadows : null,
+                  ),
+                ),
+              );
+              return AnimatedPressable(
+                onTap: () {
+                  setState(() => _activeFilter = f);
+                  if (f == 'Asian' && _lastQuery.isEmpty && _asianBrowseItems.isEmpty) {
+                    _loadAsianBrowseItems();
+                  }
+                },
+                child: isGlass
+                    ? LiquidGlassCard(
+                        borderRadius: AppRadii.pill,
+                        blurBackdrop: true,
+                        includeShadow: false,
+                        child: pillInner,
+                      )
+                    : pillInner,
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: Text(
+            _lastQuery.isEmpty ? 'Explore Popular' : 'Results for "$_lastQuery"',
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+            ),
+          ),
+        ),
+      ],
+    );
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -157,145 +340,27 @@ class _ExploreScreenState extends State<ExploreScreen> {
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: topPad + 64,
-              sigma: 18.0,
+              topExtent: headerClearance + 14,
+              sigma: 16.0,
               edgeIntensity: 0.08,
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Search Bar with dedicated Submit/Search button
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: palette.surface,
-                        borderRadius: BorderRadius.circular(AppRadii.md),
-                        border: Border.all(color: palette.surfaceBorder),
-                      ),
-                      child: TextField(
-                        controller: _searchController,
-                        focusNode: _focusNode,
-                        style: TextStyle(color: palette.textPrimary, fontSize: 14.5),
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (_) => _performSearch(),
-                        decoration: InputDecoration(
-                          hintText: 'Search movies, series, anime...',
-                          hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
-                          prefixIcon: Icon(Icons.search_rounded, color: palette.iconMuted, size: 20),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _lastQuery = '';
-                                    setState(() {});
-                                    if (_activeFilter == 'Asian' && _asianBrowseItems.isEmpty) {
-                                      _loadAsianBrowseItems();
-                                    } else {
-                                      _loadInitialExplore();
-                                    }
-                                  },
-                                )
-                              : null,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: _performSearch,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.md)),
-                      ),
-                      child: const Icon(Icons.arrow_forward_rounded, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Filter Pills
-            SizedBox(
-              height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: _filters.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (ctx, idx) {
-                  final f = _filters[idx];
-                  final selected = _activeFilter == f;
-                  return AnimatedPressable(
-                    onTap: () {
-                      setState(() => _activeFilter = f);
-                      if (f == 'Asian' && _lastQuery.isEmpty && _asianBrowseItems.isEmpty) {
-                        _loadAsianBrowseItems();
-                      }
-                    },
-                    child: AnimatedContainer(
-                      duration: AppMotion.fast,
-                      curve: AppMotion.easeOut,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: selected ? AppColors.accent : palette.surface,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        border: Border.all(
-                          color: selected ? AppColors.accentBright.withValues(alpha: 0.65) : palette.surfaceBorder,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        f,
-                        style: TextStyle(
-                          color: selected ? Colors.white : palette.textSecondary,
-                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Text(
-                _lastQuery.isEmpty ? 'Explore Popular' : 'Results for "$_lastQuery"',
-                style: TextStyle(color: palette.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-            ),
-
-            // Results Grid
-            Expanded(
               child: _isLoading
-                  ? ExploreGridSkeleton(crossAxisCount: crossAxisCount)
+                  ? ExploreGridSkeleton(
+                      crossAxisCount: crossAxisCount,
+                      padding: EdgeInsets.fromLTRB(16, headerClearance + 4, 16, 110),
+                    )
                   : items.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'No titles found.',
-                            style: TextStyle(color: Colors.white38, fontSize: 14),
+                      ? Center(
+                          child: Padding(
+                            padding: EdgeInsets.only(top: headerClearance),
+                            child: Text(
+                              'No titles found.',
+                              style: TextStyle(color: palette.textMuted, fontSize: 14),
+                            ),
                           ),
                         )
                       : GridView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                          controller: _scrollController,
+                          padding: EdgeInsets.fromLTRB(16, headerClearance + 4, 16, 110),
                           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: crossAxisCount,
                             childAspectRatio: 0.67,
@@ -305,6 +370,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           itemCount: items.length,
                           itemBuilder: (ctx, idx) {
                             final item = items[idx];
+                            final ageBadge = buildAgeRatingBadge(item.ageRating);
                             return GestureDetector(
                               onTap: () => MediaOverviewModal.show(context, item),
                               child: ClipRRect(
@@ -325,6 +391,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                           errorBuilder: (_, __, ___) => const Center(
                                             child: Icon(Icons.movie_rounded, color: Colors.white24, size: 32),
                                           ),
+                                        ),
+                                      if (ageBadge != null)
+                                        Positioned(
+                                          top: 6,
+                                          right: 6,
+                                          child: ageBadge,
                                         ),
                                       Positioned(
                                         left: 0,
@@ -359,9 +431,30 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           },
                         ),
             ),
-          ],
-        ),
-            ),
+          ),
+
+          // Sharp floating search bar + filter pills seated cleanly above progressive scroll blur
+          Positioned(
+            top: topPad,
+            left: 0,
+            right: 0,
+            child: isGlass ? LiquidGlassBatch(child: floatingHeaderRow) : floatingHeaderRow,
+          ),
+
+          Positioned(
+            right: 16,
+            bottom: (screenWidth < 600 ? 96.0 : 84.0) + mq.padding.bottom,
+            child: BackToTopGlassButton(
+              visible: _showBackToTop,
+              onPressed: () {
+                if (_scrollController.hasClients) {
+                  _scrollController.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 520),
+                    curve: Curves.easeOutCubic,
+                  );
+                }
+              },
             ),
           ),
         ],
