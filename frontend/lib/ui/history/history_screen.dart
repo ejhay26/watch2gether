@@ -1,10 +1,12 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/download_model.dart';
 import '../../models/history_model.dart';
 import '../../models/media_item.dart';
+import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/local_store_service.dart';
@@ -252,155 +254,178 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final dlCount = dlSvc?.tasks.length ?? 0;
     final activeDlCount = dlSvc?.activeCount ?? 0;
 
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
+    final headerBar = SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 10, isMobile ? 16 : 24, 8),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.accent.withOpacity(0.24),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.accentBright.withOpacity(0.35)),
+              ),
+              child: Icon(
+                _activeSection == 1 ? Icons.download_for_offline_rounded : Icons.history_rounded,
+                color: palette.accentBright,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _activeSection == 1 ? 'Offline Downloads' : 'History',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.2,
+                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                    ),
+                  ),
+                  Text(
+                    _activeSection == 1
+                        ? '${dlSvc?.completedTasks.length ?? 0} ready offline • ${_formatBytes(dlSvc?.totalDownloadedBytes ?? 0)}'
+                        : 'Saved on this device',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _activeSection == 1
+                          ? palette.accentBright.withOpacity(0.95)
+                          : palette.textSecondary,
+                      fontSize: 12,
+                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_activeSection == 0 && _items.isNotEmpty)
+              IconButton(
+                icon: Icon(Icons.delete_sweep_rounded, color: palette.iconMuted, size: 22),
+                tooltip: 'Clear All History',
+                onPressed: _clearAll,
+              )
+            else if (_activeSection == 1 && activeDlCount > 0 && dlSvc != null)
+              IconButton(
+                icon: Icon(Icons.pause_circle_outline_rounded, color: palette.accentBright, size: 22),
+                tooltip: 'Pause Active Downloads',
+                onPressed: dlSvc.pauseAll,
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final sectionSwitcherInner = Container(
+      padding: const EdgeInsets.all(4),
+      decoration: isFrosted
+          ? buildFrostedSurfaceDecoration(palette, borderRadius: 14)
+          : BoxDecoration(
+              color: palette.surfaceElevated,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.surfaceBorder),
+            ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _activeSection = 0),
+              child: AnimatedContainer(
+                duration: AppMotion.fast,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: _activeSection == 0 ? AppColors.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Watch History',
+                  style: TextStyle(
+                    color: _activeSection == 0 ? Colors.white : palette.textSecondary,
+                    fontWeight: _activeSection == 0 ? FontWeight.bold : FontWeight.w500,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _activeSection = 1),
+              child: AnimatedContainer(
+                duration: AppMotion.fast,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  color: _activeSection == 1 ? AppColors.accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  dlCount > 0 ? 'Downloads ($dlCount)' : 'Downloads',
+                  style: TextStyle(
+                    color: _activeSection == 1 ? Colors.white : palette.textSecondary,
+                    fontWeight: _activeSection == 1 ? FontWeight.bold : FontWeight.w500,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       backgroundColor: palette.background,
       body: Stack(
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: topPad + 68,
-              sigma: 18.0,
-              edgeIntensity: 0.08,
+              topExtent: topPad + 82,
+              sigma: 24.0,
+              edgeIntensity: 0.16,
               child: SafeArea(
                 top: false,
                 bottom: false,
                 child: LiquidGlassBatch(
                   child: RefreshIndicator(
                   onRefresh: _loadHistory,
-                  edgeOffset: topPad + 16,
+                  edgeOffset: topPad + 82,
                   color: palette.accentBright,
                   backgroundColor: palette.surfaceElevated,
                   child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
-                      // Header App Bar
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: topPad + 88),
+                      ),
+
+                      // Top Section Switcher (Watch History | Downloads)
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, topPad + 18, isMobile ? 16 : 24, 8),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.accent.withOpacity(0.24),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: palette.accentBright.withOpacity(0.35)),
-                          ),
-                          child: Icon(
-                            _activeSection == 1 ? Icons.download_for_offline_rounded : Icons.history_rounded,
-                            color: palette.accentBright,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _activeSection == 1 ? 'Offline Downloads' : 'History',
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                              Text(
-                                _activeSection == 1
-                                    ? '${dlSvc?.completedTasks.length ?? 0} ready offline • ${_formatBytes(dlSvc?.totalDownloadedBytes ?? 0)}'
-                                    : 'Saved on this device',
-                                style: TextStyle(
-                                  color: _activeSection == 1
-                                      ? palette.accentBright.withOpacity(0.95)
-                                      : palette.textSecondary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (_activeSection == 0 && _items.isNotEmpty)
-                          IconButton(
-                            icon: Icon(Icons.delete_sweep_rounded, color: palette.iconMuted, size: 22),
-                            tooltip: 'Clear All History',
-                            onPressed: _clearAll,
-                          )
-                        else if (_activeSection == 1 && activeDlCount > 0 && dlSvc != null)
-                          IconButton(
-                            icon: Icon(Icons.pause_circle_outline_rounded, color: palette.accentBright, size: 22),
-                            tooltip: 'Pause Active Downloads',
-                            onPressed: dlSvc.pauseAll,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // Top Section Switcher (Watch History | Downloads)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 4, isMobile ? 16 : 24, 6),
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: palette.surfaceElevated,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: palette.surfaceBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => setState(() => _activeSection = 0),
-                              child: AnimatedContainer(
-                                duration: AppMotion.fast,
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: _activeSection == 0 ? AppColors.accent : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  'Watch History',
-                                  style: TextStyle(
-                                    color: _activeSection == 0 ? Colors.white : palette.textSecondary,
-                                    fontWeight: _activeSection == 0 ? FontWeight.bold : FontWeight.w500,
-                                    fontSize: 12.5,
+                          padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 4, isMobile ? 16 : 24, 6),
+                          child: isFrosted
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: BackdropFilter(
+                                    filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                                    child: sectionSwitcherInner,
                                   ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => setState(() => _activeSection = 1),
-                              child: AnimatedContainer(
-                                duration: AppMotion.fast,
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: _activeSection == 1 ? AppColors.accent : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  dlCount > 0 ? 'Downloads ($dlCount)' : 'Downloads',
-                                  style: TextStyle(
-                                    color: _activeSection == 1 ? Colors.white : palette.textSecondary,
-                                    fontWeight: _activeSection == 1 ? FontWeight.bold : FontWeight.w500,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                                )
+                              : sectionSwitcherInner,
+                        ),
                       ),
-                    ),
-                  ),
-                ),
 
               if (_activeSection == 1)
                 ..._buildDownloadsSlivers(dlSvc, isMobile)
@@ -519,6 +544,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
             ),
           ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: headerBar,
           ),
         ],
       ),
@@ -773,25 +804,45 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget _buildFilterChip(String label, int index) {
     final isSelected = _filterIndex == index;
     final palette = AppColors.of(context);
-    return GestureDetector(
-      onTap: () => setState(() => _filterIndex = index),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.accent : palette.surfaceElevated,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isSelected ? AppColors.accent : palette.surfaceBorder),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : palette.textSecondary,
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          ),
+    final isFrosted = resolveAppSurfaceStyle(context) == UiSurfaceStyle.frosted;
+    final chip = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? AppColors.accent.withValues(alpha: isFrosted ? 0.80 : 1.0)
+            : (isFrosted
+                ? (palette.isDark
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : Colors.white.withValues(alpha: 0.62))
+                : palette.surfaceElevated),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isSelected
+              ? AppColors.accentBright.withValues(alpha: 0.78)
+              : (isFrosted ? palette.glassBorder : palette.surfaceBorder),
         ),
       ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: isSelected ? Colors.white : (isFrosted ? palette.textPrimary : palette.textSecondary),
+          fontSize: 12,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+        ),
+      ),
+    );
+    return GestureDetector(
+      onTap: () => setState(() => _filterIndex = index),
+      child: isFrosted
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                child: chip,
+              ),
+            )
+          : chip,
     );
   }
 

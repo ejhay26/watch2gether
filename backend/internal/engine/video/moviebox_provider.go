@@ -174,6 +174,7 @@ type movieboxDownloadResponse struct {
 
 type movieboxTMDBHint struct {
 	year             int
+	releaseDate      time.Time
 	originCountries  []string
 	originalLanguage string
 }
@@ -314,11 +315,18 @@ func (p *MovieBoxProvider) resolveTMDBHint(ctx context.Context, mediaID string) 
 		dateStr = payload.FirstAirDate
 	}
 	yr := 0
+	var relDate time.Time
 	if len(dateStr) >= 4 {
 		yr, _ = strconv.Atoi(dateStr[:4])
 	}
+	if len(dateStr) >= 10 {
+		if parsed, pErr := time.Parse("2006-01-02", dateStr[:10]); pErr == nil {
+			relDate = parsed
+		}
+	}
 	hint := &movieboxTMDBHint{
 		year:             yr,
+		releaseDate:      relDate,
 		originCountries:  payload.OriginCountry,
 		originalLanguage: strings.ToLower(strings.TrimSpace(payload.OriginalLanguage)),
 	}
@@ -570,6 +578,17 @@ func scoreMovieBoxCandidate(
 			score += 60
 		default:
 			score -= 120
+		}
+	}
+	if hint != nil && !hint.releaseDate.IsZero() && len(item.ReleaseDate) >= 10 {
+		if itemDate, dErr := time.Parse("2006-01-02", item.ReleaseDate[:10]); dErr == nil {
+			days := itemDate.Sub(hint.releaseDate).Hours() / 24.0
+			if days < 0 {
+				days = -days
+			}
+			if days <= 45 {
+				score += 100
+			}
 		}
 	}
 

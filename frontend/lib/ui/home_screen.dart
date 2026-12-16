@@ -1145,6 +1145,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildMeshStatusBadge(BuildContext context, bool isMobile) {
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
+    final palette = AppColors.of(context);
     return Consumer<P2PMeshService>(
       builder: (context, mesh, _) {
         final isConnected = mesh.isConnected;
@@ -1160,60 +1164,75 @@ class _HomeScreenState extends State<HomeScreen> {
           dotColor = Colors.cyanAccent;
           label = isMobile ? "PEER" : "MESH PEER";
         } else {
-          dotColor = AppColors.textMuted;
+          dotColor = palette.textMuted;
           label = isMobile ? "P2P" : "SOVEREIGN P2P";
         }
+
+        final badgeInner = Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 8 : 10,
+            vertical: isMobile ? 5 : 6,
+          ),
+          decoration: BoxDecoration(
+            color: isGlass
+                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+                : (isFrosted
+                    ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
+                    : palette.surfaceElevated.withValues(alpha: 0.85)),
+            borderRadius: BorderRadius.circular(16),
+            border: isGlass
+                ? null
+                : Border.all(
+                    color: isConnected
+                        ? dotColor.withValues(alpha: 0.6)
+                        : (isFrosted
+                            ? (palette.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.85))
+                            : palette.surfaceBorder),
+                    width: 1.0,
+                  ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6.5,
+                height: 6.5,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                  boxShadow: isConnected
+                      ? [
+                          BoxShadow(
+                            color: dotColor.withValues(alpha: 0.8),
+                            blurRadius: 6,
+                            spreadRadius: 1,
+                          ),
+                        ]
+                      : null,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isConnected ? Colors.white : palette.textSecondary,
+                  fontSize: isMobile ? 10 : 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+        );
 
         return AnimatedPressable(
           pressedScale: 0.94,
           onTap: () => _showMeshStatusSheet(context, mesh),
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 8 : 10,
-              vertical: isMobile ? 5 : 6,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceElevated.withValues(alpha: 0.8),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isConnected
-                    ? dotColor.withValues(alpha: 0.6)
-                    : Colors.white.withValues(alpha: 0.12),
-                width: 1.0,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 6.5,
-                  height: 6.5,
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                    boxShadow: isConnected
-                        ? [
-                            BoxShadow(
-                              color: dotColor.withValues(alpha: 0.8),
-                              blurRadius: 6,
-                              spreadRadius: 1,
-                            ),
-                          ]
-                        : null,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: isConnected ? Colors.white : AppColors.textSecondary,
-                    fontSize: isMobile ? 10 : 11,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ],
-            ),
+          child: _wrapFrostedSurface(
+            radius: 16,
+            isGlass: isGlass,
+            isFrosted: isFrosted,
+            child: badgeInner,
           ),
         );
       },
@@ -1777,22 +1796,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildPartyWidget(BuildContext context, bool isMobile) {
     final roomService = Provider.of<RoomService>(context);
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
+    final palette = AppColors.of(context);
 
     if (roomService.isInParty) {
       final code = roomService.currentRoomId ?? "";
       final memberCount = roomService.state?.participants.length ?? 1;
 
-      return InkWell(
+      final activePill = InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => _showActivePartySheet(context, roomService),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF2A2D4A), Color(0xFF1E2135)],
-            ),
+            color: (isGlass || isFrosted)
+                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.42 : 0.72)
+                : AppColors.surfaceElevated,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.accent.withValues(alpha: 0.6), width: 1.2),
+            border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.55), width: 1.1),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1810,17 +1833,23 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 4),
               Text(
                 "Party: $code ($memberCount)",
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: palette.textPrimary,
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                 ),
               ),
               const SizedBox(width: 4),
-              const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textSecondary, size: 16),
+              Icon(Icons.keyboard_arrow_down_rounded, color: palette.textSecondary, size: 16),
             ],
           ),
         ),
+      );
+      return _wrapFrostedSurface(
+        radius: 20,
+        isGlass: isGlass,
+        isFrosted: isFrosted,
+        child: activePill,
       );
     }
 
@@ -1832,16 +1861,40 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    return OutlinedButton.icon(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.accentBright,
-        side: BorderSide(color: AppColors.accentMid.withValues(alpha: 0.65)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    final desktopBtn = InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: _showPartyDialog,
+      child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isGlass
+              ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+              : (isFrosted
+                  ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
+                  : Colors.transparent),
+          borderRadius: BorderRadius.circular(20),
+          border: isGlass
+              ? null
+              : Border.all(color: AppColors.accentMid.withValues(alpha: 0.65)),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 18),
+            SizedBox(width: 7),
+            Text(
+              "Watch Party",
+              style: TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ],
+        ),
       ),
-      icon: const Icon(Icons.group_add_rounded, size: 18),
-      label: const Text("Watch Party", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-      onPressed: _showPartyDialog,
+    );
+    return _wrapFrostedSurface(
+      radius: 20,
+      isGlass: isGlass,
+      isFrosted: isFrosted,
+      child: desktopBtn,
     );
   }
 
@@ -2176,10 +2229,10 @@ class _HomeScreenState extends State<HomeScreen> {
             Positioned.fill(
               child: ProgressiveBlurScrollRegion(
                 topExtent: _isFilterBarPinned
-                    ? topPad + kToolbarHeight + 62
+                    ? topPad + kToolbarHeight + 76
                     : topPad + kToolbarHeight + 8,
                 sigma: 28.0,
-                edgeIntensity: 0.16,
+                edgeIntensity: _isFilterBarPinned ? 0.22 : 0.16,
                 child: RefreshIndicator(
                   color: AppColors.accentBright,
                   backgroundColor: palette.surfaceElevated,
@@ -2411,23 +2464,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 top: topPad + kToolbarHeight,
                 left: 0,
                 right: 0,
-                child: ClipRect(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: palette.background.withValues(alpha: palette.isDark ? 0.74 : 0.80),
-                        border: Border(
-                          bottom: BorderSide(
-                            color: Colors.white.withValues(alpha: palette.isDark ? 0.08 : 0.42),
-                            width: 0.6,
-                          ),
-                        ),
-                      ),
-                      child: _buildFilterBarContent(context, isMobile, isPinned: true),
-                    ),
-                  ),
-                ),
+                child: _buildFilterBarContent(context, isMobile, isPinned: true),
               ),
 
             Positioned(
@@ -2534,15 +2571,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         Consumer<LocalStoreService>(
                           builder: (context, localStore, _) {
                             final uname = localStore.username;
-                            return InkWell(
+                            final styleMode = resolveAppSurfaceStyle(context);
+                            final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
+                            final isFrosted = styleMode == UiSurfaceStyle.frosted;
+                            final profilePill = InkWell(
                               borderRadius: BorderRadius.circular(20),
                               onTap: () => ProfileNameModal.show(context),
                               child: Container(
                                 padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 6),
                                 decoration: BoxDecoration(
-                                  color: palette.surfaceElevated.withValues(alpha: 0.84),
+                                  color: isGlass
+                                      ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+                                      : (isFrosted
+                                          ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
+                                          : palette.surfaceElevated.withValues(alpha: 0.84)),
                                   borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: palette.surfaceBorder),
+                                  border: isGlass
+                                      ? null
+                                      : Border.all(
+                                          color: isFrosted
+                                              ? (palette.isDark
+                                                  ? Colors.white.withValues(alpha: 0.16)
+                                                  : Colors.white.withValues(alpha: 0.85))
+                                              : palette.surfaceBorder,
+                                        ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -2565,6 +2617,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ),
                               ),
+                            );
+                            return _wrapFrostedSurface(
+                              radius: 20,
+                              isGlass: isGlass,
+                              isFrosted: isFrosted,
+                              child: profilePill,
                             );
                           },
                         ),

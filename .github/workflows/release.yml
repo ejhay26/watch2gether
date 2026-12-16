@@ -497,17 +497,35 @@ jobs:
       - name: Generate Multiplatform Release Notes Body
         run: |
           python3 -c '
-          import os, sys
-          tag = os.environ.get("TAG", "v1.0.7")
-          repo = os.environ.get("REPO", "ejhay26/watch2gether")
-          body = f"""### What'\''s Changed in {tag}
-          - **Volume Boost & Multi-Band Equalizer + Surround Virtualizer**: Pre-amp volume boost up to 250%, bass/mid/treble sliders, Cinema/Wide/Headphone 3D/Concert surround presets, and 10/15-band graphic EQ using iOS-style sliders.
-          - **macOS 12 Monterey Fixes & Styled Drag-to-Applications DMG**: Bundled universal Go companion binary (`arm64` + `x86_64`), Metal/VideoToolbox hardware acceleration support, working always-on-top mini-player toggle, crisp light-mode nav pill & header fade, and branded DMG installer artwork.
-          - **Detached Desktop Floating Window & Single-Step Fullscreen**: True secondary floating player window with always-on-top control, native macOS fullscreen Space animation, and single-step Windows fullscreen swap.
-          - **Liquid Glass GPU Optimization & Age Ratings**: Shader dispersion trimmed for faster frame pacing, scrollable card separation, sticky home filter bar, and TMDB age-rating badges on posters.
-          - **Bundled Go Companion Engine & Accountless Watch Party**: Embedded Go Fiber scraper/proxy server with hot-reload `sources.json`, AES-encrypted Supabase Realtime + LAN P2P mesh sync, external subtitle proxy, PiP, and DLNA TV casting.
+          import os, re, subprocess
+          tag = os.environ.get("TAG", "v1.1.63").strip()
+          repo = os.environ.get("REPO", "ejhay26/watch2gether").strip()
 
-          ### Direct Application Downloads
+          notes_section = ""
+          if os.path.isfile("CHANGELOG.md"):
+              with open("CHANGELOG.md", "r", encoding="utf-8") as cf:
+                  ch_text = cf.read()
+              pattern = rf"(?ms)^##\s+{re.escape(tag)}\s*\n(.*?)(?=^##\s+v?\d|\Z)"
+              m = re.search(pattern, ch_text)
+              if m:
+                  notes_section = m.group(1).strip()
+
+          if not notes_section:
+              try:
+                  prev_tag = subprocess.check_output(
+                      ["git", "describe", "--tags", "--abbrev=0", f"{tag}^"],
+                      text=True, stderr=subprocess.DEVNULL
+                  ).strip()
+                  rng = f"{prev_tag}..{tag}"
+              except Exception:
+                  rng = "-n 12"
+              cmd = ["git", "log", "--pretty=format:- %s"] + ([rng] if ".." in rng else ["-n", "12"])
+              try:
+                  notes_section = subprocess.check_output(cmd, text=True).strip()
+              except Exception:
+                  notes_section = "- Multiplatform stability and streaming improvements."
+
+          downloads_block = f"""### Direct Application Downloads
 
           | Platform | Target Architecture | Direct Download Link | Format |
           |:---:|:---|:---|:---:|
@@ -519,10 +537,10 @@ jobs:
           | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linux/linux-original.svg" width="20" height="20" alt="Linux" /> | All Linux Distros (x86_64 AppImage) | [Download Linux Standalone AppImage](https://github.com/{repo}/releases/download/{tag}/watch2gether-linux-x86_64.AppImage) | `.AppImage` |
           | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/debian/debian-original.svg" width="20" height="20" alt="Debian" /> | Debian / Ubuntu 20.04+ (amd64) | [Download Debian/Ubuntu Package](https://github.com/{repo}/releases/download/{tag}/watch2gether-linux-amd64.deb) | `.deb` |
           """
-          # Strip leading indentation from multiline docstring
-          clean_lines = [line.strip() for line in body.split("\n")]
+          clean_dl = "\n".join(line.strip() for line in downloads_block.split("\n")).strip()
+          full_body = f"### What'\''s Changed in {tag}\n{notes_section}\n\n{clean_dl}\n"
           with open("release_notes.md", "w", encoding="utf-8") as f:
-              f.write("\n".join(clean_lines))
+              f.write(full_body)
           '
         env:
           TAG: ${{ steps.vars.outputs.tag }}

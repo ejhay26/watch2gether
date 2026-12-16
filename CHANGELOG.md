@@ -1,0 +1,9 @@
+# JakiFlix Changelog
+
+## v1.1.63
+- **Obsession (2026) & Source Accuracy**: Fixed Castle API `movieType` (`2=Movies`, `1=TV shows`), Unix millisecond `publishTime` parsing, TMDB synopsis/release-date disambiguation, and FlixHQ/MovieBox year + media-type filtering so *Obsession (2026)* resolves the actual 2026 horror film instead of older homonyms or series.
+- **Seamless Quality Switching & Live Resolution**: Changing video quality mid-stream preserves exact playback progress without restarting at `00:00`, switches adaptive HLS video tracks natively without reloading, and immediately displays the real decoded stream resolution (e.g., `1080p HD`, `720p HD`).
+- **Seamless Home & Pinned Page Headers**: Removed the opaque dark pinned bar under Home *Discover Categories* so it rides smoothly inside the single progressive blur fade, and pinned *Settings* and *History* page titles sharply above the scroll blur.
+- **Full Frosted Glass UI & Redesigned Toast**: Extended real frosted `BackdropFilter` surfaces across dialogs, bottom sheets, *Player Settings*, *Explore* search bar/button, *History* controls, and standalone header pills (without double-frosting nested elements), and redesigned `AppToast` to match JakiFlix's dark-magenta Apple aesthetic.
+- **In-App Updater Changelog & Release Refresh**: Fixed stale release notes in the in-app updater by dynamically sourcing per-version changelogs from `CHANGELOG.md` and refreshing `v1.1.63` release assets.
+- **Subtitles, Audio Subpages & Viewing Experience**: Added Stremio + Wyzie subtitle fetching with instant cue sync and `C` toggle keybind, Apple-style Audio tab subpages (Volume Boost, Tone, Surround, Multi-Band EQ), pinch-zoom snap detents (`1.0x`, `Fit Screen`, `1.5x`), default intimate-content safety toggle, and endless dynamic Home discovery categories.

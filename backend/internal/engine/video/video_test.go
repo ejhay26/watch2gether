@@ -345,11 +345,45 @@ func TestStrictYearDisambiguationAndNonIndianTrackSelection(t *testing.T) {
 		t.Errorf("expected MovieBox to match 2026 Obsession, got ok=%v", ok)
 	}
 
-	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "c1", Title: "Obsession", MovieType: 1, PublishTime: "1976-01-01"}, "Obsession", 2026, true); sc > 0 {
+	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "c1", Title: "Obsession", MovieType: 2, MovieTypeName: "Movies", PublishTime: "1976-01-01"}, "Obsession", 2026, true); sc > 0 {
 		t.Errorf("expected Castle to reject 1976 Obsession for expectedYear=2026, got score=%d", sc)
 	}
-	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "c2", Title: "Obsession", MovieType: 1, PublishTime: "2026-03-01"}, "Obsession", 2026, true); sc <= 0 {
-		t.Errorf("expected positive Castle score for 2026 Obsession, got score=%d", sc)
+	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "c2", Title: "Obsession", MovieType: 2, MovieTypeName: "Movies", PublishTime: "1778839200000"}, "Obsession", 2026, true); sc <= 0 {
+		t.Errorf("expected positive Castle score for 2026 Obsession Unix ms publishTime, got score=%d", sc)
+	}
+	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "tv2023", Title: "Obsession", MovieType: 1, MovieTypeName: "TV shows", PublishTime: "1681344000000"}, "Obsession", 0, true); sc > 0 {
+		t.Errorf("expected Castle to reject TV series Obsession (movieType=1) when searching for a movie, got score=%d", sc)
+	}
+
+	// Disambiguate two 2026 "Obsession" movies using TMDB synopsis + release date
+	obsession2026Hint := &castleTMDBHint{
+		year:             2026,
+		originalLanguage: "en",
+		originCountries:  []string{"US"},
+		overview:         `After breaking the mysterious "One Wish Willow" to win his crush's heart, a hopeless romantic discovers dark desires.`,
+	}
+	willowScore := scoreCastleRowWithHint(castleSearchRow{
+		ID:                "9834922280326911",
+		Title:             "Obsession",
+		MovieType:         2,
+		MovieTypeName:     "Movies",
+		PublishTime:       "1778839200000",
+		BriefIntroduction: `After breaking the mysterious "One Wish Willow" to win his crush's heart, a hopeless romantic gets what he asked for.`,
+		Countries:         []string{"United States"},
+		Languages:         []string{"Hindi", "English"},
+	}, "Obsession", obsession2026Hint, 2026, true)
+	wrongDetScore := scoreCastleRowWithHint(castleSearchRow{
+		ID:                "10244630033874517",
+		Title:             "Obsession",
+		MovieType:         2,
+		MovieTypeName:     "Movies",
+		PublishTime:       "1782208800000",
+		BriefIntroduction: "Set in fictional Detroit 1984, a rookie police officer uses unorthodox methods to track down a ritualistic serial killer.",
+		Countries:         []string{"United States"},
+		Languages:         []string{"Hindi"},
+	}, "Obsession", obsession2026Hint, 2026, true)
+	if willowScore <= wrongDetScore {
+		t.Errorf("expected Curry Barker One Wish Willow (%d) to outscore unrelated 2026 movie (%d)", willowScore, wrongDetScore)
 	}
 
 	hindiAndEn := []castleTrack{
@@ -369,5 +403,33 @@ func TestStrictYearDisambiguationAndNonIndianTrackSelection(t *testing.T) {
 	}
 	if id, _, ok := pickCastleTrackWithOrigin(hindiOnly, "", "hi"); !ok || id != "1002" {
 		t.Errorf("expected Hindi track allowed when originalLanguage=hi, got (%q, %v)", id, ok)
+	}
+}
+
+func TestObsession2026AllProviders(t *testing.T) {
+	ve := NewVideoEngine(nil)
+	ctx := context.Background()
+
+	castleRes, err := ve.castleProvider.SearchAndResolve(ctx, "tmdb-movie-1339713", "Obsession", 1, 1, "")
+	if err != nil {
+		t.Fatalf("Castle Obsession 2026 error: %v", err)
+	}
+	verifyResolvedStream(t, castleRes, "Obsession (2026) Castle")
+	if strings.Contains(castleRes.Sources[0].URL, "244643574") {
+		t.Fatalf("Castle returned the 2023 Netflix series 244643574 instead of 2026 Obsession film: %s", castleRes.Sources[0].URL)
+	}
+
+	mbRes, err := ve.movieboxProvider.SearchAndResolve(ctx, "tmdb-movie-1339713", "Obsession", 0, 0, "", false)
+	if err != nil {
+		t.Logf("MovieBox Obsession 2026 notice: %v", err)
+	} else {
+		verifyResolvedStream(t, mbRes, "Obsession (2026) MovieBox")
+	}
+
+	flixRes := ve.featureProvider.ScrapeFlixHQWithHint(ctx, "Obsession", 2026, true)
+	if flixRes != nil && len(flixRes.Sources) > 0 {
+		verifyResolvedStream(t, flixRes, "Obsession (2026) FlixHQ")
+	} else {
+		t.Logf("FlixHQ Obsession 2026 notice: nil/empty (correctly skipped 2019 mismatch if 2026 mirror offline)")
 	}
 }

@@ -39,6 +39,17 @@ import '../components/floating_mini_player.dart';
 import '../components/liquid_glass.dart';
 
 class PlayerScreen extends StatefulWidget {
+  /// Formats a decoded video frame height (e.g. `1080`, `720`) into a clean display badge.
+  static String formatResolutionHeight(int height) {
+    if (height >= 2000) return '2160p 4K';
+    if (height >= 1350) return '1440p QHD';
+    if (height >= 960) return '1080p HD';
+    if (height >= 640) return '720p HD';
+    if (height >= 420) return '480p SD';
+    if (height >= 280) return '360p SD';
+    return '${height}p';
+  }
+
   final String title;
   final String? subtitle;
   final String streamUrl;
@@ -201,6 +212,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
   String? _currentRoomCode;
   String _currentQuality = 'Auto';
+  int? _detectedVideoHeight;
   String _currentAudioTrack = 'Default';
   String _currentSubtitleTrack = 'Off';
   List<String> _availableAudioTracks = [];
@@ -336,6 +348,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _player = widget.existingPlayer!;
       _controller = widget.existingController!;
       _playbackSpeed = _player.state.rate;
+      _onVideoHeightDetected(_player.state.height ?? _player.state.track.video.h);
     } else {
       final hwEnabled = _settingsService?.hardwareAccel ?? true;
       _player = Player();
@@ -442,6 +455,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
 
     _player.stream.position.listen((pos) {
+      if (_isSwitchingSource) return;
       if (pos > Duration.zero) {
         _bufferingWatchdog?.cancel();
         _hasPlayedCurrentSource = true;
@@ -502,8 +516,19 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _player.stream.tracks.listen((tracks) {
       if (mounted) {
+        _onVideoHeightDetected(_player.state.track.video.h ?? _player.state.height);
         _refreshAudioTracks();
         _refreshQualityOptions();
+      }
+    });
+    _player.stream.track.listen((track) {
+      if (mounted) {
+        _onVideoHeightDetected(track.video.h ?? _player.state.height);
+      }
+    });
+    _player.stream.height.listen((h) {
+      if (mounted) {
+        _onVideoHeightDetected(h);
       }
     });
     _refreshQualityOptions();
@@ -638,7 +663,36 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (_) {}
   }
 
-  Future<void> _openMedia(String url, {Map<String, String>? headers, bool play = true}) async {
+  void _onVideoHeightDetected(int? height) {
+    if (!mounted || height == null || height < 144) return;
+    if (_detectedVideoHeight != height) {
+      setState(() => _detectedVideoHeight = height);
+    }
+  }
+
+  String? get _actualPlayingQualityLabel {
+    final h = _detectedVideoHeight;
+    if (h == null || h < 144) return null;
+    return PlayerScreen.formatResolutionHeight(h);
+  }
+
+  String get _effectiveQualityDisplay {
+    final actual = _actualPlayingQualityLabel;
+    if (actual == null) return _currentQuality;
+    final lower = _currentQuality.toLowerCase().trim();
+    if (lower.isEmpty || lower == 'best' || lower == 'hls' || lower.startsWith('auto')) {
+      return lower.startsWith('auto') ? 'Auto ($actual)' : actual;
+    }
+    return _currentQuality;
+  }
+
+  Future<void> _openMedia(
+    String url, {
+    Map<String, String>? headers,
+    bool play = true,
+    Duration? start,
+    bool stopFirst = true,
+  }) async {
     if (!_isPlayableMediaUrl(url)) {
       if (mounted) {
         AppToast.show(
@@ -651,9 +705,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     _bufferingWatchdog?.cancel();
     _hasPlayedCurrentSource = false;
+    if (_detectedVideoHeight != null) {
+      setState(() => _detectedVideoHeight = null);
+    }
     await _configureNativePlayer();
-    await _player.stop();
-    await _player.open(Media(url, httpHeaders: headers), play: play);
+    if (stopFirst) {
+      await _player.stop();
+    }
+    await _player.open(
+      Media(
+        url,
+        httpHeaders: headers,
+        start: (start != null && start > Duration.zero) ? start : null,
+      ),
+      play: play,
+    );
+    _onVideoHeightDetected(_player.state.height ?? _player.state.track.video.h);
     await _syncPlayerEffectiveVolume();
     await _applySubtitleDelay(_settingsService?.subtitleDelaySeconds ?? 0.0);
 
@@ -828,25 +895,40 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _isSwitchingSource = true;
     try {
-      await _openMedia(url, headers: headers, play: wasPlaying);
+      await _openMedia(
+        url,
+        headers: headers,
+        play: wasPlaying,
+        start: savedPos > Duration.zero ? savedPos : null,
+        stopFirst: false,
+      );
       if (!mounted) return;
 
-      // Wait briefly for new media header/duration so seek lands accurately on mobile & desktop
-      if (_player.state.duration == Duration.zero) {
-        final completer = Completer<void>();
-        late StreamSubscription<Duration> sub;
-        sub = _player.stream.duration.listen((dur) {
-          if (dur > Duration.zero && !completer.isCompleted) {
-            completer.complete();
-          }
-        });
-        await completer.future.timeout(const Duration(seconds: 4), onTimeout: () {});
-        await sub.cancel();
-      }
+      // Wait for the newly opened stream to initialize/decode so a fallback seek cannot hit stale duration.
+      final readyCompleter = Completer<void>();
+      late StreamSubscription<bool> bufSub;
+      late StreamSubscription<Duration> posSub;
+      bufSub = _player.stream.buffering.listen((buffering) {
+        if (!buffering && _player.state.duration > Duration.zero && !readyCompleter.isCompleted) {
+          readyCompleter.complete();
+        }
+      });
+      posSub = _player.stream.position.listen((pos) {
+        if (pos > Duration.zero && !readyCompleter.isCompleted) {
+          readyCompleter.complete();
+        }
+      });
+      await readyCompleter.future.timeout(const Duration(seconds: 4), onTimeout: () {});
+      await bufSub.cancel();
+      await posSub.cancel();
       if (!mounted) return;
 
-      if (savedPos > Duration.zero) {
-        await _player.seek(savedPos);
+      if (savedPos > const Duration(seconds: 2)) {
+        final actualPos = _player.state.position;
+        if ((actualPos - savedPos).abs() > const Duration(seconds: 3)) {
+          await _player.seek(savedPos);
+        }
+        _lastKnownPlaybackPosition = savedPos;
       }
       if ((savedSpeed - 1.0).abs() > 0.01) {
         await _player.setRate(savedSpeed);
@@ -930,6 +1012,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           ? _resolvedQualityOptions
           : (_currentStreamResult?.sources ?? []),
       currentQuality: _currentQuality,
+      actualPlayingQuality: _actualPlayingQualityLabel,
       availableSubtitles: _availableSubtitles,
       currentSubtitle: _currentSubtitleTrack,
       availableAudioTracks: _availableAudioTracks,
@@ -3921,7 +4004,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              _isOffline ? 'Offline Ready' : _currentQuality,
+                              _isOffline ? 'Offline Ready' : _effectiveQualityDisplay,
                               style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
                             ),
                           ),

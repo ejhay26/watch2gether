@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -28,6 +29,7 @@ class PlayerSettingsModal extends StatefulWidget {
   final Server? currentServer;
   final List<StreamSource> sources;
   final String currentQuality;
+  final String? actualPlayingQuality;
   final List<String> availableSubtitles;
   final String currentSubtitle;
   final List<String> availableAudioTracks;
@@ -55,6 +57,7 @@ class PlayerSettingsModal extends StatefulWidget {
     required this.currentServer,
     required this.sources,
     required this.currentQuality,
+    this.actualPlayingQuality,
     required this.availableSubtitles,
     required this.currentSubtitle,
     required this.availableAudioTracks,
@@ -257,7 +260,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       ),
     );
 
-    if (useLiquidGlass && widget.isBottomSheet) {
+    if ((useLiquidGlass || styleMode == UiSurfaceStyle.frosted) && widget.isBottomSheet) {
       return SizedBox(
         width: double.infinity,
         child: modalBody,
@@ -273,6 +276,33 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           borderRadius: 20,
           blurBackdrop: true,
           child: modalBody,
+        ),
+      );
+    }
+
+    if (styleMode == UiSurfaceStyle.frosted) {
+      return ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
+          child: Container(
+            width: widget.isDrawer ? double.infinity : 410,
+            height: widget.isDrawer ? double.infinity : null,
+            constraints: widget.isDrawer ? null : const BoxConstraints(maxHeight: 560),
+            decoration: BoxDecoration(
+              color: const Color(0xB3140A1A),
+              borderRadius: radius,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.52),
+                  blurRadius: 28,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: modalBody,
+          ),
         ),
       );
     }
@@ -704,9 +734,37 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
   // --- Quality Tab ---
   Widget _buildQualityTab() {
     final sources = widget.sources;
+    final actualQ = widget.actualPlayingQuality?.trim();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (actualQ != null && actualQ.isNotEmpty) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.accent.withValues(alpha: 0.24),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.high_quality_rounded, color: AppColors.accentBright, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Active Stream: $actualQ',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (sources.isEmpty)
           Container(
             padding: const EdgeInsets.all(14),
@@ -714,9 +772,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               color: Colors.white.withValues(alpha: 0.04),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text(
-              'Auto (Adaptive bitrate stream)',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
+            child: Text(
+              actualQ != null && actualQ.isNotEmpty
+                  ? 'Auto ($actualQ)'
+                  : 'Auto (Adaptive bitrate stream)',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
           )
         else
@@ -724,6 +784,12 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             final isSelected = src.quality == widget.currentQuality ||
                 (sources.length == 1 && widget.currentQuality.isNotEmpty);
             final lower = src.quality.toLowerCase();
+            final String displayLabel = (isSelected &&
+                    lower.startsWith('auto') &&
+                    actualQ != null &&
+                    actualQ.isNotEmpty)
+                ? 'Auto ($actualQ)'
+                : src.quality;
             final String? badge = lower.contains('480') || lower.contains('360') || lower.contains('low')
                 ? 'Data Saver'
                 : (lower.startsWith('auto') ? 'Adaptive' : (lower.contains('2160') || lower.contains('4k') ? '4K' : null));
@@ -745,7 +811,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     children: [
                       Flexible(
                         child: Text(
-                          src.quality,
+                          displayLabel,
                           style: TextStyle(
                             color: isSelected ? Colors.white : Colors.white70,
                             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,

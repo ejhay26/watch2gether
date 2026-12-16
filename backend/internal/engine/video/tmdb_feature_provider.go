@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -132,9 +133,83 @@ func cleanSymbols(s string) string {
 	return strings.Join(words, " ")
 }
 
+type tmdbFeatureMeta struct {
+	expectedYear int
+	isMovie      bool
+	altTitles    []string
+}
+
+func (p *TMDBFeatureProvider) resolveTMDBMeta(ctx context.Context, mediaID string) (int, bool, []string) {
+	idLower := strings.ToLower(strings.TrimSpace(mediaID))
+	isMovie := !strings.Contains(idLower, "-tv-") && !strings.HasPrefix(idLower, "anime-")
+	if !strings.HasPrefix(idLower, "tmdb-") || len(p.apiKeys) == 0 {
+		return 0, isMovie, nil
+	}
+	parts := strings.Split(strings.TrimSpace(mediaID), "-")
+	if len(parts) < 3 {
+		return 0, isMovie, nil
+	}
+	mType := parts[1]
+	tmdbID := parts[2]
+	cacheKey := "tmdbmeta:" + mType + ":" + tmdbID
+	if cached, ok := p.cache.Load(cacheKey); ok {
+		if m, valid := cached.(tmdbFeatureMeta); valid {
+			return m.expectedYear, m.isMovie, m.altTitles
+		}
+	}
+
+	hCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	endpoint := fmt.Sprintf("https://api.themoviedb.org/3/%s/%s?api_key=%s", mType, tmdbID, p.apiKeys[0])
+	req, err := http.NewRequestWithContext(hCtx, "GET", endpoint, nil)
+	if err != nil {
+		return 0, isMovie, nil
+	}
+	resp, err := p.client.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return 0, isMovie, nil
+	}
+	defer resp.Body.Close()
+
+	var raw struct {
+		Title         string `json:"title"`
+		Name          string `json:"name"`
+		OriginalTitle string `json:"original_title"`
+		OriginalName  string `json:"original_name"`
+		ReleaseDate   string `json:"release_date"`
+		FirstAirDate  string `json:"first_air_date"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&raw) != nil {
+		return 0, isMovie, nil
+	}
+	dateStr := raw.ReleaseDate
+	if dateStr == "" {
+		dateStr = raw.FirstAirDate
+	}
+	yr := 0
+	if len(dateStr) >= 4 {
+		yr, _ = strconv.Atoi(dateStr[:4])
+	}
+	meta := tmdbFeatureMeta{
+		expectedYear: yr,
+		isMovie:      mType == "movie",
+		altTitles:    []string{raw.Title, raw.Name, raw.OriginalTitle, raw.OriginalName},
+	}
+	p.cache.Store(cacheKey, meta)
+	return meta.expectedYear, meta.isMovie, meta.altTitles
+}
+
 // ScrapeFlixHQ searches flixhq.ws and extracts multi-server streams (Vidmoly, VidSrc, etc.) and subtitles
 func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle string) *model.StreamResult {
-	cacheKey := strings.ToLower(strings.TrimSpace(cleanTitle))
+	return p.ScrapeFlixHQWithHint(ctx, cleanTitle, 0, true)
+}
+
+// ScrapeFlixHQWithHint searches flixhq.ws while filtering by media type (movie vs series) and expected release year.
+func (p *TMDBFeatureProvider) ScrapeFlixHQWithHint(ctx context.Context, cleanTitle string, expectedYear int, isMovie bool) *model.StreamResult {
+	cacheKey := fmt.Sprintf("%s|%d|%v", strings.ToLower(strings.TrimSpace(cleanTitle)), expectedYear, isMovie)
 	if cached, ok := p.cache.Load(cacheKey); ok {
 		if res, valid := cached.(*model.StreamResult); valid && res != nil {
 			return res
@@ -235,6 +310,13 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 	}
 	var scored []scoredLink
 	for _, link := range candidateLinks {
+		linkLower := strings.ToLower(link)
+		if isMovie && strings.Contains(linkLower, "/series/") {
+			continue
+		}
+		if !isMovie && strings.Contains(linkLower, "/movie/") {
+			continue
+		}
 		slug := extractFlixHQSlug(link)
 		if slug == "" {
 			continue
@@ -347,6 +429,26 @@ func (p *TMDBFeatureProvider) ScrapeFlixHQ(ctx context.Context, cleanTitle strin
 		bodyPage, _ := io.ReadAll(respPage.Body)
 		respPage.Body.Close()
 		pageHTML := string(bodyPage)
+
+		if expectedYear > 0 {
+			reTitleYr := regexp.MustCompile(`<title>[^<]*\((\d{4})\)`)
+			reRelYr := regexp.MustCompile(`(?i)released?[^0-9]{0,40}((?:19|20)\d\d)`)
+			pageYr := 0
+			if mYr := reTitleYr.FindStringSubmatch(pageHTML); len(mYr) >= 2 {
+				pageYr, _ = strconv.Atoi(mYr[1])
+			} else if mRel := reRelYr.FindStringSubmatch(pageHTML); len(mRel) >= 2 {
+				pageYr, _ = strconv.Atoi(mRel[1])
+			}
+			if pageYr > 0 {
+				diff := pageYr - expectedYear
+				if diff < 0 {
+					diff = -diff
+				}
+				if isMovie && diff >= 2 {
+					continue
+				}
+			}
+		}
 
 		reAjax := regexp.MustCompile(`/ajax/ajax\.php\?(?:vds|vdkz)=([a-zA-Z0-9+/=]+)`)
 		ajaxMatches := reAjax.FindStringSubmatch(pageHTML)
@@ -545,8 +647,10 @@ func (p *TMDBFeatureProvider) ResolveFeatureStream(ctx context.Context, mediaID 
 		displayTitle = "Feature"
 	}
 
+	expectedYear, isMovie, altTitles := p.resolveTMDBMeta(ctx, mediaID)
+
 	// 1. Try FlixHQ Real Multi-Source Scraper (Vidmoly Master HLS)
-	flixRes := p.ScrapeFlixHQ(ctx, displayTitle)
+	flixRes := p.ScrapeFlixHQWithHint(ctx, displayTitle, expectedYear, isMovie)
 	if flixRes != nil && len(flixRes.Sources) > 0 {
 		return flixRes, nil
 	}
@@ -555,47 +659,24 @@ func (p *TMDBFeatureProvider) ResolveFeatureStream(ctx context.Context, mediaID 
 	reYear := regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
 	titleWithoutYear := strings.TrimSpace(reYear.ReplaceAllString(displayTitle, ""))
 	if titleWithoutYear != "" && titleWithoutYear != displayTitle {
-		if res := p.ScrapeFlixHQ(ctx, titleWithoutYear); res != nil && len(res.Sources) > 0 {
+		if res := p.ScrapeFlixHQWithHint(ctx, titleWithoutYear, expectedYear, isMovie); res != nil && len(res.Sources) > 0 {
 			return res, nil
 		}
 	}
 
-	// 1c. If mediaID has tmdb-movie-XXX or tmdb-tv-XXX, look up TMDB for alternative/original titles
-	if strings.Contains(mediaID, "tmdb-") && len(p.apiKeys) > 0 {
-		parts := strings.Split(mediaID, "-")
-		if len(parts) >= 3 {
-			mType := parts[1]
-			tmdbID := parts[2]
-			apiKey := p.apiKeys[0]
-			endpoint := fmt.Sprintf("https://api.themoviedb.org/3/%s/%s?api_key=%s", mType, tmdbID, apiKey)
-			req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
-			if err == nil {
-				resp, err := p.client.Do(req)
-				if err == nil && resp.StatusCode == http.StatusOK {
-					defer resp.Body.Close()
-					var raw struct {
-						Title         string `json:"title"`
-						Name          string `json:"name"`
-						OriginalTitle string `json:"original_title"`
-						OriginalName  string `json:"original_name"`
-					}
-					if json.NewDecoder(resp.Body).Decode(&raw) == nil {
-						log.Printf("[TMDB-RESOLVE] Raw Title=%q, Name=%q, OrigTitle=%q, OrigName=%q", raw.Title, raw.Name, raw.OriginalTitle, raw.OriginalName)
-						altTitles := []string{raw.Title, raw.Name, raw.OriginalTitle, raw.OriginalName}
-						for _, alt := range altTitles {
-							alt = strings.TrimSpace(alt)
-							if alt != "" && !strings.EqualFold(alt, displayTitle) {
-								if res := p.ScrapeFlixHQ(ctx, alt); res != nil && len(res.Sources) > 0 {
-									return res, nil
-								}
-								altClean := strings.TrimSpace(reYear.ReplaceAllString(alt, ""))
-								if altClean != "" && altClean != alt {
-									if res := p.ScrapeFlixHQ(ctx, altClean); res != nil && len(res.Sources) > 0 {
-										return res, nil
-									}
-								}
-							}
-						}
+	// 1c. Retry using alternative/original TMDB titles with year & media type hints
+	if len(altTitles) > 0 {
+		log.Printf("[TMDB-RESOLVE] AltTitles=%v Year=%d Movie=%v", altTitles, expectedYear, isMovie)
+		for _, alt := range altTitles {
+			alt = strings.TrimSpace(alt)
+			if alt != "" && !strings.EqualFold(alt, displayTitle) {
+				if res := p.ScrapeFlixHQWithHint(ctx, alt, expectedYear, isMovie); res != nil && len(res.Sources) > 0 {
+					return res, nil
+				}
+				altClean := strings.TrimSpace(reYear.ReplaceAllString(alt, ""))
+				if altClean != "" && altClean != alt {
+					if res := p.ScrapeFlixHQWithHint(ctx, altClean, expectedYear, isMovie); res != nil && len(res.Sources) > 0 {
+						return res, nil
 					}
 				}
 			}

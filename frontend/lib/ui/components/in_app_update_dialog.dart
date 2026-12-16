@@ -145,7 +145,16 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (notes.isNotEmpty)
+          if (notes.isNotEmpty) ...[
+            Text(
+              "What's New in v${widget.releaseInfo.version}",
+              style: TextStyle(
+                color: palette.accentBright,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: _isDownloading ? 96 : 160),
               child: SingleChildScrollView(
@@ -155,6 +164,7 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
                 ),
               ),
             ),
+          ],
           if (_isDownloading) ...[
             const SizedBox(height: 14),
             ClipRRect(

@@ -978,11 +978,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final isMobile = screenWidth < 550;
     final contentPadding = isMobile ? 16.0 : 28.0;
 
-    final isLiquidGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
-    bool useGlass = false;
-    try {
-      useGlass = Provider.of<SettingsService>(context).liquidGlass;
-    } catch (_) {}
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isLiquidGlass = styleMode == UiSurfaceStyle.liquidGlass;
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
+    final useGlass = isLiquidGlass || isFrosted;
 
     final cardRadius = isMobile ? 26.0 : 22.0;
 
@@ -1021,12 +1020,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: isLiquidGlass
+                      colors: (isLiquidGlass || isFrosted)
                           ? [
                               Colors.black.withValues(alpha: 0.34),
                               Colors.transparent,
                               Colors.black.withValues(alpha: 0.56),
-                              Colors.black.withValues(alpha: 0.88),
+                              Colors.black.withValues(alpha: 0.84),
                             ]
                           : [
                               Colors.black.withValues(alpha: 0.30),
@@ -1034,7 +1033,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                               palette.surface.withValues(alpha: 0.88),
                               palette.surface,
                             ],
-                      stops: isLiquidGlass
+                      stops: (isLiquidGlass || isFrosted)
                           ? const [0.0, 0.32, 0.70, 1.0]
                           : const [0.0, 0.34, 0.80, 1.0],
                     ),
@@ -1483,6 +1482,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                   value: _selectedSeason,
                                   items: media.seasons ?? const [1],
                                   labelOf: (s) => 'Season $s',
+                                  frostedTrigger: false,
                                   onChanged: (val) {
                                     if (val != _selectedSeason) {
                                       _loadEpisodes(val);

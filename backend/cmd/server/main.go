@@ -173,7 +173,7 @@ func main() {
 		return c.JSON(fiber.Map{
 			"version":        "1.1.63",
 			"build_number":   63,
-			"release_notes":  "Restored search ranking for Obsession (2026) and Ang Probinsyano; default Content & Safety toggle hiding Vivamax/intimate films while keeping 18+ horror & action; native multi-quality HLS tracks with active checkmarks and no-op same-tap; Audio tab Apple subpages; real Stremio + Wyzie subtitle loading with instant cue refresh, 30px default size, and C keybind; desktop bottom volume bar; pinch-zoom detent snaps (1.0x, Fit Screen, 1.5x); faint translucent dark-mode frosted nav highlight, tuned header blur, slide-out Volume HUD, capsule mini-player, frosted filter pills, fixed carousel timer reset, and endless dynamic Home categories.",
+			"release_notes":  "Fixed Obsession (2026) source matching across Castle, FlixHQ, and MovieBox; seamless quality switching without progress reset plus live decoded resolution detection; smooth Home Discover Categories blur and pinned Settings/History headers; full Frosted Glass blur coverage across dialogs, sheets, and player settings; redesigned JakiFlix toast; and dynamic in-app updater changelog.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

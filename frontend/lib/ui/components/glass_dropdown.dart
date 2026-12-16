@@ -1,6 +1,8 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../constants/theme.dart';
+import '../../models/settings_model.dart';
 import 'liquid_glass.dart';
 
 /// Compact selector that opens a glass popover anchored to the button.
@@ -10,6 +12,7 @@ class GlassDropdown<T> extends StatefulWidget {
   final List<T> items;
   final String Function(T) labelOf;
   final ValueChanged<T> onChanged;
+  final bool frostedTrigger;
 
   const GlassDropdown({
     super.key,
@@ -17,6 +20,7 @@ class GlassDropdown<T> extends StatefulWidget {
     required this.items,
     required this.labelOf,
     required this.onChanged,
+    this.frostedTrigger = true,
   });
 
   @override
@@ -71,37 +75,53 @@ class _GlassDropdownState<T> extends State<GlassDropdown<T>> {
   @override
   Widget build(BuildContext context) {
     final palette = AppColors.of(context);
+    final isFrosted = widget.frostedTrigger && resolveAppSurfaceStyle(context) == UiSurfaceStyle.frosted;
+    final triggerCard = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: isFrosted
+            ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
+            : palette.surfaceElevated.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(
+          color: isFrosted
+              ? (palette.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.85))
+              : palette.glassBorder.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.labelOf(widget.value),
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(width: 4),
+          AnimatedRotation(
+            turns: _open ? 0.5 : 0.0,
+            duration: const Duration(milliseconds: 360),
+            curve: Curves.easeOutBack,
+            child: const Icon(Icons.expand_more_rounded, color: AppColors.accentBright, size: 20),
+          ),
+        ],
+      ),
+    );
     return AnimatedPressable(
       pressedScale: 0.95,
       onTap: _openMenu,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: palette.surfaceElevated.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(color: palette.glassBorder.withValues(alpha: 0.5)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              widget.labelOf(widget.value),
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
+      child: isFrosted
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
+                child: triggerCard,
               ),
-            ),
-            const SizedBox(width: 4),
-            AnimatedRotation(
-              turns: _open ? 0.5 : 0.0,
-              duration: const Duration(milliseconds: 360),
-              curve: Curves.easeOutBack,
-              child: const Icon(Icons.expand_more_rounded, color: AppColors.accentBright, size: 20),
-            ),
-          ],
-        ),
-      ),
+            )
+          : triggerCard,
     );
   }
 }

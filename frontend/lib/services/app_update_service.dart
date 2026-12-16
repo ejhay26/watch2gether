@@ -142,60 +142,93 @@ class AppUpdateService {
         receiveTimeout: const Duration(seconds: 12),
         headers: {
           'Accept': 'application/vnd.github+json',
+          'Cache-Control': 'no-cache',
           'User-Agent': 'JakiFlix/$baselineVersion',
         },
       ),
     );
 
+    AppReleaseInfo buildFromGitHubRelease(Map<String, dynamic> data) {
+      final tag = data['tag_name'].toString().trim();
+      final latestClean = tag.replaceFirst(RegExp(r'^[vV]'), '');
+      final hasUpdate = compareVersions(latestClean, baselineVersion) > 0;
+      final rawNotes = (data['body']?.toString() ?? '').trim();
+      final notes = sanitizeReleaseNotes(rawNotes);
+
+      final assets = (data['assets'] as List<dynamic>?) ?? const [];
+      final preferred = _preferredAssetName();
+      String pickedUrl = '';
+      String pickedName = preferred;
+
+      for (final asset in assets) {
+        if (asset is Map && asset['name']?.toString() == preferred) {
+          pickedUrl = asset['browser_download_url']?.toString() ?? '';
+          pickedName = preferred;
+          break;
+        }
+      }
+      // Windows MSI / portable fallback if setup asset wasn't matched
+      if (pickedUrl.isEmpty && !kIsWeb && Platform.isWindows) {
+        for (final fallbackName in [
+          'watch2gether-windows-x64.msi',
+          'watch2gether-windows-x64-portable.exe',
+        ]) {
+          for (final asset in assets) {
+            if (asset is Map && asset['name']?.toString() == fallbackName) {
+              pickedUrl = asset['browser_download_url']?.toString() ?? '';
+              pickedName = fallbackName;
+              break;
+            }
+          }
+          if (pickedUrl.isNotEmpty) break;
+        }
+      }
+      if (pickedUrl.isEmpty && preferred.isNotEmpty) {
+        pickedUrl = 'https://github.com/ejhay26/watch2gether/releases/latest/download/$preferred';
+      }
+
+      return AppReleaseInfo(
+        version: latestClean,
+        releaseNotes: notes.isEmpty ? 'Update v$latestClean available.' : notes,
+        downloadUrl: pickedUrl,
+        assetName: pickedName,
+        hasUpdate: hasUpdate,
+      );
+    }
+
     try {
       final resp = await dio.get<Map<String, dynamic>>(_githubLatestUrl);
       final data = resp.data;
       if (data != null && data['tag_name'] != null) {
-        final tag = data['tag_name'].toString().trim();
-        final latestClean = tag.replaceFirst(RegExp(r'^[vV]'), '');
-        final hasUpdate = compareVersions(latestClean, baselineVersion) > 0;
-        final rawNotes = (data['body']?.toString() ?? '').trim();
-        final notes = sanitizeReleaseNotes(rawNotes);
+        return buildFromGitHubRelease(data);
+      }
+    } catch (_) {}
 
-        final assets = (data['assets'] as List<dynamic>?) ?? const [];
-        final preferred = _preferredAssetName();
-        String pickedUrl = '';
-        String pickedName = preferred;
-
-        for (final asset in assets) {
-          if (asset is Map && asset['name']?.toString() == preferred) {
-            pickedUrl = asset['browser_download_url']?.toString() ?? '';
-            pickedName = preferred;
-            break;
-          }
-        }
-        // Windows MSI / portable fallback if setup asset wasn't matched
-        if (pickedUrl.isEmpty && !kIsWeb && Platform.isWindows) {
-          for (final fallbackName in [
-            'watch2gether-windows-x64.msi',
-            'watch2gether-windows-x64-portable.exe',
-          ]) {
-            for (final asset in assets) {
-              if (asset is Map && asset['name']?.toString() == fallbackName) {
-                pickedUrl = asset['browser_download_url']?.toString() ?? '';
-                pickedName = fallbackName;
-                break;
-              }
+    // Fallback to GitHub releases list to find the newest non-draft release reliably
+    try {
+      final listResp = await dio.get<List<dynamic>>(
+        'https://api.github.com/repos/ejhay26/watch2gether/releases?per_page=5',
+      );
+      final listData = listResp.data;
+      if (listData != null) {
+        Map<String, dynamic>? newest;
+        for (final raw in listData) {
+          if (raw is! Map<String, dynamic>) continue;
+          if (raw['draft'] == true || raw['prerelease'] == true) continue;
+          if (raw['tag_name'] == null) continue;
+          if (newest == null) {
+            newest = raw;
+          } else {
+            final curTag = raw['tag_name'].toString().replaceFirst(RegExp(r'^[vV]'), '');
+            final bestTag = newest['tag_name'].toString().replaceFirst(RegExp(r'^[vV]'), '');
+            if (compareVersions(curTag, bestTag) > 0) {
+              newest = raw;
             }
-            if (pickedUrl.isNotEmpty) break;
           }
         }
-        if (pickedUrl.isEmpty && preferred.isNotEmpty) {
-          pickedUrl = 'https://github.com/ejhay26/watch2gether/releases/latest/download/$preferred';
+        if (newest != null) {
+          return buildFromGitHubRelease(newest);
         }
-
-        return AppReleaseInfo(
-          version: latestClean,
-          releaseNotes: notes.isEmpty ? 'Update v$latestClean available.' : notes,
-          downloadUrl: pickedUrl,
-          assetName: pickedName,
-          hasUpdate: hasUpdate,
-        );
       }
     } catch (_) {}
 

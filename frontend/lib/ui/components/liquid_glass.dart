@@ -100,6 +100,35 @@ LiquidGlassStyle resolveAppLiquidGlassStyle(
   );
 }
 
+/// Returns a consistent JakiFlix frosted glass [BoxDecoration] for standalone
+/// chrome pills, modals, and sheets across dark and light themes.
+BoxDecoration buildFrostedSurfaceDecoration(
+  AppPalette palette, {
+  required double borderRadius,
+  bool heavy = false,
+  Color? borderColor,
+}) {
+  final Color fillColor = palette.isDark
+      ? (heavy ? const Color(0xBD150A1B) : const Color(0x9E160B1E))
+      : (heavy ? const Color(0xCCFDF7FC) : const Color(0xB8FFFFFF));
+  final Color resolvedBorder = borderColor ??
+      (palette.isDark
+          ? Colors.white.withValues(alpha: heavy ? 0.18 : 0.16)
+          : Colors.white.withValues(alpha: 0.85));
+  return BoxDecoration(
+    color: fillColor,
+    borderRadius: BorderRadius.circular(borderRadius),
+    border: Border.all(color: resolvedBorder, width: 0.9),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: palette.isDark ? (heavy ? 0.48 : 0.28) : (heavy ? 0.16 : 0.08)),
+        blurRadius: heavy ? 28 : 16,
+        offset: Offset(0, heavy ? 12 : 5),
+      ),
+    ],
+  );
+}
+
 /// Multi-mode surface card supporting all 3 visual themes:
 /// - **Solid**: high-contrast opaque obsidian/lavender card.
 /// - **Frosted**: fast translucent backdrop/frosted fill for 120fps.
@@ -604,10 +633,72 @@ Widget buildAppAlertDialog({
     );
   }
 
+  if (styleMode == UiSurfaceStyle.frosted) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+              decoration: buildFrostedSurfaceDecoration(
+                palette,
+                borderRadius: 24,
+                heavy: true,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (icon != null) ...[
+                    Center(child: icon),
+                    const SizedBox(height: 12),
+                  ],
+                  DefaultTextStyle.merge(
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      decoration: TextDecoration.none,
+                    ),
+                    child: title,
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13.5,
+                        decoration: TextDecoration.none,
+                      ),
+                      child: content,
+                    ),
+                  ),
+                  if (actions.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: 8,
+                      overflowSpacing: 8,
+                      children: actions,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   return AlertDialog(
-    backgroundColor: styleMode == UiSurfaceStyle.frosted
-        ? Color.alphaBlend(palette.glassFill, palette.surfaceElevated)
-        : palette.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
       side: BorderSide(color: palette.surfaceBorder),
@@ -660,9 +751,31 @@ Widget buildAppGlassDialogContainer({
     );
   }
 
-  final fillColor = styleMode == UiSurfaceStyle.frosted
-      ? Color.alphaBlend(palette.glassFill, palette.surface)
-      : palette.surface;
+  if (styleMode == UiSurfaceStyle.frosted) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(borderRadius),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
+            child: Container(
+              width: width,
+              padding: padding,
+              decoration: buildFrostedSurfaceDecoration(
+                palette,
+                borderRadius: borderRadius,
+                heavy: true,
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   return Dialog(
     backgroundColor: Colors.transparent,
@@ -673,10 +786,10 @@ Widget buildAppGlassDialogContainer({
         width: width,
         padding: padding,
         decoration: BoxDecoration(
-          color: fillColor,
+          color: palette.surface,
           borderRadius: BorderRadius.circular(borderRadius),
           border: Border.all(
-            color: styleMode == UiSurfaceStyle.frosted ? palette.glassBorder : palette.surfaceBorder,
+            color: palette.surfaceBorder,
           ),
           boxShadow: [
             BoxShadow(
@@ -796,11 +909,74 @@ Future<T?> showAppGlassSheet<T>({
     );
   }
 
+  if (styleMode == UiSurfaceStyle.frosted) {
+    const topRadius = BorderRadius.vertical(top: Radius.circular(26));
+    return showModalBottomSheet<T>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      barrierColor: barrierColor,
+      isScrollControlled: isScrollControlled,
+      isDismissible: isDismissible,
+      enableDrag: enableDrag,
+      shape: const RoundedRectangleBorder(borderRadius: topRadius),
+      builder: (ctx) {
+        final ctxPalette = AppColors.of(ctx);
+        return ClipRRect(
+          borderRadius: topRadius,
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: ctxPalette.isDark
+                    ? const Color(0xBD150A1B)
+                    : const Color(0xD4FDF7FC),
+                borderRadius: topRadius,
+                border: Border(
+                  top: BorderSide(
+                    color: ctxPalette.isDark
+                        ? Colors.white.withValues(alpha: 0.18)
+                        : Colors.white.withValues(alpha: 0.88),
+                    width: 0.9,
+                  ),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (grabber) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: ctxPalette.textMuted.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
+                    if (header != null) header,
+                    Flexible(
+                      child: Padding(
+                        padding: padding,
+                        child: builder(ctx),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   return showModalBottomSheet<T>(
     context: context,
-    backgroundColor: styleMode == UiSurfaceStyle.frosted
-        ? Color.alphaBlend(palette.glassFill, palette.surfaceElevated)
-        : palette.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     barrierColor: barrierColor,
     isScrollControlled: isScrollControlled,
     isDismissible: isDismissible,

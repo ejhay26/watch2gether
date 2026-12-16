@@ -170,6 +170,54 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final crossAxisCount = screenWidth > 1100 ? 6 : (screenWidth > 750 ? 4 : 3);
     final headerClearance = topPad + 150.0;
 
+    final searchFieldWrapper = ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
+        child: Container(
+          decoration: BoxDecoration(
+            color: palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: palette.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.85),
+            ),
+          ),
+          child: TextField(
+            controller: _searchController,
+            focusNode: _focusNode,
+            style: TextStyle(color: palette.textPrimary, fontSize: 14.5),
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _performSearch(),
+            decoration: InputDecoration(
+              hintText: 'Search movies, series, anime...',
+              hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
+              suffixIcon: _searchController.text.isNotEmpty
+                  ? IconButton(
+                      icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
+                      onPressed: () {
+                        _searchController.clear();
+                        _lastQuery = '';
+                        setState(() {});
+                        if (_activeFilter == 'Asian' && _asianBrowseItems.isEmpty) {
+                          _loadAsianBrowseItems();
+                        } else {
+                          _loadInitialExplore();
+                        }
+                      },
+                    )
+                  : null,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+      ),
+    );
+
     final Widget searchFieldWidget = Container(
       decoration: BoxDecoration(
         color: isGlass ? Colors.transparent : palette.surface,
@@ -214,8 +262,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: AppColors.accent.withValues(alpha: isGlass ? 0.68 : 1.0),
+        color: AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.72 : 1.0),
         borderRadius: BorderRadius.circular(16),
+        border: isFrosted ? Border.all(color: Colors.white.withValues(alpha: 0.20)) : null,
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,
@@ -246,7 +295,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         includeShadow: false,
                         child: searchFieldWidget,
                       )
-                    : searchFieldWidget,
+                    : (isFrosted ? searchFieldWrapper : searchFieldWidget),
               ),
               const SizedBox(width: 10),
               AnimatedPressable(
@@ -260,7 +309,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         height: 48,
                         child: searchSubmitContent,
                       )
-                    : searchSubmitContent,
+                    : (isFrosted
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
+                              child: searchSubmitContent,
+                            ),
+                          )
+                        : searchSubmitContent),
               ),
             ],
           ),

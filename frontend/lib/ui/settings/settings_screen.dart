@@ -360,15 +360,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final peerId = localStore.peerId.isNotEmpty ? localStore.peerId : (auth.userId ?? 'P2P-LOCAL');
     final username = localStore.username.isNotEmpty ? localStore.username : (auth.username ?? 'Viewer');
 
+    final headerRow = SafeArea(
+      bottom: false,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 740),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 10, isMobile ? 16 : 24, 8),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: palette.accentBright.withValues(alpha: 0.35)),
+                  ),
+                  child: Icon(Icons.tune_rounded, color: palette.accentBright, size: 24),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Settings',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.2,
+                          shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                        ),
+                      ),
+                      Text(
+                        'Decentralized Peer-to-Peer & Local Preferences',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                          shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Scaffold(
       backgroundColor: palette.background,
       body: Stack(
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: topPad + 68,
-              sigma: 18.0,
-              edgeIntensity: 0.08,
+              topExtent: topPad + 82,
+              sigma: 24.0,
+              edgeIntensity: 0.16,
               child: SafeArea(
                 top: false,
                 bottom: false,
@@ -380,47 +434,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       controller: _scrollController,
                       padding: EdgeInsets.fromLTRB(
                         isMobile ? 16 : 24,
-                        topPad + 18,
+                        topPad + 92,
                         isMobile ? 16 : 24,
                         isDesktop ? 88 : 96,
                       ),
               children: [
-                // Page Header
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.accent.withValues(alpha: 0.24),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: palette.accentBright.withValues(alpha: 0.35)),
-                      ),
-                      child: Icon(Icons.tune_rounded, color: palette.accentBright, size: 24),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Settings',
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          Text(
-                            'Decentralized Peer-to-Peer & Local Preferences',
-                            style: TextStyle(color: palette.textSecondary, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
 
                 // 1. Peer Identity & Local Sovereignty Card
                 AppleGroupedContainer(
@@ -1162,6 +1180,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
             ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: headerRow,
           ),
         ],
       ),

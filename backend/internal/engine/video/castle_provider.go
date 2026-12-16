@@ -33,7 +33,10 @@ type CastleProvider struct {
 
 type castleTMDBHint struct {
 	year             int
+	releaseDate      time.Time
+	overview         string
 	originalLanguage string
+	originCountries  []string
 }
 
 func NewCastleProvider() *CastleProvider {
@@ -74,10 +77,14 @@ func (f flexString) String() string {
 }
 
 type castleSearchRow struct {
-	ID          flexString `json:"id"`
-	Title       string     `json:"title"`
-	MovieType   int        `json:"movieType"`
-	PublishTime flexString `json:"publishTime"`
+	ID                flexString `json:"id"`
+	Title             string     `json:"title"`
+	MovieType         int        `json:"movieType"`
+	MovieTypeName     string     `json:"movieTypeName"`
+	PublishTime       flexString `json:"publishTime"`
+	BriefIntroduction string     `json:"briefIntroduction"`
+	Countries         []string   `json:"countries"`
+	Languages         []string   `json:"languages"`
 }
 
 type castleTrack struct {
@@ -391,9 +398,11 @@ func (p *CastleProvider) resolveTMDBHint(ctx context.Context, mediaID string) *c
 	}
 
 	var payload struct {
-		ReleaseDate      string `json:"release_date"`
-		FirstAirDate     string `json:"first_air_date"`
-		OriginalLanguage string `json:"original_language"`
+		ReleaseDate      string   `json:"release_date"`
+		FirstAirDate     string   `json:"first_air_date"`
+		OriginalLanguage string   `json:"original_language"`
+		OriginCountry    []string `json:"origin_country"`
+		Overview         string   `json:"overview"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&payload) != nil {
 		return nil
@@ -403,12 +412,21 @@ func (p *CastleProvider) resolveTMDBHint(ctx context.Context, mediaID string) *c
 		dateStr = payload.FirstAirDate
 	}
 	yr := 0
+	var relDate time.Time
 	if len(dateStr) >= 4 {
 		yr, _ = strconv.Atoi(dateStr[:4])
 	}
+	if len(dateStr) >= 10 {
+		if parsed, pErr := time.Parse("2006-01-02", dateStr[:10]); pErr == nil {
+			relDate = parsed
+		}
+	}
 	hint := &castleTMDBHint{
 		year:             yr,
+		releaseDate:      relDate,
+		overview:         strings.TrimSpace(payload.Overview),
 		originalLanguage: strings.ToLower(strings.TrimSpace(payload.OriginalLanguage)),
+		originCountries:  payload.OriginCountry,
 	}
 	p.tmdbHint.Store(cacheKey, hint)
 	return hint
@@ -418,14 +436,44 @@ func castleTokens(s string) []string {
 	return castleTokenRegex.FindAllString(strings.ToLower(s), -1)
 }
 
-func extractCastleRowYear(row castleSearchRow) int {
+func extractCastleRowTime(row castleSearchRow) (time.Time, bool) {
 	pub := strings.TrimSpace(row.PublishTime.String())
-	if len(pub) >= 4 {
+	if pub == "" {
+		return time.Time{}, false
+	}
+	// Castle returns Unix epoch milliseconds as an integer (e.g. 1778839200000 = 2026-05-15).
+	if ts, err := strconv.ParseInt(pub, 10, 64); err == nil {
+		if ts >= 100000000000 {
+			t := time.UnixMilli(ts).UTC()
+			if t.Year() >= 1900 && t.Year() <= 2100 {
+				return t, true
+			}
+		} else if ts >= 100000000 {
+			t := time.Unix(ts, 0).UTC()
+			if t.Year() >= 1900 && t.Year() <= 2100 {
+				return t, true
+			}
+		}
+	}
+	if len(pub) >= 10 {
+		if t, err := time.Parse("2006-01-02", pub[:10]); err == nil && t.Year() >= 1900 && t.Year() <= 2100 {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func extractCastleRowYear(row castleSearchRow) int {
+	if t, ok := extractCastleRowTime(row); ok {
+		return t.Year()
+	}
+	pub := strings.TrimSpace(row.PublishTime.String())
+	if len(pub) == 4 || (len(pub) > 4 && (pub[4] == '-' || pub[4] == '/' || pub[4] == 'T')) {
 		if yr, err := strconv.Atoi(pub[:4]); err == nil && yr >= 1900 && yr <= 2100 {
 			return yr
 		}
 	}
-	if matches := castleYearRegex.FindAllString(pub+" "+row.Title, -1); len(matches) > 0 {
+	if matches := castleYearRegex.FindAllString(row.Title, -1); len(matches) > 0 {
 		if yr, err := strconv.Atoi(matches[len(matches)-1]); err == nil {
 			return yr
 		}
@@ -433,12 +481,139 @@ func extractCastleRowYear(row castleSearchRow) int {
 	return 0
 }
 
+// classifyCastleRowMediaType determines whether a Castle search row represents a movie or TV series.
+// Castle uses movieType=2 ("Movies") for films and movieType=1 ("TV shows") for series.
+func classifyCastleRowMediaType(row castleSearchRow) (isRowMovie bool, known bool) {
+	typeName := strings.ToLower(strings.TrimSpace(row.MovieTypeName))
+	if typeName != "" {
+		if strings.Contains(typeName, "movie") || strings.Contains(typeName, "film") {
+			return true, true
+		}
+		if strings.Contains(typeName, "tv") || strings.Contains(typeName, "series") || strings.Contains(typeName, "show") || strings.Contains(typeName, "drama") {
+			return false, true
+		}
+	}
+	if row.MovieType == 2 {
+		return true, true
+	}
+	if row.MovieType == 1 {
+		return false, true
+	}
+	return false, false
+}
+
+func castleOverviewOverlapScore(tmdbOverview, castleIntro string) int {
+	if strings.TrimSpace(tmdbOverview) == "" || strings.TrimSpace(castleIntro) == "" {
+		return 0
+	}
+	stop := map[string]bool{
+		"that": true, "with": true, "from": true, "this": true, "their": true,
+		"about": true, "into": true, "after": true, "when": true, "they": true,
+		"have": true, "will": true, "been": true, "find": true, "finds": true,
+		"more": true, "than": true, "what": true, "where": true, "which": true,
+		"while": true, "them": true, "only": true, "soon": true,
+	}
+	tokenize := func(s string) map[string]bool {
+		out := make(map[string]bool)
+		for _, tok := range castleTokens(s) {
+			if len(tok) >= 4 && !stop[tok] {
+				out[tok] = true
+			}
+		}
+		return out
+	}
+	a := tokenize(tmdbOverview)
+	b := tokenize(castleIntro)
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	shared := 0
+	for tok := range a {
+		if b[tok] {
+			shared++
+		}
+	}
+	if shared == 0 {
+		return 0
+	}
+	denom := len(a)
+	if len(b) < denom {
+		denom = len(b)
+	}
+	return int((float64(shared) / float64(denom)) * 240.0)
+}
+
+func castleCountryMatchesCode(countries []string, isoCode string) bool {
+	iso := strings.ToUpper(strings.TrimSpace(isoCode))
+	for _, c := range countries {
+		cn := strings.ToLower(strings.TrimSpace(c))
+		switch iso {
+		case "US":
+			if strings.Contains(cn, "united states") || cn == "usa" {
+				return true
+			}
+		case "GB":
+			if strings.Contains(cn, "united kingdom") || cn == "uk" {
+				return true
+			}
+		case "KR":
+			if strings.Contains(cn, "korea") {
+				return true
+			}
+		case "JP":
+			if strings.Contains(cn, "japan") {
+				return true
+			}
+		case "PH":
+			if strings.Contains(cn, "philippines") {
+				return true
+			}
+		case "TH":
+			if strings.Contains(cn, "thailand") {
+				return true
+			}
+		case "CN", "TW", "HK":
+			if strings.Contains(cn, "china") || strings.Contains(cn, "taiwan") || strings.Contains(cn, "hong kong") {
+				return true
+			}
+		case "ID":
+			if strings.Contains(cn, "indonesia") {
+				return true
+			}
+		case "IN":
+			if strings.Contains(cn, "india") {
+				return true
+			}
+		case "ES":
+			if strings.Contains(cn, "spain") {
+				return true
+			}
+		case "FR":
+			if strings.Contains(cn, "france") {
+				return true
+			}
+		case "DE":
+			if strings.Contains(cn, "germany") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func scoreCastleRow(row castleSearchRow, rawQuery string, isMovie bool) int {
-	return scoreCastleRowWithYear(row, rawQuery, 0, isMovie)
+	return scoreCastleRowWithHint(row, rawQuery, nil, 0, isMovie)
 }
 
 func scoreCastleRowWithYear(row castleSearchRow, rawQuery string, expectedYear int, isMovie bool) int {
+	return scoreCastleRowWithHint(row, rawQuery, nil, expectedYear, isMovie)
+}
+
+func scoreCastleRowWithHint(row castleSearchRow, rawQuery string, hint *castleTMDBHint, expectedYear int, isMovie bool) int {
 	queryYear := expectedYear
+	if queryYear == 0 && hint != nil && hint.year > 0 {
+		queryYear = hint.year
+	}
 	if queryYear == 0 {
 		if matches := castleYearRegex.FindAllString(rawQuery, -1); len(matches) > 0 {
 			queryYear, _ = strconv.Atoi(matches[len(matches)-1])
@@ -458,6 +633,12 @@ func scoreCastleRowWithYear(row castleSearchRow, rawQuery string, expectedYear i
 		if strings.Contains(rowJoined, junk) && !strings.Contains(queryJoined, junk) {
 			return -1000
 		}
+	}
+
+	// Strictly enforce movie vs TV series media type match when known
+	rowIsMovie, typeKnown := classifyCastleRowMediaType(row)
+	if typeKnown && rowIsMovie != isMovie {
+		return -1000
 	}
 
 	// Ignore filler words ("the", "movie") when checking content tokens
@@ -507,11 +688,8 @@ func scoreCastleRowWithYear(row castleSearchRow, rawQuery string, expectedYear i
 		}
 	}
 
-	// Bonus when Castle title type agrees with requested movie vs series (Castle typically uses 1=movie, 2/other=series)
-	if isMovie && row.MovieType == 1 {
-		score += 35
-	} else if !isMovie && row.MovieType > 1 {
-		score += 35
+	if typeKnown && rowIsMovie == isMovie {
+		score += 60
 	}
 
 	rowYear := extractCastleRowYear(row)
@@ -529,6 +707,49 @@ func scoreCastleRowWithYear(row castleSearchRow, rawQuery string, expectedYear i
 			score += 60
 		} else {
 			score -= 120
+		}
+	}
+
+	if hint != nil {
+		if !hint.releaseDate.IsZero() {
+			if rowTime, ok := extractCastleRowTime(row); ok {
+				days := rowTime.Sub(hint.releaseDate).Hours() / 24.0
+				if days < 0 {
+					days = -days
+				}
+				if days <= 45 {
+					score += 140
+				} else if days <= 120 {
+					score += 60
+				}
+			}
+		}
+		score += castleOverviewOverlapScore(hint.overview, row.BriefIntroduction)
+		if len(hint.originCountries) > 0 && len(row.Countries) > 0 {
+			for _, oc := range hint.originCountries {
+				if castleCountryMatchesCode(row.Countries, oc) {
+					score += 100
+					break
+				}
+			}
+		}
+		if hint.originalLanguage != "" && !isIndianOriginLang(hint.originalLanguage) && len(row.Languages) > 0 {
+			hasOrigOrEn := false
+			allIndian := true
+			for _, l := range row.Languages {
+				ll := strings.ToLower(strings.TrimSpace(l))
+				if ll == "english" || ll == "en" || ll == hint.originalLanguage {
+					hasOrigOrEn = true
+				}
+				if !isIndianRegionalCastleTrack(castleTrack{Title: ll}) {
+					allIndian = false
+				}
+			}
+			if hasOrigOrEn {
+				score += 90
+			} else if allIndian {
+				score -= 90
+			}
 		}
 	}
 
@@ -804,7 +1025,7 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 			if id == "" || seenIDs[id] {
 				continue
 			}
-			sc := scoreCastleRowWithYear(r, title, expectedYear, isMovie)
+			sc := scoreCastleRowWithHint(r, title, hint, expectedYear, isMovie)
 			if sc > 0 {
 				seenIDs[id] = true
 				candidates = append(candidates, rankedRow{row: r, score: sc})
@@ -861,6 +1082,10 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 
 		if len(details.Episodes) == 0 {
 			lastErr = fmt.Errorf("castle: movie %q has 0 episodes", cand.row.Title)
+			continue
+		}
+		if isMovie && len(details.Episodes) > 2 {
+			lastErr = fmt.Errorf("castle: rejecting multi-episode TV item %q (%d eps) for movie", cand.row.Title, len(details.Episodes))
 			continue
 		}
 
