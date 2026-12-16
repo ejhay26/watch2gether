@@ -373,15 +373,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             final ageBadge = buildAgeRatingBadge(item.ageRating);
                             return GestureDetector(
                               onTap: () => MediaOverviewModal.show(context, item),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(AppRadii.md),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: AppColors.surface,
-                                    borderRadius: BorderRadius.circular(AppRadii.md),
-                                    border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-                                  ),
-                                  child: Stack(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface,
+                                  borderRadius: BorderRadius.circular(AppRadii.md),
+                                ),
+                                foregroundDecoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(AppRadii.md),
+                                  border: Border.all(color: palette.surfaceBorder),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Stack(
                                     fit: StackFit.expand,
                                     children: [
                                       if (item.poster.isNotEmpty)
@@ -426,9 +428,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                     ],
                                   ),
                                 ),
-                              ),
-                            );
-                          },
+                              );
+                            },
                         ),
             ),
           ),

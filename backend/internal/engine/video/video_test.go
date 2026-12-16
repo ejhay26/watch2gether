@@ -328,3 +328,46 @@ func TestMovieBoxAsianFilmsAndDubs(t *testing.T) {
 		t.Logf("MovieBox strict title rejection confirmed for Train to Busan miss: %v", err)
 	}
 }
+
+func TestStrictYearDisambiguationAndNonIndianTrackSelection(t *testing.T) {
+	hint2026 := &movieboxTMDBHint{year: 2026, originalLanguage: "en", originCountries: []string{"US"}}
+
+	if _, ok := scoreMovieBoxCandidate(
+		movieboxSearchItem{SubjectID: "old1976", SubjectType: 1, Title: "Obsession", ReleaseDate: "1976-08-01"},
+		"Obsession", 0, hint2026, true, 0, "",
+	); ok {
+		t.Errorf("expected MovieBox to strictly reject 1976 Obsession when targeting 2026 Obsession")
+	}
+	if match, ok := scoreMovieBoxCandidate(
+		movieboxSearchItem{SubjectID: "new2026", SubjectType: 1, Title: "Obsession", ReleaseDate: "2026-04-10"},
+		"Obsession", 0, hint2026, true, 0, "",
+	); !ok || match.targetSubjectID != "new2026" {
+		t.Errorf("expected MovieBox to match 2026 Obsession, got ok=%v", ok)
+	}
+
+	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "c1", Title: "Obsession", MovieType: 1, PublishTime: "1976-01-01"}, "Obsession", 2026, true); sc > 0 {
+		t.Errorf("expected Castle to reject 1976 Obsession for expectedYear=2026, got score=%d", sc)
+	}
+	if sc := scoreCastleRowWithYear(castleSearchRow{ID: "c2", Title: "Obsession", MovieType: 1, PublishTime: "2026-03-01"}, "Obsession", 2026, true); sc <= 0 {
+		t.Errorf("expected positive Castle score for 2026 Obsession, got score=%d", sc)
+	}
+
+	hindiAndEn := []castleTrack{
+		{Abbreviate: "hi", Title: "Hindi", LanguageID: "1002"},
+		{Abbreviate: "en", Title: "English", LanguageID: "1001"},
+	}
+	if id, lbl, ok := pickCastleTrackWithOrigin(hindiAndEn, "", "en"); !ok || id != "1001" || lbl != "English" {
+		t.Errorf("expected English track 1001 instead of Hindi 1002, got (%q, %q, %v)", id, lbl, ok)
+	}
+
+	hindiOnly := []castleTrack{
+		{Abbreviate: "hi", Title: "Hindi", LanguageID: "1002"},
+		{Abbreviate: "ta", Title: "Tamil", LanguageID: "1004"},
+	}
+	if _, _, ok := pickCastleTrackWithOrigin(hindiOnly, "", "en"); ok {
+		t.Errorf("expected ok=false when only Indian regional dubs exist for non-Indian title")
+	}
+	if id, _, ok := pickCastleTrackWithOrigin(hindiOnly, "", "hi"); !ok || id != "1002" {
+		t.Errorf("expected Hindi track allowed when originalLanguage=hi, got (%q, %v)", id, ok)
+	}
+}

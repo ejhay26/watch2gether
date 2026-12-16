@@ -1,6 +1,6 @@
-# Tomo Frontend (Flutter)
+# JakiFlix Frontend (Flutter)
 
-Multiplatform Flutter client for **Tomo**, powered by `media_kit` (`libmpv`), `provider`, `dio`, `window_manager`, and a bundled Go companion backend.
+Multiplatform Flutter client for **JakiFlix**, powered by `media_kit` (`libmpv`), `provider`, `dio`, `window_manager`, and a bundled Go companion backend.
 
 ## Platforms Supported
 

@@ -267,12 +267,16 @@ class LocalStoreService extends ChangeNotifier {
       (it) => it.mediaId == mediaId && (it.episodeId ?? '') == episodeId,
     );
 
+    final resolvedPoster = poster.trim().isNotEmpty
+        ? poster.trim()
+        : (existingIndex >= 0 ? _history[existingIndex].poster.trim() : '');
+
     final item = WatchHistoryItem(
       id: existingIndex >= 0 ? _history[existingIndex].id : 'hist_${now.millisecondsSinceEpoch}',
       userId: _peerId,
       mediaId: mediaId,
       title: title,
-      poster: poster,
+      poster: resolvedPoster,
       episodeId: episodeId.isNotEmpty ? episodeId : null,
       timestampSeconds: timestampSeconds,
       durationSeconds: durationSeconds,
@@ -297,6 +301,35 @@ class LocalStoreService extends ChangeNotifier {
     await _persistHistory();
     notifyListeners();
     return true;
+  }
+
+  Future<void> updateHistoryPoster(String mediaId, String poster) async {
+    final clean = poster.trim();
+    if (clean.isEmpty) return;
+    if (!_isInitialized) await init();
+    bool changed = false;
+    for (int i = 0; i < _history.length; i++) {
+      if (_history[i].mediaId == mediaId && _history[i].poster.trim().isEmpty) {
+        final old = _history[i];
+        _history[i] = WatchHistoryItem(
+          id: old.id,
+          userId: old.userId,
+          mediaId: old.mediaId,
+          title: old.title,
+          poster: clean,
+          episodeId: old.episodeId,
+          timestampSeconds: old.timestampSeconds,
+          durationSeconds: old.durationSeconds,
+          isWatched: old.isWatched,
+          updatedAt: old.updatedAt,
+        );
+        changed = true;
+      }
+    }
+    if (changed) {
+      await _persistHistory();
+      notifyListeners();
+    }
   }
 
   Future<bool> deleteWatchHistory({required String mediaId, String episodeId = ''}) async {

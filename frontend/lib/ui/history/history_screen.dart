@@ -7,6 +7,7 @@ import '../../models/history_model.dart';
 import '../../models/media_item.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
+import '../../services/local_store_service.dart';
 import '../../services/playback_service.dart';
 import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
@@ -93,6 +94,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           _isLoading = false;
         });
       }
+      _backfillHistoryPosters(list);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -100,6 +102,34 @@ class _HistoryScreenState extends State<HistoryScreen> {
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Future<void> _backfillHistoryPosters(List<WatchHistoryItem> items) async {
+    final missingIds = items
+        .where((it) => it.poster.trim().isEmpty && it.mediaId.startsWith('tmdb-'))
+        .map((it) => it.mediaId)
+        .toSet()
+        .take(12)
+        .toList();
+    if (missingIds.isEmpty) return;
+    bool updatedAny = false;
+    for (final id in missingIds) {
+      if (!mounted) return;
+      try {
+        final details = await _api.getDetails(id);
+        final p = details?.poster.trim() ?? '';
+        if (p.isNotEmpty) {
+          await LocalStoreService().updateHistoryPoster(id, p);
+          updatedAny = true;
+        }
+      } catch (_) {}
+    }
+    if (updatedAny && mounted) {
+      try {
+        final refreshed = await _api.getWatchHistory();
+        if (mounted) setState(() => _items = refreshed);
+      } catch (_) {}
     }
   }
 
@@ -564,7 +594,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     switch (task.status) {
       case DownloadStatus.completed:
         statusLabel = 'Ready Offline • ${_formatBytes(task.bytesDownloaded)}';
-        statusColor = Colors.greenAccent;
+        statusColor = palette.accentBright;
         break;
       case DownloadStatus.resolving:
         statusLabel = 'Resolving stream (${task.preferredQuality})...';
@@ -576,11 +606,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
         break;
       case DownloadStatus.paused:
         statusLabel = 'Paused • $pct%';
-        statusColor = Colors.amberAccent;
+        statusColor = palette.textSecondary;
         break;
       case DownloadStatus.failed:
         statusLabel = task.error?.isNotEmpty == true ? 'Failed: ${task.error}' : 'Download failed';
-        statusColor = Colors.redAccent;
+        statusColor = palette.accentBright;
         break;
       case DownloadStatus.queued:
         statusLabel = 'Queued (${task.preferredQuality})';
@@ -671,7 +701,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         value: task.progress > 0.02 ? task.progress : null,
                         minHeight: 4,
                         backgroundColor: palette.surfaceBorder,
-                        valueColor: AlwaysStoppedAnimation<Color>(isPaused ? Colors.amberAccent : AppColors.accentBright),
+                        valueColor: AlwaysStoppedAnimation<Color>(isPaused ? palette.textSecondary : AppColors.accentBright),
                       ),
                     ),
                   ],
@@ -779,57 +809,63 @@ class _HistoryScreenState extends State<HistoryScreen> {
             // Poster with Progress Bar Overlay
             GestureDetector(
               onTap: () => _openItem(item),
-              child: Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      width: isMobile ? 86 : 110,
-                      height: isMobile ? 120 : 140,
-                      color: palette.surfaceElevated,
-                      child: item.poster.isNotEmpty
-                          ? Image.network(
-                              item.poster,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Icon(Icons.movie_rounded, color: palette.textMuted),
-                            )
-                          : Icon(Icons.movie_rounded, color: palette.textMuted),
-                    ),
-                  ),
-                  // Progress indicator on poster
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: Container(
-                      height: 5,
-                      color: Colors.black45,
-                      child: FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: item.progressPercent,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: item.isWatched ? Colors.greenAccent : AppColors.accent,
-                            borderRadius: BorderRadius.circular(2),
+              child: Container(
+                width: isMobile ? 86 : 110,
+                height: isMobile ? 120 : 140,
+                decoration: BoxDecoration(
+                  color: palette.surfaceElevated,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: palette.surfaceBorder),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    item.poster.isNotEmpty
+                        ? Image.network(
+                            item.poster,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Icon(Icons.movie_rounded, color: palette.textMuted),
+                          )
+                        : Icon(Icons.movie_rounded, color: palette.textMuted),
+                    // Progress indicator on poster
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      child: Container(
+                        height: 5,
+                        color: Colors.black45,
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: item.progressPercent,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: item.isWatched ? palette.accentBright : AppColors.accent,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  // Play button overlay on hover/tap
-                  Positioned.fill(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.55),
-                          shape: BoxShape.circle,
+                    // Play button overlay on hover/tap
+                    Positioned.fill(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.55),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
                         ),
-                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 14),
@@ -847,16 +883,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           margin: const EdgeInsets.only(right: 6),
                           decoration: BoxDecoration(
-                            color: Colors.green.withOpacity(0.2),
+                            color: palette.accent.withValues(alpha: 0.24),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: Colors.greenAccent, width: 0.8),
+                            border: Border.all(color: palette.accentBright, width: 0.8),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 10),
-                              SizedBox(width: 3),
-                              Text('WATCHED', style: TextStyle(color: Colors.greenAccent, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                              Icon(Icons.check_circle_rounded, color: palette.accentBright, size: 10),
+                              const SizedBox(width: 3),
+                              Text('WATCHED', style: TextStyle(color: palette.accentBright, fontSize: 9.5, fontWeight: FontWeight.bold)),
                             ],
                           ),
                         )
@@ -925,7 +961,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       IconButton(
                         icon: Icon(
                           item.isWatched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
-                          color: item.isWatched ? Colors.greenAccent : palette.iconMuted,
+                          color: item.isWatched ? palette.accentBright : palette.iconMuted,
                           size: 20,
                         ),
                         tooltip: item.isWatched ? 'Mark as Unwatched' : 'Mark as Watched',

@@ -222,7 +222,7 @@ class _AuthModalState extends State<AuthModal> with SingleTickerProviderStateMix
                               Icon(Icons.movie_filter_rounded, size: 15, color: AppColors.accent),
                               SizedBox(width: 6),
                               Text(
-                                'TOMO',
+                                'JAKIFLIX',
                                 style: TextStyle(
                                   color: AppColors.accent,
                                   fontSize: 12,

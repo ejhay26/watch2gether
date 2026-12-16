@@ -310,7 +310,7 @@ jobs:
           fi
           
           # Create .desktop file
-          printf '[Desktop Entry]\nName=Tomo\nComment=Watch movies, series, and anime in sync with friends\nExec=watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > AppDir/watch2gether.desktop
+          printf '[Desktop Entry]\nName=JakiFlix\nComment=Watch movies, series, and anime in sync with friends\nExec=watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > AppDir/watch2gether.desktop
           
           # Create AppRun (runs server in background if not running, cleanly traps exit)
           printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "${0}")")"\nexport LD_LIBRARY_PATH="${HERE}/usr/bin/lib:${HERE}/usr/lib:${LD_LIBRARY_PATH}"\nif [ -f "${HERE}/usr/bin/server" ]; then\n  "${HERE}/usr/bin/server" &\n  SERVER_PID=$!\n  trap '\''kill $SERVER_PID 2>/dev/null'\'' EXIT\nfi\nexec "${HERE}/usr/bin/watch2gether" "$@"\n' > AppDir/AppRun
@@ -337,10 +337,10 @@ jobs:
             cp "frontend/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png" "$DEB_DIR/usr/share/icons/hicolor/512x512/apps/watch2gether.png"
           fi
 
-          printf '[Desktop Entry]\nName=Tomo\nComment=Watch movies, series, and anime in sync with friends\nExec=/usr/bin/watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > "$DEB_DIR/usr/share/applications/watch2gether.desktop"
+          printf '[Desktop Entry]\nName=JakiFlix\nComment=Watch movies, series, and anime in sync with friends\nExec=/usr/bin/watch2gether\nIcon=watch2gether\nTerminal=false\nType=Application\nCategories=AudioVideo;Video;Player;\n' > "$DEB_DIR/usr/share/applications/watch2gether.desktop"
 
           DEB_VERSION=$(echo "$TAG" | sed 's/^v//')
-          printf "Package: watch2gether\nVersion: %s\nSection: video\nPriority: optional\nArchitecture: amd64\nMaintainer: Tomo <support@watch2gether.app>\nDescription: Tomo - Shared cinema and synchronized streaming player\n Dark magenta frosted multiplatform media player built with Flutter and Go.\n" "$DEB_VERSION" > "$DEB_DIR/DEBIAN/control"
+          printf "Package: watch2gether\nVersion: %s\nSection: video\nPriority: optional\nArchitecture: amd64\nMaintainer: JakiFlix <support@watch2gether.app>\nDescription: JakiFlix - Shared cinema and synchronized streaming player\n Dark magenta frosted multiplatform media player built with Flutter and Go.\n" "$DEB_VERSION" > "$DEB_DIR/DEBIAN/control"
 
           chmod 755 "$DEB_DIR/DEBIAN"
           dpkg-deb --build "$DEB_DIR" "release-artifacts/watch2gether-linux-amd64.deb"
@@ -415,20 +415,20 @@ jobs:
           mkdir -p release-artifacts dmg_root
           rm -rf dmg_root/* release-artifacts/watch2gether-macos-universal.dmg
 
-          cp -R "frontend/build/macos/Build/Products/Release/watch2gether.app" "dmg_root/Tomo.app"
+          cp -R "frontend/build/macos/Build/Products/Release/watch2gether.app" "dmg_root/JakiFlix.app"
           swift scripts/generate_macos_dmg_bg.swift dmg_bg.png
 
           if brew install create-dmg; then
             osascript -e 'tell application "Finder" to get version' >/dev/null 2>&1 || true
             create-dmg \
-              --volname "Tomo" \
+              --volname "JakiFlix" \
               --background "dmg_bg.png" \
               --window-pos 200 120 \
               --window-size 600 380 \
               --icon-size 112 \
               --text-size 13 \
-              --icon "Tomo.app" 165 205 \
-              --hide-extension "Tomo.app" \
+              --icon "JakiFlix.app" 165 205 \
+              --hide-extension "JakiFlix.app" \
               --app-drop-link 435 205 \
               --no-internet-enable \
               "release-artifacts/watch2gether-macos-universal.dmg" \
@@ -437,7 +437,7 @@ jobs:
 
           if [ ! -s "release-artifacts/watch2gether-macos-universal.dmg" ]; then
             ln -s /Applications dmg_root/Applications
-            hdiutil create -volname "Tomo" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
+            hdiutil create -volname "JakiFlix" -srcfolder dmg_root -ov -format UDZO "release-artifacts/watch2gether-macos-universal.dmg"
           fi
 
       - name: Upload macOS Artifacts
@@ -549,7 +549,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.vars.outputs.tag }}
-          name: "Tomo Release ${{ steps.vars.outputs.tag }}"
+          name: "JakiFlix Release ${{ steps.vars.outputs.tag }}"
           body_path: release_notes.md
           draft: false
           prerelease: false

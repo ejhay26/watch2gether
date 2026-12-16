@@ -36,7 +36,7 @@ if let gradient = NSGradient(starting: topColor, ending: botColor) {
     gradient.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
 }
 
-// Header: "Install Tomo for Mac"
+// Header: "Install JakiFlix for Mac"
 let title = NSMutableAttributedString()
 let baseFont = NSFont.systemFont(ofSize: 25, weight: .regular)
 let brandFont = NSFont.systemFont(ofSize: 25, weight: .bold)
@@ -44,13 +44,13 @@ let darkInk = NSColor(calibratedRed: 0.13, green: 0.10, blue: 0.16, alpha: 1.0)
 let magenta = NSColor(calibratedRed: 0.369, green: 0.0, blue: 0.259, alpha: 1.0)
 
 title.append(NSAttributedString(string: "Install ", attributes: [.font: baseFont, .foregroundColor: darkInk]))
-title.append(NSAttributedString(string: "Tomo", attributes: [.font: brandFont, .foregroundColor: magenta]))
+title.append(NSAttributedString(string: "JakiFlix", attributes: [.font: brandFont, .foregroundColor: magenta]))
 title.append(NSAttributedString(string: " for Mac", attributes: [.font: baseFont, .foregroundColor: darkInk]))
 
 let titleSize = title.size()
 title.draw(at: NSPoint(x: (CGFloat(width) - titleSize.width) / 2.0, y: CGFloat(height) - 72.0))
 
-// Centered rounded arrow pointing from Tomo.app (x=165) to Applications (x=435)
+// Centered rounded arrow pointing from JakiFlix.app (x=165) to Applications (x=435)
 // Finder icon Y=205 from top corresponds to CG Y = 380 - 205 = 175
 let arrowCenterY: CGFloat = 185.0
 let shaftStartX: CGFloat = 256.0
@@ -79,7 +79,7 @@ arrowPath.fill()
 
 // Bottom drag-and-drop instruction
 let hint = NSAttributedString(
-    string: "Drag and drop Tomo.app into Applications to install",
+    string: "Drag and drop JakiFlix.app into Applications to install",
     attributes: [
         .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
         .foregroundColor: NSColor(calibratedRed: 0.42, green: 0.37, blue: 0.47, alpha: 1.0),

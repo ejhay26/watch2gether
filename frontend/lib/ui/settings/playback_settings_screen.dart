@@ -257,7 +257,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                       _buildToggleRow(
                         context: context,
                         icon: Icons.subtitles_rounded,
-                        iconColor: Colors.amberAccent,
+                        iconColor: palette.accentBright,
                         title: 'Subtitles by Default',
                         subtitle: 'Automatically attach multi-language subtitles when opening streams',
                         value: settings.subtitlesEnabled,
@@ -392,7 +392,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                       _buildToggleRow(
                         context: context,
                         icon: Icons.playlist_play_rounded,
-                        iconColor: Colors.greenAccent,
+                        iconColor: palette.accentBright,
                         title: 'Auto-Play Next Episode',
                         subtitle: 'Automatically launch next TV episode when current video ends',
                         value: settings.autoPlayNextEpisode,
@@ -413,7 +413,7 @@ class PlaybackSettingsScreen extends StatelessWidget {
                         _buildToggleRow(
                           context: context,
                           icon: Icons.speed_rounded,
-                          iconColor: Colors.orangeAccent,
+                          iconColor: palette.accentBright,
                           title: platformHardwareAccelTitle(),
                           subtitle: platformHardwareAccelSubtitle(),
                           value: settings.hardwareAccel,

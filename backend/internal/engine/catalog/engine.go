@@ -55,17 +55,56 @@ func (c *CatalogEngine) getKey() string {
 }
 
 type tmdbItem struct {
-	ID           int     `json:"id"`
-	Title        string  `json:"title"`
-	Name         string  `json:"name"`
-	MediaType    string  `json:"media_type"`
-	PosterPath   string  `json:"poster_path"`
-	BackdropPath string  `json:"backdrop_path"`
-	ReleaseDate  string  `json:"release_date"`
-	FirstAirDate string  `json:"first_air_date"`
-	VoteAverage  float64 `json:"vote_average"`
-	Overview     string  `json:"overview"`
-	Adult        bool    `json:"adult"`
+	ID               int      `json:"id"`
+	Title            string   `json:"title"`
+	OriginalTitle    string   `json:"original_title"`
+	Name             string   `json:"name"`
+	OriginalName     string   `json:"original_name"`
+	OriginalLanguage string   `json:"original_language"`
+	OriginCountry    []string `json:"origin_country"`
+	MediaType        string   `json:"media_type"`
+	PosterPath       string   `json:"poster_path"`
+	BackdropPath     string   `json:"backdrop_path"`
+	ReleaseDate      string   `json:"release_date"`
+	FirstAirDate     string   `json:"first_air_date"`
+	VoteAverage      float64  `json:"vote_average"`
+	Overview         string   `json:"overview"`
+	Adult            bool     `json:"adult"`
+}
+
+func isReadableLatinTitle(s string) bool {
+	letters := 0
+	nonLatin := 0
+	for _, r := range s {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+			letters++
+		} else if r > 0x024F {
+			nonLatin++
+		}
+	}
+	return letters > 0 && nonLatin == 0
+}
+
+func preferDisplayTitle(localizedTitle, origTitle, origLang string, originCountries []string) string {
+	loc := strings.TrimSpace(localizedTitle)
+	orig := strings.TrimSpace(origTitle)
+	if orig == "" || !isReadableLatinTitle(orig) {
+		return loc
+	}
+	lang := strings.ToLower(strings.TrimSpace(origLang))
+	isPH := lang == "tl" || lang == "fil"
+	if !isPH {
+		for _, c := range originCountries {
+			if strings.EqualFold(strings.TrimSpace(c), "PH") {
+				isPH = true
+				break
+			}
+		}
+	}
+	if isPH {
+		return orig
+	}
+	return loc
 }
 
 func normalizeAgeRating(raw string) string {
@@ -278,10 +317,16 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 		if item.MediaType != "" && item.MediaType != "movie" && item.MediaType != "tv" {
 			continue
 		}
-		title := item.Title
-		if title == "" {
-			title = item.Name
+		rawTitle := item.Title
+		if rawTitle == "" {
+			rawTitle = item.Name
 		}
+		origTitle := item.OriginalTitle
+		if origTitle == "" {
+			origTitle = item.OriginalName
+		}
+		origLang := strings.ToLower(strings.TrimSpace(item.OriginalLanguage))
+		title := preferDisplayTitle(rawTitle, origTitle, origLang, item.OriginCountry)
 		if title == "" {
 			continue
 		}
@@ -326,7 +371,7 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 
 		overview := item.Overview
 		if overview == "" {
-			overview = fmt.Sprintf("Stream %s on Tomo.", title)
+			overview = fmt.Sprintf("Stream %s on JakiFlix.", title)
 		}
 
 		ageRating := ""
@@ -335,17 +380,19 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 		}
 
 		items = append(items, model.MediaItem{
-			ID:           id,
-			Title:        title,
-			Type:         mType,
-			Poster:       poster,
-			Banner:       banner,
-			Year:         year,
-			Rating:       rating,
-			RatingSource: "TMDB",
-			Quality:      "1080p HD",
-			AgeRating:    ageRating,
-			Overview:     overview,
+			ID:               id,
+			Title:            title,
+			OriginalTitle:    origTitle,
+			OriginalLanguage: origLang,
+			Type:             mType,
+			Poster:           poster,
+			Banner:           banner,
+			Year:             year,
+			Rating:           rating,
+			RatingSource:     "TMDB",
+			Quality:          "1080p HD",
+			AgeRating:        ageRating,
+			Overview:         overview,
 		})
 	}
 	return items
@@ -551,10 +598,16 @@ func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.Media
 				if item.MediaType != "" && item.MediaType != "movie" && item.MediaType != "tv" {
 					continue
 				}
-				title := item.Title
-				if title == "" {
-					title = item.Name
+				rawTitle := item.Title
+				if rawTitle == "" {
+					rawTitle = item.Name
 				}
+				origTitle := item.OriginalTitle
+				if origTitle == "" {
+					origTitle = item.OriginalName
+				}
+				origLang := strings.ToLower(strings.TrimSpace(item.OriginalLanguage))
+				title := preferDisplayTitle(rawTitle, origTitle, origLang, item.OriginCountry)
 				if title == "" {
 					continue
 				}
@@ -596,16 +649,18 @@ func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.Media
 				}
 
 				items = append(items, model.MediaItem{
-					ID:           id,
-					Title:        title,
-					Type:         mType,
-					Poster:       poster,
-					Banner:       banner,
-					Year:         year,
-					Rating:       rating,
-					RatingSource: "TMDB",
-					Quality:      "1080p HD",
-					Overview:     item.Overview,
+					ID:               id,
+					Title:            title,
+					OriginalTitle:    origTitle,
+					OriginalLanguage: origLang,
+					Type:             mType,
+					Poster:           poster,
+					Banner:           banner,
+					Year:             year,
+					Rating:           rating,
+					RatingSource:     "TMDB",
+					Quality:          "1080p HD",
+					Overview:         item.Overview,
 				})
 			}
 		}
@@ -632,10 +687,16 @@ func (c *CatalogEngine) GetRecommendations(ctx context.Context, id string) ([]mo
 				if err := json.NewDecoder(resp.Body).Decode(&res); err == nil && len(res.Results) > 0 {
 					var items []model.MediaItem
 					for _, item := range res.Results {
-						title := item.Title
-						if title == "" {
-							title = item.Name
+						rawTitle := item.Title
+						if rawTitle == "" {
+							rawTitle = item.Name
 						}
+						origTitle := item.OriginalTitle
+						if origTitle == "" {
+							origTitle = item.OriginalName
+						}
+						origLang := strings.ToLower(strings.TrimSpace(item.OriginalLanguage))
+						title := preferDisplayTitle(rawTitle, origTitle, origLang, item.OriginCountry)
 						if title == "" {
 							continue
 						}
@@ -668,16 +729,18 @@ func (c *CatalogEngine) GetRecommendations(ctx context.Context, id string) ([]mo
 						}
 
 						items = append(items, model.MediaItem{
-							ID:           fmt.Sprintf("tmdb-%s-%d", mTypeItem, item.ID),
-							Title:        title,
-							Type:         mTypeItem,
-							Poster:       poster,
-							Banner:       banner,
-							Year:         year,
-							Rating:       rating,
-							RatingSource: "TMDB",
-							Quality:      "1080p HD",
-							Overview:     item.Overview,
+							ID:               fmt.Sprintf("tmdb-%s-%d", mTypeItem, item.ID),
+							Title:            title,
+							OriginalTitle:    origTitle,
+							OriginalLanguage: origLang,
+							Type:             mTypeItem,
+							Poster:           poster,
+							Banner:           banner,
+							Year:             year,
+							Rating:           rating,
+							RatingSource:     "TMDB",
+							Quality:          "1080p HD",
+							Overview:         item.Overview,
 						})
 					}
 					if len(items) > 0 {
@@ -735,17 +798,21 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 	defer resp.Body.Close()
 
 	var detailsRaw struct {
-		Title           string  `json:"title"`
-		Name            string  `json:"name"`
-		Overview        string  `json:"overview"`
-		PosterPath      string  `json:"poster_path"`
-		BackdropPath    string  `json:"backdrop_path"`
-		ReleaseDate     string  `json:"release_date"`
-		FirstAirDate    string  `json:"first_air_date"`
-		VoteAverage     float64 `json:"vote_average"`
-		Runtime         int     `json:"runtime"`
-		NumberOfSeasons int     `json:"number_of_seasons"`
-		Genres          []struct {
+		Title            string   `json:"title"`
+		OriginalTitle    string   `json:"original_title"`
+		Name             string   `json:"name"`
+		OriginalName     string   `json:"original_name"`
+		OriginalLanguage string   `json:"original_language"`
+		OriginCountry    []string `json:"origin_country"`
+		Overview         string   `json:"overview"`
+		PosterPath       string   `json:"poster_path"`
+		BackdropPath     string   `json:"backdrop_path"`
+		ReleaseDate      string   `json:"release_date"`
+		FirstAirDate     string   `json:"first_air_date"`
+		VoteAverage      float64  `json:"vote_average"`
+		Runtime          int      `json:"runtime"`
+		NumberOfSeasons  int      `json:"number_of_seasons"`
+		Genres           []struct {
 			Name string `json:"name"`
 		} `json:"genres"`
 	}
@@ -754,10 +821,16 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 		return nil, err
 	}
 
-	title := detailsRaw.Title
-	if title == "" {
-		title = detailsRaw.Name
+	rawTitle := detailsRaw.Title
+	if rawTitle == "" {
+		rawTitle = detailsRaw.Name
 	}
+	origTitle := detailsRaw.OriginalTitle
+	if origTitle == "" {
+		origTitle = detailsRaw.OriginalName
+	}
+	origLang := strings.ToLower(strings.TrimSpace(detailsRaw.OriginalLanguage))
+	title := preferDisplayTitle(rawTitle, origTitle, origLang, detailsRaw.OriginCountry)
 
 	var genres []string
 	for _, g := range detailsRaw.Genres {
@@ -813,9 +886,11 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 
 	return &model.MediaDetails{
 		MediaItem: model.MediaItem{
-			ID:           id,
-			Title:        title,
-			Type:         model.MediaType(mType),
+			ID:               id,
+			Title:            title,
+			OriginalTitle:    origTitle,
+			OriginalLanguage: origLang,
+			Type:             model.MediaType(mType),
 			Poster:       poster,
 			Banner:       banner,
 			Year:         year,

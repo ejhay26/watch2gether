@@ -122,7 +122,7 @@ class _ProfileNameModalState extends State<ProfileNameModal> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.isFirstBoot ? 'Welcome to Tomo' : 'Your Profile',
+                    widget.isFirstBoot ? 'Welcome to JakiFlix' : 'Your Profile',
                     style: TextStyle(
                       color: palette.textPrimary,
                       fontSize: 18,

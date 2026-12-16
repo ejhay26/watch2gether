@@ -22,15 +22,27 @@ import (
 
 // CastleProvider scrapes multi-audio HLS streams and WebVTT subtitles from the Castle API.
 type CastleProvider struct {
+	apiKeys    []string
 	client     *http.Client
 	secKeyMu   sync.RWMutex
 	secKey     string
 	secKeyTime time.Time
+	tmdbHint   sync.Map
 	cache      sync.Map
+}
+
+type castleTMDBHint struct {
+	year             int
+	originalLanguage string
 }
 
 func NewCastleProvider() *CastleProvider {
 	return &CastleProvider{
+		apiKeys: []string{
+			"844dba0bfd8f3a4f3799f6130ef9e335",
+			"e9e9d8da18ae29fc430845952232787c",
+			"4113f36a3dce79e4deda2209210e3060",
+		},
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
@@ -335,15 +347,105 @@ func buildCastleSearchQueries(title string) []string {
 	return candidates
 }
 
-var castleTokenRegex = regexp.MustCompile(`[a-z0-9]+`)
+var (
+	castleTokenRegex = regexp.MustCompile(`[a-z0-9]+`)
+	castleYearRegex  = regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
+)
+
+func (p *CastleProvider) resolveTMDBHint(ctx context.Context, mediaID string) *castleTMDBHint {
+	parts := strings.Split(strings.TrimSpace(mediaID), "-")
+	if len(parts) < 3 || parts[0] != "tmdb" {
+		return nil
+	}
+	mType := parts[1]
+	tmdbID := parts[2]
+	if _, err := strconv.Atoi(tmdbID); err != nil || (mType != "movie" && mType != "tv") {
+		return nil
+	}
+	cacheKey := mType + ":" + tmdbID
+	if cached, ok := p.tmdbHint.Load(cacheKey); ok {
+		if h, valid := cached.(*castleTMDBHint); valid {
+			return h
+		}
+	}
+
+	hCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	apiKey := "844dba0bfd8f3a4f3799f6130ef9e335"
+	if len(p.apiKeys) > 0 && p.apiKeys[0] != "" {
+		apiKey = p.apiKeys[0]
+	}
+	endpoint := fmt.Sprintf("https://api.themoviedb.org/3/%s/%s?api_key=%s", mType, tmdbID, apiKey)
+	req, err := http.NewRequestWithContext(hCtx, "GET", endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+
+	var payload struct {
+		ReleaseDate      string `json:"release_date"`
+		FirstAirDate     string `json:"first_air_date"`
+		OriginalLanguage string `json:"original_language"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&payload) != nil {
+		return nil
+	}
+	dateStr := payload.ReleaseDate
+	if dateStr == "" {
+		dateStr = payload.FirstAirDate
+	}
+	yr := 0
+	if len(dateStr) >= 4 {
+		yr, _ = strconv.Atoi(dateStr[:4])
+	}
+	hint := &castleTMDBHint{
+		year:             yr,
+		originalLanguage: strings.ToLower(strings.TrimSpace(payload.OriginalLanguage)),
+	}
+	p.tmdbHint.Store(cacheKey, hint)
+	return hint
+}
 
 func castleTokens(s string) []string {
 	return castleTokenRegex.FindAllString(strings.ToLower(s), -1)
 }
 
+func extractCastleRowYear(row castleSearchRow) int {
+	pub := strings.TrimSpace(row.PublishTime.String())
+	if len(pub) >= 4 {
+		if yr, err := strconv.Atoi(pub[:4]); err == nil && yr >= 1900 && yr <= 2100 {
+			return yr
+		}
+	}
+	if matches := castleYearRegex.FindAllString(pub+" "+row.Title, -1); len(matches) > 0 {
+		if yr, err := strconv.Atoi(matches[len(matches)-1]); err == nil {
+			return yr
+		}
+	}
+	return 0
+}
+
 func scoreCastleRow(row castleSearchRow, rawQuery string, isMovie bool) int {
-	queryTokens := castleTokens(rawQuery)
-	rowTokens := castleTokens(row.Title)
+	return scoreCastleRowWithYear(row, rawQuery, 0, isMovie)
+}
+
+func scoreCastleRowWithYear(row castleSearchRow, rawQuery string, expectedYear int, isMovie bool) int {
+	queryYear := expectedYear
+	if queryYear == 0 {
+		if matches := castleYearRegex.FindAllString(rawQuery, -1); len(matches) > 0 {
+			queryYear, _ = strconv.Atoi(matches[len(matches)-1])
+		}
+	}
+	queryTokens := castleTokens(castleYearRegex.ReplaceAllString(rawQuery, " "))
+	rowTokens := castleTokens(castleYearRegex.ReplaceAllString(row.Title, " "))
 	if len(queryTokens) == 0 || len(rowTokens) == 0 {
 		return -1000
 	}
@@ -412,6 +514,24 @@ func scoreCastleRow(row castleSearchRow, rawQuery string, isMovie bool) int {
 		score += 35
 	}
 
+	rowYear := extractCastleRowYear(row)
+	if queryYear > 0 && rowYear > 0 {
+		diff := rowYear - queryYear
+		if diff < 0 {
+			diff = -diff
+		}
+		if isMovie && diff >= 2 {
+			return -1000
+		}
+		if diff == 0 {
+			score += 220
+		} else if diff == 1 {
+			score += 60
+		} else {
+			score -= 120
+		}
+	}
+
 	return score
 }
 
@@ -469,9 +589,38 @@ func (p *CastleProvider) fetchMovieDetails(ctx context.Context, movieID string) 
 	return &direct, nil
 }
 
+func isIndianOriginLang(lang string) bool {
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "hi", "ta", "te", "ml", "kn", "mr", "bn", "pa", "gu", "or", "bho":
+		return true
+	default:
+		return false
+	}
+}
+
+func isIndianRegionalCastleTrack(t castleTrack) bool {
+	abb := strings.ToLower(strings.TrimSpace(t.Abbreviate))
+	title := strings.ToLower(strings.TrimSpace(t.Title))
+	for _, token := range []string{
+		"hi", "hin", "hindi", "ta", "tam", "tamil", "te", "tel", "telugu",
+		"ml", "mal", "malayalam", "kn", "kan", "kannada", "mr", "mar", "marathi",
+		"bn", "ben", "bengali", "pa", "pan", "punjabi", "gu", "guj", "gujarati", "bho", "bhojpuri",
+	} {
+		if abb == token || title == token || (len(token) >= 4 && strings.Contains(title, token)) {
+			return true
+		}
+	}
+	return false
+}
+
 func pickCastleTrack(tracks []castleTrack, preferredLang string) (languageID string, langLabel string) {
+	id, lbl, _ := pickCastleTrackWithOrigin(tracks, preferredLang, "")
+	return id, lbl
+}
+
+func pickCastleTrackWithOrigin(tracks []castleTrack, preferredLang string, originalLang string) (languageID string, langLabel string, ok bool) {
 	if len(tracks) == 0 {
-		return "1003", "Original"
+		return "1003", "Original", true
 	}
 
 	langAlias := map[string][]string{
@@ -508,43 +657,61 @@ func pickCastleTrack(tracks []castleTrack, preferredLang string) (languageID str
 		return abb == target || title == target || (len(target) >= 4 && strings.Contains(title, target))
 	}
 
+	trackLabel := func(t castleTrack, fallback string) string {
+		if strings.TrimSpace(t.Title) != "" {
+			return strings.TrimSpace(t.Title)
+		}
+		if strings.TrimSpace(t.Abbreviate) != "" {
+			return strings.ToUpper(strings.TrimSpace(t.Abbreviate))
+		}
+		return fallback
+	}
+
 	// 1. Explicit dub language requested
 	if preferredLang != "" {
 		for _, t := range tracks {
 			if matchAlias(t, strings.ToLower(preferredLang)) {
-				lbl := t.Title
-				if lbl == "" {
-					lbl = strings.ToUpper(t.Abbreviate)
-				}
-				return t.LanguageID.String(), lbl
+				return t.LanguageID.String(), trackLabel(t, strings.ToUpper(preferredLang)), true
 			}
 		}
 	}
 
-	// 2. Default to English if available, otherwise first available track (e.g. Spanish/Japanese)
+	// 2. Film's original language (e.g., tl/ko/ja/es)
+	orig := strings.ToLower(strings.TrimSpace(originalLang))
+	if orig != "" {
+		for _, t := range tracks {
+			if matchAlias(t, orig) {
+				return t.LanguageID.String(), trackLabel(t, strings.ToUpper(orig)), true
+			}
+		}
+	}
+
+	// 3. English track
 	for _, t := range tracks {
 		if matchAlias(t, "en") {
-			lbl := t.Title
-			if lbl == "" {
-				lbl = "English"
-			}
-			return t.LanguageID.String(), lbl
+			return t.LanguageID.String(), trackLabel(t, "English"), true
 		}
+	}
+
+	// 4. Non-Indian fallback track (unless the film itself is Indian)
+	allowIndian := isIndianOriginLang(orig)
+	for _, t := range tracks {
+		if allowIndian || !isIndianRegionalCastleTrack(t) {
+			return t.LanguageID.String(), trackLabel(t, "Original"), true
+		}
+	}
+
+	// 5. All tracks on Castle are Indian regional dubs for a non-Indian film -> fail over to next provider
+	if orig != "" && !allowIndian {
+		return "", "", false
 	}
 
 	first := tracks[0]
-	lbl := first.Title
-	if lbl == "" {
-		lbl = strings.ToUpper(first.Abbreviate)
-	}
-	if lbl == "" {
-		lbl = "Original"
-	}
 	langID := first.LanguageID.String()
 	if langID == "" {
 		langID = "1003"
 	}
-	return langID, lbl
+	return langID, trackLabel(first, "Original"), true
 }
 
 func (p *CastleProvider) fetchVideo(ctx context.Context, movieID, episodeID, languageID, resolution string) (*castleVideoData, error) {
@@ -609,6 +776,13 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 	}
 
 	isMovie := !strings.Contains(strings.ToLower(mediaID), "-tv-") && !strings.HasPrefix(strings.ToLower(mediaID), "anime-")
+	hint := p.resolveTMDBHint(ctx, mediaID)
+	expectedYear := 0
+	origLang := ""
+	if hint != nil {
+		expectedYear = hint.year
+		origLang = hint.originalLanguage
+	}
 	queries := buildCastleSearchQueries(title)
 
 	type rankedRow struct {
@@ -630,7 +804,7 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 			if id == "" || seenIDs[id] {
 				continue
 			}
-			sc := scoreCastleRow(r, title, isMovie)
+			sc := scoreCastleRowWithYear(r, title, expectedYear, isMovie)
 			if sc > 0 {
 				seenIDs[id] = true
 				candidates = append(candidates, rankedRow{row: r, score: sc})
@@ -706,7 +880,11 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 			continue
 		}
 
-		langID, langLabel := pickCastleTrack(targetEp.Tracks, preferredLang)
+		langID, langLabel, okTrack := pickCastleTrackWithOrigin(targetEp.Tracks, preferredLang, origLang)
+		if !okTrack {
+			lastErr = fmt.Errorf("castle: only Indian regional dubs available for non-Indian title %q", cand.row.Title)
+			continue
+		}
 
 		var sources []model.Source
 		var subtitles []model.Subtitle

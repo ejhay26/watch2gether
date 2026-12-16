@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Audio DSP configuration, 10/15-band equalizer curves, surround virtualization
@@ -110,9 +111,89 @@ class AudioDsp {
     return out;
   }
 
-  /// Builds an FFmpeg `lavfi=[...]` audio filter graph for libmpv.
-  /// Returns an empty string when all DSP controls are neutral.
-  static String buildMpvAudioFilter({
+  static bool get supportsAndroidHardwareAudioFx => !kIsWeb && Platform.isAndroid;
+
+  /// Bundled Windows/macOS/Android libmpv builds strip FFmpeg libavfilter audio nodes
+  /// (`equalizer`, `bass`, `treble`, `alimiter`, `extrastereo`, `aecho`).
+  static bool get supportsFullLavfiAudioFilters => !kIsWeb && Platform.isLinux;
+
+  /// Computes libmpv `volume` property (0.0..250.0) combining user volume [0.0..1.0]
+  /// with Volume Boost preset/slider [100..250] using libmpv's native `volume-max=250`.
+  static double effectiveMpvVolume({
+    required double baseVolume,
+    required int volumeBoostPercent,
+  }) {
+    final cleanBase = baseVolume.clamp(0.0, 1.0);
+    final boost = volumeBoostPercent.clamp(minVolumeBoostPercent, maxVolumeBoostPercent);
+    return (cleanBase * boost).clamp(0.0, maxVolumeBoostPercent.toDouble());
+  }
+
+  /// Maps 10/15-band EQ gains + Bass/Mid/Treble tone offsets onto physical Android
+  /// hardware Equalizer bands (millibels).
+  static List<int> computeAndroidHardwareBandLevels({
+    required List<int> bandCenterFreqsHz,
+    required int minLevelMb,
+    required int maxLevelMb,
+    bool eqEnabled = false,
+    int eqBandCount = 10,
+    List<double> eqBandGains = const [],
+    double bassGainDb = 0.0,
+    double midGainDb = 0.0,
+    double trebleGainDb = 0.0,
+  }) {
+    final freqs = frequenciesFor(eqBandCount);
+    final normalizedEq = eqEnabled
+        ? resampleEqBands(
+            eqBandGains.isEmpty ? List<double>.filled(freqs.length, 0.0) : eqBandGains,
+            freqs.length,
+          )
+        : List<double>.filled(freqs.length, 0.0);
+
+    double interpolateEqAtHz(double hz) {
+      if (hz <= freqs.first) return normalizedEq.first;
+      if (hz >= freqs.last) return normalizedEq.last;
+      final logHz = math.log(math.max(1.0, hz));
+      for (int i = 0; i < freqs.length - 1; i++) {
+        final f0 = freqs[i].toDouble();
+        final f1 = freqs[i + 1].toDouble();
+        if (hz >= f0 && hz <= f1) {
+          final l0 = math.log(f0);
+          final l1 = math.log(f1);
+          final t = (l1 - l0) > 0 ? (logHz - l0) / (l1 - l0) : 0.0;
+          return normalizedEq[i] + (normalizedEq[i + 1] - normalizedEq[i]) * t;
+        }
+      }
+      return 0.0;
+    }
+
+    double toneOffsetAtHz(double hz) {
+      double off = 0.0;
+      if (hz <= 250) {
+        final w = hz <= 120 ? 1.0 : (250.0 - hz) / 130.0;
+        off += bassGainDb * w;
+      }
+      if (hz > 180 && hz < 4500) {
+        final dist = (math.log(hz) - math.log(1000.0)).abs();
+        final w = (1.0 - dist / 1.65).clamp(0.0, 1.0);
+        off += midGainDb * w;
+      }
+      if (hz >= 3000) {
+        final w = hz >= 7000 ? 1.0 : (hz - 3000.0) / 4000.0;
+        off += trebleGainDb * w;
+      }
+      return off;
+    }
+
+    return bandCenterFreqsHz.map((hz) {
+      final totalDb = (interpolateEqAtHz(hz.toDouble()) + toneOffsetAtHz(hz.toDouble()))
+          .clamp(minGainDb, maxGainDb);
+      final mb = (totalDb * 100.0).round().clamp(minLevelMb, maxLevelMb);
+      return mb;
+    }).toList();
+  }
+
+  /// Builds only filters guaranteed safe for the active platform's bundled libmpv build.
+  static String buildSafeMpvAudioFilter({
     int volumeBoostPercent = 100,
     bool eqEnabled = false,
     int eqBandCount = 10,
@@ -123,6 +204,37 @@ class AudioDsp {
     String surroundMode = 'off',
     double surroundStrength = 0.5,
   }) {
+    if (!supportsFullLavfiAudioFilters) {
+      return '';
+    }
+    return buildMpvAudioFilter(
+      volumeBoostPercent: volumeBoostPercent,
+      eqEnabled: eqEnabled,
+      eqBandCount: eqBandCount,
+      eqBandGains: eqBandGains,
+      bassGainDb: bassGainDb,
+      midGainDb: midGainDb,
+      trebleGainDb: trebleGainDb,
+      surroundMode: surroundMode,
+      surroundStrength: surroundStrength,
+    );
+  }
+
+  /// Builds an FFmpeg `lavfi=[...]` audio filter graph for libmpv.
+  /// Returns an empty string when all DSP controls are neutral or disabled.
+  static String buildMpvAudioFilter({
+    int volumeBoostPercent = 100,
+    bool eqEnabled = false,
+    int eqBandCount = 10,
+    List<double> eqBandGains = const [],
+    double bassGainDb = 0.0,
+    double midGainDb = 0.0,
+    double trebleGainDb = 0.0,
+    String surroundMode = 'off',
+    double surroundStrength = 0.5,
+    bool allowFullLavfi = true,
+  }) {
+    if (!allowFullLavfi) return '';
     final filters = <String>[];
 
     if (eqEnabled) {

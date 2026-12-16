@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
-/// Serializable hand-off state passed from the main Tomo window to the detached floating window.
+/// Serializable hand-off state passed from the main JakiFlix window to the detached floating window.
 class DetachedPlayerPayload {
   final int ipcPort;
   final String streamUrl;
@@ -13,6 +13,7 @@ class DetachedPlayerPayload {
   final int positionMs;
   final bool isPlaying;
   final double volume;
+  final int volumeBoostPercent;
   final double speed;
   final String? subtitleUrl;
   final String mediaId;
@@ -30,6 +31,7 @@ class DetachedPlayerPayload {
     this.positionMs = 0,
     this.isPlaying = true,
     this.volume = 1.0,
+    this.volumeBoostPercent = 100,
     this.speed = 1.0,
     this.subtitleUrl,
     required this.mediaId,
@@ -48,6 +50,7 @@ class DetachedPlayerPayload {
         'positionMs': positionMs,
         'isPlaying': isPlaying,
         'volume': volume,
+        'volumeBoostPercent': volumeBoostPercent,
         'speed': speed,
         'subtitleUrl': subtitleUrl,
         'mediaId': mediaId,
@@ -69,11 +72,12 @@ class DetachedPlayerPayload {
       ipcPort: (json['ipcPort'] as num?)?.toInt() ?? 0,
       streamUrl: (json['streamUrl'] ?? '').toString(),
       headers: parsedHeaders,
-      title: (json['title'] ?? 'Tomo Player').toString(),
+      title: (json['title'] ?? 'JakiFlix Player').toString(),
       subtitle: json['subtitle']?.toString(),
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
       isPlaying: json['isPlaying'] as bool? ?? true,
       volume: (json['volume'] as num?)?.toDouble() ?? 1.0,
+      volumeBoostPercent: (json['volumeBoostPercent'] as num?)?.toInt() ?? 100,
       speed: (json['speed'] as num?)?.toDouble() ?? 1.0,
       subtitleUrl: json['subtitleUrl']?.toString(),
       mediaId: (json['mediaId'] ?? '').toString(),

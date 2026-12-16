@@ -851,6 +851,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           initialAudioTrack: _selectedServer != null && _selectedServer!.id.contains('-dub-')
               ? _selectedServer!.name
               : (_isAnime ? '[SUB] Japanese Audio' : 'Original Audio (English)'),
+          originalLanguage: widget.item.originalLanguage,
         ),
       );
     } catch (e) {

@@ -45,28 +45,28 @@ class AppPalette {
 class AppColors {
   // 60-30-10 Dark Magenta Cinema Palette
   // 60% Dominant: Deep obsidian-plum canvas
-  static const Color background = Color(0xFF070509);
-  static const Color surface = Color(0xFF100B13);
+  static const Color background = Color(0xFF08040B);
+  static const Color surface = Color(0xFF120A16);
 
-  // 30% Secondary: Elevated plum-slate chrome & muted text hierarchy
-  static const Color surfaceElevated = Color(0xFF19111E);
-  static const Color surfaceBorder = Color(0xFF2D1B35);
+  // 30% Secondary: Elevated plum-magenta chrome & muted text hierarchy
+  static const Color surfaceElevated = Color(0xFF1F1124);
+  static const Color surfaceBorder = Color(0xFF3E1839);
 
-  // 10% Accent: Signature dark magenta (#5E0042) & legible dark-surface highlights
+  // 10% Accent: Signature dark magenta (#5E0042) & legible highlights
   static const Color accent = Color(0xFF5E0042);
-  static const Color accentMid = Color(0xFF8C1668);
-  static const Color accentBright = Color(0xFFC85AA8);
+  static const Color accentMid = Color(0xFF961870);
+  static const Color accentBright = Color(0xFFD964BD);
   static const Color accentDim = Color(0xFF3E002B);
-  static const Color accentGlow = Color(0x4D5E0042);
+  static const Color accentGlow = Color(0x555E0042);
 
-  static const Color textPrimary = Color(0xFFF8F4FC);
-  static const Color textSecondary = Color(0xFFA99DB8);
-  static const Color textMuted = Color(0xFF726682);
+  static const Color textPrimary = Color(0xFFF9F3FC);
+  static const Color textSecondary = Color(0xFFB39EC0);
+  static const Color textMuted = Color(0xFF7B6789);
 
   static const Color ratingAmber = Color(0xFFF59E0B);
-  static const Color liveIndicator = Color(0xFF10B981);
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color danger = Color(0xFFEF4444);
+  static const Color liveIndicator = Color(0xFFD964BD);
+  static const Color warning = Color(0xFFD964BD);
+  static const Color danger = Color(0xFFC8377B);
 
   // Subtle shadow keeping foreground icons & typography solid on bright frosted glass
   static const List<Shadow> frostedTextShadows = [
@@ -87,21 +87,21 @@ class AppColors {
     accentBright: accentBright,
     iconMuted: Color(0x99FFFFFF),
     divider: Color(0x1AFFFFFF),
-    glassFill: Color(0x3D130B17),
-    glassBorder: Color(0x24FFFFFF),
-    chipFill: Color(0xCC16101B),
-    chipBorder: Color(0x1EFFFFFF),
+    glassFill: Color(0x3D180A1E),
+    glassBorder: Color(0x28D964BD),
+    chipFill: Color(0xCC1A0E20),
+    chipBorder: Color(0x24D964BD),
   );
 
   static const AppPalette lightPalette = AppPalette(
     isDark: false,
-    background: Color(0xFFF6F2F8),
+    background: Color(0xFFF8F2FA),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFEEE6F3),
-    surfaceBorder: Color(0xFFDDD0E4),
+    surfaceElevated: Color(0xFFF2E6F6),
+    surfaceBorder: Color(0xFFE0C8E6),
     textPrimary: Color(0xFF160C1C),
-    textSecondary: Color(0xFF5A4866),
-    textMuted: Color(0xFF837290),
+    textSecondary: Color(0xFF5E4769),
+    textMuted: Color(0xFF866F93),
     accent: accent,
     accentMid: Color(0xFF7E115D),
     accentBright: Color(0xFF8C1668),
@@ -110,7 +110,7 @@ class AppColors {
     glassFill: Color(0x94FFFFFF),
     glassBorder: Color(0x1C160C1C),
     chipFill: Color(0xE6FFFFFF),
-    chipBorder: Color(0x24160C1C),
+    chipBorder: Color(0x245E0042),
   );
 
   /// Set by SettingsService while Liquid Glass is active: lifts secondary / muted text and icon

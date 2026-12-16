@@ -508,18 +508,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
-                              color: Colors.greenAccent.withValues(alpha: 0.15),
+                              color: palette.accentBright.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.3)),
+                              border: Border.all(color: palette.accentBright.withValues(alpha: 0.35)),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.shield_rounded, color: Colors.greenAccent, size: 14),
-                                SizedBox(width: 4),
+                                Icon(Icons.shield_rounded, color: palette.accentBright, size: 14),
+                                const SizedBox(width: 4),
                                 Text(
                                   'Local-First',
-                                  style: TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                                  style: TextStyle(color: palette.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
                                 ),
                               ],
                             ),
@@ -564,16 +564,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             leading: Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: Colors.blueAccent.withValues(alpha: 0.15),
+                                color: palette.accentBright.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: const Icon(Icons.dns_rounded, color: Colors.blueAccent, size: 20),
+                              child: Icon(Icons.dns_rounded, color: palette.accentBright, size: 20),
                             ),
                             title: Text('Companion Scraper Backend', style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
                             subtitle: Text(
                               '$effectiveBackendUrl ${(_pingResult != null ? "• $_pingResult" : "")}',
                               style: TextStyle(
-                                color: _pingResult != null && _pingResult!.startsWith('Online') ? Colors.green : palette.textSecondary,
+                                color: _pingResult != null && _pingResult!.startsWith('Online') ? palette.accentBright : palette.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -604,10 +604,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.purpleAccent.withValues(alpha: 0.15),
+                            color: palette.accentBright.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(Icons.hub_rounded, color: Colors.purpleAccent, size: 20),
+                          child: Icon(Icons.hub_rounded, color: palette.accentBright, size: 20),
                         ),
                         title: Text('Direct LAN Host IP', style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
                         subtitle: Text(
@@ -754,7 +754,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         _buildToggleTile(
                           icon: Icons.speed_rounded,
-                          iconColor: Colors.orangeAccent,
+                          iconColor: palette.accentBright,
                           title: platformHardwareAccelTitle(),
                           subtitle: platformHardwareAccelSubtitle(),
                           value: settings.hardwareAccel,
@@ -763,7 +763,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Divider(color: palette.divider, height: 1, indent: 56),
                         _buildToggleTile(
                           icon: Icons.picture_in_picture_alt_rounded,
-                          iconColor: Colors.blueAccent,
+                          iconColor: palette.accentBright,
                           title: 'Always on Top during Mini-Player',
                           subtitle: 'Keep detached mini-player window floating above other desktop apps.',
                           value: settings.alwaysOnTopMiniPlayer,
@@ -800,10 +800,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             leading: Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: Colors.amberAccent.withValues(alpha: 0.15),
+                                color: palette.accentBright.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: const Icon(Icons.admin_panel_settings_rounded, color: Colors.amberAccent, size: 20),
+                              child: Icon(Icons.admin_panel_settings_rounded, color: palette.accentBright, size: 20),
                             ),
                             title: Text(
                               'Android PiP System Permission',
@@ -825,7 +825,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Divider(color: palette.divider, height: 1, indent: 56),
                         _buildToggleTile(
                           icon: Icons.touch_app_rounded,
-                          iconColor: Colors.tealAccent,
+                          iconColor: palette.accentBright,
                           title: 'Double-Tap Gesture Seek',
                           subtitle: 'Double tap left or right halves of the screen to jump backwards or forwards.',
                           value: true,
@@ -928,10 +928,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.amberAccent.withValues(alpha: 0.15),
+                            color: palette.accentBright.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(Icons.subtitles_outlined, color: Colors.amberAccent, size: 20),
+                          child: Icon(Icons.subtitles_outlined, color: palette.accentBright, size: 20),
                         ),
                         title: Text(
                           'Subtitle Appearance & Timing',
@@ -960,7 +960,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Divider(color: palette.divider, height: 1, indent: 56),
                       _buildToggleTile(
                         icon: Icons.subtitles_rounded,
-                        iconColor: Colors.amberAccent,
+                        iconColor: palette.accentBright,
                         title: 'Subtitles by Default',
                         subtitle: 'Automatically load multi-language subtitle tracks when starting anime and movies.',
                         value: settings.subtitlesEnabled,
@@ -983,10 +983,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.green.withValues(alpha: 0.16),
+                            color: palette.accentBright.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
-                          child: const Icon(Icons.system_update_rounded, color: Colors.green, size: 20),
+                          child: Icon(Icons.system_update_rounded, color: palette.accentBright, size: 20),
                         ),
                         title: Text(
                           'Check for App Update',
@@ -997,12 +997,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
                         trailing: _isCheckingAppUpdate
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.green),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: palette.accentBright),
                               )
-                            : const Icon(Icons.download_for_offline_rounded, color: Colors.green, size: 20),
+                            : Icon(Icons.download_for_offline_rounded, color: palette.accentBright, size: 20),
                         onTap: _isCheckingAppUpdate
                             ? null
                             : () async {
@@ -1023,7 +1023,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 } else {
                                   AppToast.show(
                                     context,
-                                    'Tomo is up to date (v$_appVersion).',
+                                    'JakiFlix is up to date (v$_appVersion).',
                                     type: ToastType.success,
                                   );
                                 }
@@ -1114,7 +1114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: Column(
                     children: [
                       Text(
-                        'Tomo v$_appVersion (Build $_buildNumber)',
+                        'JakiFlix v$_appVersion (Build $_buildNumber)',
                         style: TextStyle(color: palette.textMuted, fontSize: 12),
                       ),
                       const SizedBox(height: 4),
@@ -1162,7 +1162,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final subtitleText = switch (style) {
       UiSurfaceStyle.solid => 'Classic solid opaque panels with sharp elevation borders.',
       UiSurfaceStyle.frosted => 'Translucent frosted chrome engineered for steady 120fps.',
-      UiSurfaceStyle.liquidGlass => 'Refractive Liquid Glass lenses, switches, tab pill & modals.',
+      UiSurfaceStyle.liquidGlass =>
+        'Experimental refractive Liquid Glass lenses, switches, tab pill & modals.',
     };
     const labels = ['Solid', 'Frosted', 'Liquid Glass'];
 
@@ -1186,9 +1187,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'UI Surface Style',
-                      style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
+                    Row(
+                      children: [
+                        Text(
+                          'UI Surface Style',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (style == UiSurfaceStyle.liquidGlass) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.accent.withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: palette.accentBright.withValues(alpha: 0.45),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              'Experimental',
+                              style: TextStyle(
+                                color: palette.accentBright,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     Text(
                       subtitleText,
@@ -1217,7 +1248,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Container(
                         decoration: BoxDecoration(
                           color: AppColors.accent,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(19),
                           border: Border.all(
                             color: AppColors.accentBright.withValues(alpha: 0.55),
                             width: 0.8,
@@ -1237,16 +1268,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               settings.setSurfaceStyle(UiSurfaceStyle.values[i]);
                             },
                             child: Center(
-                              child: Text(
-                                labels[i],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: style.index == i ? Colors.white : palette.textSecondary,
-                                  fontSize: 12.5,
-                                  fontWeight: style.index == i ? FontWeight.w700 : FontWeight.w500,
-                                ),
-                              ),
+                              child: i == 2
+                                  ? Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          labels[i],
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: style.index == i ? Colors.white : palette.textSecondary,
+                                            fontSize: 11.5,
+                                            fontWeight: style.index == i ? FontWeight.w700 : FontWeight.w500,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Experimental',
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            color: style.index == i
+                                                ? Colors.white.withValues(alpha: 0.85)
+                                                : palette.accentBright,
+                                            fontSize: 8.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      labels[i],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: style.index == i ? Colors.white : palette.textSecondary,
+                                        fontSize: 12.5,
+                                        fontWeight: style.index == i ? FontWeight.w700 : FontWeight.w500,
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
@@ -1257,11 +1315,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               return Container(
                 width: barWidth,
-                height: 38,
+                height: 44,
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(19),
+                  borderRadius: BorderRadius.circular(22),
                   border: style == UiSurfaceStyle.solid ? Border.all(color: palette.surfaceBorder) : null,
                 ),
                 child: trackContent,

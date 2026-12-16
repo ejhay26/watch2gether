@@ -62,6 +62,51 @@ void main() {
       final off = AudioDsp.buildMpvAudioFilter(surroundMode: 'off', surroundStrength: 0.9);
       expect(off, isEmpty);
     });
+
+    test('effectiveMpvVolume scales boosted levels cleanly without libmpv filter dependency', () {
+      expect(AudioDsp.effectiveMpvVolume(baseVolume: 1.0, volumeBoostPercent: 100), 100.0);
+      expect(AudioDsp.effectiveMpvVolume(baseVolume: 1.0, volumeBoostPercent: 200), 200.0);
+      expect(AudioDsp.effectiveMpvVolume(baseVolume: 0.5, volumeBoostPercent: 250), 125.0);
+      expect(AudioDsp.effectiveMpvVolume(baseVolume: 0.0, volumeBoostPercent: 250), 0.0);
+    });
+
+    test('buildSafeMpvAudioFilter stays empty on Windows, macOS, and Android', () {
+      final safe = AudioDsp.buildSafeMpvAudioFilter(
+        volumeBoostPercent: 220,
+        eqEnabled: true,
+        eqBandCount: 10,
+        eqBandGains: AudioDsp.presetBandsFor('Cinema', 10),
+        bassGainDb: 6.0,
+        midGainDb: 2.0,
+        trebleGainDb: 4.0,
+        surroundMode: 'cinema',
+      );
+      if (AudioDsp.supportsFullLavfiAudioFilters) {
+        expect(safe, isNotEmpty);
+      } else {
+        expect(safe, isEmpty);
+      }
+    });
+
+    test('computeAndroidHardwareBandLevels maps 10/15-band EQ and tone controls within hardware limits', () {
+      final levels = AudioDsp.computeAndroidHardwareBandLevels(
+        bandCenterFreqsHz: const [60, 230, 910, 3600, 14000],
+        minLevelMb: -1500,
+        maxLevelMb: 1500,
+        eqEnabled: true,
+        eqBandCount: 10,
+        eqBandGains: const [6.0, 4.0, 2.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
+        bassGainDb: 4.0,
+        midGainDb: -1.0,
+        trebleGainDb: 3.0,
+      );
+      expect(levels.length, 5);
+      expect(levels.first, greaterThan(500));
+      expect(levels.last, greaterThan(500));
+      for (final lvl in levels) {
+        expect(lvl, inInclusiveRange(-1500, 1500));
+      }
+    });
   });
 
   group('SettingsService Audio DSP & Mini-Player Top Pin', () {

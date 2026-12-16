@@ -821,11 +821,11 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Welcome to Tomo'), findsOneWidget);
+      expect(find.text('Welcome to JakiFlix'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('MainNavigationShell renders HomeScreen visibly with non-zero viewport, Tomo header, and zero overflow', (WidgetTester tester) async {
+    testWidgets('MainNavigationShell renders HomeScreen visibly with non-zero viewport, JakiFlix header, and zero overflow', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({'custom_username': 'Tester'});
       await LocalStoreService().init();
       SplashLoadingScreen.introCompleted.value = true;
@@ -867,7 +867,7 @@ void main() {
       expect(viewportRo.size.height, greaterThan(400.0));
       expect(find.text('Discover Categories'), findsOneWidget);
       expect(
-        find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'Tomo'),
+        find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == 'JakiFlix'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

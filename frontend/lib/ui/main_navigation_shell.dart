@@ -71,7 +71,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
             Icon(Icons.exit_to_app_rounded, color: palette.accentBright, size: 22),
             const SizedBox(width: 10),
             Text(
-              'Quit Tomo?',
+              'Quit JakiFlix?',
               style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
             ),
           ],

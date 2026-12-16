@@ -557,6 +557,12 @@ func scoreMovieBoxCandidate(
 		if diff < 0 {
 			diff = -diff
 		}
+		if isMovie && diff >= 2 {
+			return movieboxCandidateMatch{}, false
+		}
+		if !isMovie && diff >= 3 && sStart == 0 {
+			return movieboxCandidateMatch{}, false
+		}
 		switch {
 		case diff == 0:
 			score += 200

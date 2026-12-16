@@ -40,8 +40,8 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.61';
-  static const int currentBuildNumber = 61;
+  static const String currentVersion = '1.1.62';
+  static const int currentBuildNumber = 62;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
   static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');
@@ -142,7 +142,7 @@ class AppUpdateService {
         receiveTimeout: const Duration(seconds: 12),
         headers: {
           'Accept': 'application/vnd.github+json',
-          'User-Agent': 'Tomo/$baselineVersion',
+          'User-Agent': 'JakiFlix/$baselineVersion',
         },
       ),
     );
@@ -276,7 +276,7 @@ class AppUpdateService {
 
         final req = await client.getUrl(currentUri).timeout(const Duration(seconds: 20));
         req.followRedirects = false;
-        req.headers.set(HttpHeaders.userAgentHeader, 'Tomo/$currentVersion');
+        req.headers.set(HttpHeaders.userAgentHeader, 'JakiFlix/$currentVersion');
         req.headers.set(HttpHeaders.acceptHeader, 'application/octet-stream, */*');
 
         final resp = await req.close().timeout(const Duration(seconds: 25));
@@ -449,7 +449,7 @@ class AppUpdateService {
         final safeName = info.assetName.isNotEmpty ? info.assetName : _preferredAssetName();
         final versionToken = info.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
         final saveName = Platform.isAndroid
-            ? 'tomo-update-v${versionToken.isEmpty ? "latest" : versionToken}.apk'
+            ? 'jakiflix-update-v${versionToken.isEmpty ? "latest" : versionToken}.apk'
             : safeName;
         savePath = '${dir.path}${Platform.pathSeparator}$saveName';
 
@@ -473,7 +473,7 @@ class AppUpdateService {
           return const InAppUpdateResult(
             launchedInstaller: false,
             needsInstallPermission: true,
-            message: 'Allow "Install unknown apps" for Tomo, then return here to install automatically.',
+            message: 'Allow "Install unknown apps" for JakiFlix, then return here to install automatically.',
           );
         }
         onProgress?.call(1.0, 'Launching Android package installer...');

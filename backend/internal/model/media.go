@@ -8,9 +8,11 @@ const (
 )
 
 type MediaItem struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Type         MediaType `json:"type"`
+	ID               string    `json:"id"`
+	Title            string    `json:"title"`
+	OriginalTitle    string    `json:"original_title,omitempty"`
+	OriginalLanguage string    `json:"original_language,omitempty"`
+	Type             MediaType `json:"type"`
 	Poster       string    `json:"poster"`
 	Banner       string    `json:"banner,omitempty"`
 	Year         string    `json:"year,omitempty"`

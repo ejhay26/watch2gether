@@ -352,9 +352,18 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       case PlayerSettingsTab.audio:
         return Theme(
           data: AppTheme.darkTheme(),
-          child: const SingleChildScrollView(
-            padding: EdgeInsets.all(14),
-            child: AudioEqualizerControls(compact: true),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAudioTrackSelectorSection(),
+                const SizedBox(height: 14),
+                const Divider(color: Colors.white12, height: 1),
+                const SizedBox(height: 14),
+                const AudioEqualizerControls(compact: true),
+              ],
+            ),
           ),
         );
       case PlayerSettingsTab.subs:
@@ -370,6 +379,92 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       case PlayerSettingsTab.speed:
         return _buildSpeedTab();
     }
+  }
+
+  Widget _buildAudioTrackSelectorSection() {
+    final tracks = widget.availableAudioTracks;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.accentBright.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.audiotrack_rounded, color: AppColors.accentBright, size: 19),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Audio Track & Language',
+                    style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    tracks.isEmpty ? 'Single default stream audio' : '${tracks.length} audio options available',
+                    style: const TextStyle(color: Colors.white60, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (tracks.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: const Text('Default Stream Audio', style: TextStyle(color: Colors.white70, fontSize: 13)),
+          )
+        else
+          ...tracks.map((track) {
+            final isSelected = track == widget.currentAudioTrack;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppColors.accent.withValues(alpha: 0.28)
+                    : Colors.white.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isSelected ? AppColors.accentBright : Colors.white10,
+                  width: isSelected ? 1.4 : 1.0,
+                ),
+              ),
+              child: ListTile(
+                dense: true,
+                visualDensity: const VisualDensity(vertical: -2),
+                title: Text(
+                  track,
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : Colors.white70,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                    fontSize: 13,
+                  ),
+                ),
+                trailing: isSelected
+                    ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18)
+                    : null,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  widget.onSelectAudioTrack(track);
+                },
+              ),
+            );
+          }),
+      ],
+    );
   }
 
   // --- Quality Tab ---

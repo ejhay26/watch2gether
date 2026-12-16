@@ -16,6 +16,7 @@ import '../../constants/theme.dart';
 import '../../models/media_item.dart' hide SubtitleTrack;
 import '../../models/media_item.dart' as models show SubtitleTrack;
 import '../../services/api_service.dart';
+import '../../services/audio_fx_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/detached_player_service.dart';
 import '../../services/local_store_service.dart';
@@ -49,6 +50,7 @@ class PlayerScreen extends StatefulWidget {
   final bool isPartySynced;
   final String? initialAudioTrack;
   final String? initialServerId;
+  final String? originalLanguage;
   final bool startInFullscreen;
   final bool animateFromMiniPlayer;
   final Rect? startFromRect;
@@ -69,6 +71,7 @@ class PlayerScreen extends StatefulWidget {
     this.isPartySynced = true,
     this.initialAudioTrack,
     this.initialServerId,
+    this.originalLanguage,
     this.startInFullscreen = false,
     this.animateFromMiniPlayer = false,
     this.startFromRect,
@@ -91,6 +94,7 @@ class PlayerScreen extends StatefulWidget {
     bool isPartySynced = true,
     String? initialAudioTrack,
     String? initialServerId,
+    String? originalLanguage,
     bool startInFullscreen = false,
     bool animateFromMiniPlayer = false,
     Rect? startFromRect,
@@ -115,6 +119,7 @@ class PlayerScreen extends StatefulWidget {
         isPartySynced: isPartySynced,
         initialAudioTrack: initialAudioTrack,
         initialServerId: initialServerId,
+        originalLanguage: originalLanguage,
         startInFullscreen: startInFullscreen,
         animateFromMiniPlayer: animateFromMiniPlayer,
         startFromRect: startFromRect,
@@ -140,6 +145,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   late final AnimationController _fullscreenAnimController;
   late final AnimationController _minimizeController;
   late final AnimationController _settingsDrawerController;
+  late final AnimationController _detachMorphController;
   final GlobalKey _videoWidgetKey = GlobalKey();
   final GlobalKey _videoBoundsKey = GlobalKey();
   final GlobalKey _videoSurfaceHostKey = GlobalKey();
@@ -148,6 +154,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   double _lastAppliedSubDelay = 0.0;
   String _lastAppliedAudioFilter = '';
   bool _lastAppliedHardwareAccel = true;
+  double _baseVolume = 1.0;
+  bool _hasPlayedCurrentSource = false;
+  bool _isSwitchingSource = false;
+  bool _userPickedAudioTrack = false;
+  bool _failoverDispatchedForLoad = false;
+  int _serverLoadToken = 0;
+  Duration _lastKnownPlaybackPosition = Duration.zero;
   bool _wasInAndroidPip = false;
   bool _isFullscreenMorphActive = false;
   bool _fullscreenMorphEntering = true;
@@ -159,6 +172,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Rect? _minimizeStartRect;
   double _minimizeDragAccum = 0.0;
   bool _settingsDrawerMounted = false;
+  bool _isPortraitSettingsSheetOpen = false;
+  bool _wasFullscreenBeforePip = false;
+  bool _isDetachingMorph = false;
   Rect? _preDetachWindowBounds;
   Duration _buffered = Duration.zero;
 
@@ -170,8 +186,17 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   late String _currentStreamUrl;
   late String _currentTitle;
+  late String _currentMediaId;
+  late String _currentPoster;
   String? _currentSubtitle;
   String? _currentEpisodeId;
+
+  String get _effectivePoster {
+    if (_currentPoster.trim().isNotEmpty) return _currentPoster.trim();
+    final d = _details?.poster.trim() ?? '';
+    if (d.isNotEmpty) return d;
+    return (widget.poster ?? '').trim();
+  }
   String? _currentRoomCode;
   String _currentQuality = 'Auto';
   String _currentAudioTrack = 'Default';
@@ -269,8 +294,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       vsync: this,
       duration: const Duration(milliseconds: 420),
     );
+    _detachMorphController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    );
     _currentStreamUrl = widget.streamUrl;
     _currentTitle = widget.title;
+    _currentMediaId = widget.mediaId;
+    _currentPoster = (widget.poster ?? '').trim();
     _currentSubtitle = widget.subtitle;
     _currentEpisodeId = widget.episodeId;
     _currentRoomCode = widget.initialRoomCode;
@@ -368,10 +399,14 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _player.stream.buffering.listen((buffering) {
       if (mounted) setState(() => _isBuffering = buffering);
-      if (buffering && !_isOffline) {
+      if (buffering && !_isOffline && !_isSwitchingSource && !_hasPlayedCurrentSource) {
         _bufferingWatchdog?.cancel();
         _bufferingWatchdog = Timer(const Duration(seconds: 35), () {
-          if (mounted && _isBuffering && _player.state.position == Duration.zero) {
+          if (mounted &&
+              !_isSwitchingSource &&
+              !_hasPlayedCurrentSource &&
+              _isBuffering &&
+              _player.state.position == Duration.zero) {
             // Player has been stuck buffering for 35 seconds without playback progress
             if (_currentServer != null) {
               setState(() {
@@ -394,31 +429,49 @@ class _PlayerScreenState extends State<PlayerScreen>
     _player.stream.position.listen((pos) {
       if (pos > Duration.zero) {
         _bufferingWatchdog?.cancel();
+        _hasPlayedCurrentSource = true;
+        _lastKnownPlaybackPosition = pos;
       }
     });
 
     _player.stream.error.listen((error) {
-      if (mounted && error.isNotEmpty) {
-        if (_isOffline) {
-          AppToast.show(context, 'Offline playback error: $error', type: ToastType.error);
-          return;
-        }
-        if (_currentServer != null) {
-          setState(() {
-            _serverStatuses[_currentServer!.id] = ServerStateStatus.failed;
-          });
-          AppToast.show(
-            context,
-            'Playback error on ${_currentServer!.name}. Switching server...',
-            type: ToastType.warning,
-          );
-          _autoFetchNextSource(_currentServer!);
-        }
+      if (!mounted || error.isEmpty) return;
+      if (_isOffline) {
+        AppToast.show(context, 'Offline playback error: $error', type: ToastType.error);
+        return;
+      }
+      final errLower = error.toLowerCase();
+      // Ignore non-fatal audio filter/property/subtitle warnings so active playback never loops sources
+      if (errLower.contains('lavfi') ||
+          errLower.contains('option') ||
+          errLower.contains('property') ||
+          errLower.contains('filter') ||
+          errLower.contains('subtitle')) {
+        return;
+      }
+      if (_isSwitchingSource) return;
+      if (_hasPlayedCurrentSource &&
+          (_player.state.playing || _player.state.position > const Duration(seconds: 2))) {
+        return;
+      }
+      if (_currentServer != null) {
+        setState(() {
+          _serverStatuses[_currentServer!.id] = ServerStateStatus.failed;
+        });
+        AppToast.show(
+          context,
+          'Playback error on ${_currentServer!.name}. Switching server...',
+          type: ToastType.warning,
+        );
+        _autoFetchNextSource(_currentServer!);
       }
     });
 
     _player.stream.playing.listen((playing) {
       if (mounted) {
+        if (playing) {
+          _hasPlayedCurrentSource = true;
+        }
         _syncAutoPip();
         _playbackService?.syncAndroidPipPlaybackState(playing);
         _reportPipSourceRect();
@@ -456,11 +509,17 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final boostScale = ((_settingsService?.volumeBoostPercent ?? 100) / 100.0).clamp(1.0, 2.5);
+      _baseVolume = ((_player.state.volume / 100.0) / boostScale).clamp(0.0, 1.0);
       _volumeService = _tryVolumeService(context);
       _volumeService?.attachPlayerVolumeHandler(
-        (vol) => _player.setVolume((vol * 100.0).clamp(0.0, 100.0)),
-        initialVolume: (_player.state.volume / 100.0).clamp(0.0, 1.0),
+        (vol) {
+          _baseVolume = vol.clamp(0.0, 1.0);
+          _syncPlayerEffectiveVolume();
+        },
+        initialVolume: _baseVolume,
       );
+      _syncPlayerEffectiveVolume();
     });
 
     _startHideControlsTimer();
@@ -506,7 +565,16 @@ class _PlayerScreenState extends State<PlayerScreen>
         final audioLower = _currentAudioTrack.toLowerCase();
         final serverIdLower = (_currentServer?.id ?? _currentEpisodeId ?? '').toLowerCase();
         if (!audioLower.contains('japanese') && !serverIdLower.contains('-srv-dub-')) {
-          await np.setProperty('alang', 'en,eng,english');
+          final origLang = (widget.originalLanguage ?? _details?.originalLanguage ?? '')
+              .trim()
+              .toLowerCase();
+          final alangOrder = <String>[
+            if (origLang.isNotEmpty && origLang != 'en') origLang,
+            'en',
+            'eng',
+            'english',
+          ];
+          await np.setProperty('alang', alangOrder.join(','));
         }
         _nativePlayerConfigured = true;
         await _applyAudioDsp(force: true);
@@ -514,10 +582,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  Future<void> _syncPlayerEffectiveVolume() async {
+    final boost = _settingsService?.volumeBoostPercent ?? AudioDsp.minVolumeBoostPercent;
+    final effectiveVol = AudioDsp.effectiveMpvVolume(
+      baseVolume: _baseVolume,
+      volumeBoostPercent: boost,
+    );
+    try {
+      await _player.setVolume(effectiveVol);
+    } catch (_) {}
+  }
+
   Future<void> _applyAudioDsp({bool force = false}) async {
     final svc = _settingsService;
-    if (svc == null || _player.platform is! NativePlayer) return;
-    final filter = AudioDsp.buildMpvAudioFilter(
+    if (svc == null) return;
+    await _syncPlayerEffectiveVolume();
+    if (AudioDsp.supportsAndroidHardwareAudioFx) {
+      await AudioFxService.instance.applyFromSettings(svc);
+    }
+    if (_player.platform is! NativePlayer) return;
+    final filter = AudioDsp.buildSafeMpvAudioFilter(
       volumeBoostPercent: svc.volumeBoostPercent,
       eqEnabled: svc.eqEnabled,
       eqBandCount: svc.eqBandCount,
@@ -529,6 +613,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       surroundStrength: svc.surroundStrength,
     );
     if (!force && filter == _lastAppliedAudioFilter) return;
+    if (filter.isEmpty && _lastAppliedAudioFilter.isEmpty) return;
     _lastAppliedAudioFilter = filter;
     try {
       final np = _player.platform as NativePlayer;
@@ -548,9 +633,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     _bufferingWatchdog?.cancel();
+    _hasPlayedCurrentSource = false;
     await _configureNativePlayer();
     await _player.stop();
     await _player.open(Media(url, httpHeaders: headers), play: play);
+    await _syncPlayerEffectiveVolume();
     await _applySubtitleDelay(_settingsService?.subtitleDelaySeconds ?? 0.0);
 
     if (!mounted) return;
@@ -588,6 +675,23 @@ class _PlayerScreenState extends State<PlayerScreen>
     _syncAutoPip();
   }
 
+  void _dismissOverlaysForPip() {
+    if (_isPortraitSettingsSheetOpen) {
+      _isPortraitSettingsSheetOpen = false;
+      try {
+        Navigator.of(context, rootNavigator: false).maybePop();
+      } catch (_) {}
+    }
+    if (_isPlayerSettingsOpen || _settingsDrawerMounted) {
+      _settingsDrawerController.value = 0.0;
+      _settingsDrawerMounted = false;
+      _isPlayerSettingsOpen = false;
+    }
+    _isChatOpen = false;
+    _isEpisodesOpen = false;
+    _controlsVisible = false;
+  }
+
   void _onPlaybackPipChanged() {
     final pSvc = _playbackService;
     if (!mounted || pSvc == null) return;
@@ -596,14 +700,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     _wasInAndroidPip = nowInPip;
 
     if (wasInPip != nowInPip) {
+      if (!wasInPip && nowInPip) {
+        _wasFullscreenBeforePip = _isFullscreen;
+        _dismissOverlaysForPip();
+      }
       setState(() {});
-      // User tapped PiP to expand back into app: transition smoothly into landscape fullscreen
-      if (wasInPip && !nowInPip && !_isFullscreen && (_player.state.playing || _isBuffering)) {
+      // Expand back into fullscreen ONLY if playback entered PiP from fullscreen;
+      // portrait PiP returns to portrait mode with title & suggested films intact.
+      if (wasInPip &&
+          !nowInPip &&
+          _wasFullscreenBeforePip &&
+          !_isFullscreen &&
+          (_player.state.playing || _isBuffering)) {
+        _wasFullscreenBeforePip = false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !_isFullscreen) {
             _setFullscreenAnimated(true);
           }
         });
+      } else if (wasInPip && !nowInPip) {
+        _wasFullscreenBeforePip = false;
       }
     }
   }
@@ -665,6 +781,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _uploadedSubName = null;
     _uploadedSubContent = null;
     _currentSubtitleTrack = 'Off';
+    _hasPlayedCurrentSource = false;
+    _userPickedAudioTrack = false;
+    _lastKnownPlaybackPosition = Duration.zero;
   }
 
   /// Switches streams mid-playback (mirror/quality/audio change) while restoring exact
@@ -673,60 +792,69 @@ class _PlayerScreenState extends State<PlayerScreen>
     String url, {
     Map<String, String>? headers,
   }) async {
-    final savedPos = _player.state.position;
-    final wasPlaying = _player.state.playing;
+    final currentPos = _player.state.position;
+    final savedPos = currentPos > Duration.zero ? currentPos : _lastKnownPlaybackPosition;
+    if (savedPos > _lastKnownPlaybackPosition) {
+      _lastKnownPlaybackPosition = savedPos;
+    }
+    final wasPlaying = _player.state.playing || _isBuffering;
     final savedSpeed = _playbackSpeed;
     final savedSubLabel = _currentSubtitleTrack;
     final savedOnlineSub = _activeOnlineSubtitle;
     final savedUploadName = _uploadedSubName;
     final savedUploadContent = _uploadedSubContent;
 
-    await _openMedia(url, headers: headers, play: wasPlaying);
-    if (!mounted) return;
-
-    // Wait briefly for new media header/duration so seek lands accurately on mobile & desktop
-    if (_player.state.duration == Duration.zero) {
-      final completer = Completer<void>();
-      late StreamSubscription<Duration> sub;
-      sub = _player.stream.duration.listen((dur) {
-        if (dur > Duration.zero && !completer.isCompleted) {
-          completer.complete();
-        }
-      });
-      await completer.future.timeout(const Duration(seconds: 4), onTimeout: () {});
-      await sub.cancel();
-    }
-    if (!mounted) return;
-
-    if (savedPos > Duration.zero) {
-      await _player.seek(savedPos);
-    }
-    if ((savedSpeed - 1.0).abs() > 0.01) {
-      await _player.setRate(savedSpeed);
-    }
-    await _applySubtitleDelay(_settingsService?.subtitleDelaySeconds ?? 0.0);
-    _refreshAudioTracks();
-
-    if (savedUploadName != null && savedUploadContent != null) {
-      await _applyUploadedSubtitle(savedUploadName, savedUploadContent, silent: true);
-    } else if (savedOnlineSub != null) {
-      await _selectOnlineSubtitle(savedOnlineSub, silent: true);
-    } else if (savedSubLabel != 'Off' && savedSubLabel.isNotEmpty) {
-      await Future.delayed(const Duration(milliseconds: 250));
+    _isSwitchingSource = true;
+    try {
+      await _openMedia(url, headers: headers, play: wasPlaying);
       if (!mounted) return;
+
+      // Wait briefly for new media header/duration so seek lands accurately on mobile & desktop
+      if (_player.state.duration == Duration.zero) {
+        final completer = Completer<void>();
+        late StreamSubscription<Duration> sub;
+        sub = _player.stream.duration.listen((dur) {
+          if (dur > Duration.zero && !completer.isCompleted) {
+            completer.complete();
+          }
+        });
+        await completer.future.timeout(const Duration(seconds: 4), onTimeout: () {});
+        await sub.cancel();
+      }
+      if (!mounted) return;
+
+      if (savedPos > Duration.zero) {
+        await _player.seek(savedPos);
+      }
+      if ((savedSpeed - 1.0).abs() > 0.01) {
+        await _player.setRate(savedSpeed);
+      }
+      await _applySubtitleDelay(_settingsService?.subtitleDelaySeconds ?? 0.0);
       _refreshAudioTracks();
-      if (_availableSubtitles.contains(savedSubLabel)) {
-        await _switchSubtitle(savedSubLabel, silent: true);
-      } else {
-        final baseLang = savedSubLabel.split(' ').first.toLowerCase();
-        final fallback = _availableSubtitles.firstWhere(
-          (s) => s.toLowerCase() != 'off' && s.toLowerCase().contains(baseLang),
-          orElse: () => '',
-        );
-        if (fallback.isNotEmpty) {
-          await _switchSubtitle(fallback, silent: true);
+
+      if (savedUploadName != null && savedUploadContent != null) {
+        await _applyUploadedSubtitle(savedUploadName, savedUploadContent, silent: true);
+      } else if (savedOnlineSub != null) {
+        await _selectOnlineSubtitle(savedOnlineSub, silent: true);
+      } else if (savedSubLabel != 'Off' && savedSubLabel.isNotEmpty) {
+        await Future.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+        _refreshAudioTracks();
+        if (_availableSubtitles.contains(savedSubLabel)) {
+          await _switchSubtitle(savedSubLabel, silent: true);
+        } else {
+          final baseLang = savedSubLabel.split(' ').first.toLowerCase();
+          final fallback = _availableSubtitles.firstWhere(
+            (s) => s.toLowerCase() != 'off' && s.toLowerCase().contains(baseLang),
+            orElse: () => '',
+          );
+          if (fallback.isNotEmpty) {
+            await _switchSubtitle(fallback, silent: true);
+          }
         }
       }
+    } finally {
+      _isSwitchingSource = false;
     }
   }
 
@@ -808,6 +936,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _playerSettingsTab = tab;
         _isPlayerSettingsOpen = false;
         _settingsDrawerMounted = false;
+        _isPortraitSettingsSheetOpen = true;
         _isChatOpen = false;
         _isEpisodesOpen = false;
       });
@@ -831,7 +960,13 @@ class _PlayerScreenState extends State<PlayerScreen>
             ),
           ),
         ),
-      );
+      ).whenComplete(() {
+        if (mounted) {
+          setState(() => _isPortraitSettingsSheetOpen = false);
+        } else {
+          _isPortraitSettingsSheetOpen = false;
+        }
+      });
       return;
     }
 
@@ -865,8 +1000,32 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     final posMs = _player.state.position.inMilliseconds;
     final wasPlaying = _player.state.playing;
-    final volNorm = (_player.state.volume / 100.0).clamp(0.0, 1.0);
+    final volNorm = _baseVolume.clamp(0.0, 1.0);
     final subUrl = _externalSubtitleUrlMap[_currentSubtitleTrack] ?? widget.localSubtitlePath;
+
+    // Exit OS fullscreen cleanly BEFORE detaching/minimizing so reattaching never sticks in fullscreen
+    bool wasOsFullscreen = _isFullscreen;
+    try {
+      wasOsFullscreen = await windowManager.isFullScreen() || _isFullscreen;
+    } catch (_) {}
+    if (wasOsFullscreen) {
+      if (mounted) {
+        setState(() => _isFullscreen = false);
+      } else {
+        _isFullscreen = false;
+      }
+      try {
+        await windowManager.setFullScreen(false);
+        await Future.delayed(const Duration(milliseconds: 90));
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() => _isDetachingMorph = true);
+      try {
+        await _detachMorphController.forward(from: 0.0);
+      } catch (_) {}
+    }
 
     await _player.pause();
     final roomService = Provider.of<RoomService>(context, listen: false);
@@ -885,6 +1044,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           positionMs: posMs,
           isPlaying: wasPlaying,
           volume: volNorm,
+          volumeBoostPercent: _settingsService?.volumeBoostPercent ?? 100,
           speed: _playbackSpeed,
           subtitleUrl: subUrl,
           mediaId: widget.mediaId,
@@ -894,14 +1054,28 @@ class _PlayerScreenState extends State<PlayerScreen>
           audioFilter: _lastAppliedAudioFilter,
         ),
         onReattach: (returnedPosMs, returnedPlaying) async {
+          try {
+            if (await windowManager.isFullScreen()) {
+              await windowManager.setFullScreen(false);
+            }
+          } catch (_) {}
           await windowManager.restore();
           await windowManager.show();
           await windowManager.focus();
           if (!mounted) return;
           setState(() {
             _isPinnedOnTop = false;
+            _isFullscreen = false;
             _detachedSession = null;
+            _isDetachingMorph = true;
           });
+          try {
+            _detachMorphController.value = 1.0;
+            await _detachMorphController.reverse();
+          } catch (_) {}
+          if (mounted) {
+            setState(() => _isDetachingMorph = false);
+          }
           if (returnedPosMs > 0) {
             await _player.seek(Duration(milliseconds: returnedPosMs));
           }
@@ -913,6 +1087,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           if (!mounted) return;
           setState(() {
             _isPinnedOnTop = false;
+            _isDetachingMorph = false;
             _detachedSession = null;
           });
         },
@@ -926,10 +1101,12 @@ class _PlayerScreenState extends State<PlayerScreen>
         _detachedSession = session;
         _isPinnedOnTop = true;
         _isFullscreen = false;
+        _isDetachingMorph = false;
       });
       await windowManager.minimize();
     } catch (e) {
       if (mounted) {
+        setState(() => _isDetachingMorph = false);
         AppToast.show(context, 'Failed to launch floating player window: $e', type: ToastType.error);
       }
     }
@@ -960,6 +1137,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _loadServerAndStream(Server srv, {bool isAutoFailover = false}) async {
     _bufferingWatchdog?.cancel();
+    final loadToken = ++_serverLoadToken;
+    _failoverDispatchedForLoad = false;
+    _userPickedAudioTrack = false;
     setState(() {
       _currentServer = srv;
       _serverStatuses[srv.id] = ServerStateStatus.loading;
@@ -967,6 +1147,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     try {
       final detailed = await ApiService().getSourcesDetailed(srv.id, title: _currentTitle);
+      if (!mounted || loadToken != _serverLoadToken) return;
       final res = detailed.result;
       if (res == null || res.sources.isEmpty) {
         _lastResolveError = detailed.error ?? 'Server returned 0 playable stream sources.';
@@ -986,7 +1167,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
 
         await _openMediaPreservingSession(src.url, headers: res.headers);
-        if (!mounted) return;
+        if (!mounted || loadToken != _serverLoadToken) return;
         _autoSelectLanguageAudio(srv);
 
         AppToast.show(
@@ -996,7 +1177,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && loadToken == _serverLoadToken) {
         setState(() {
           _lastResolveError ??= e.toString().replaceFirst('Exception: ', '');
           _serverStatuses[srv.id] = ServerStateStatus.failed;
@@ -1007,6 +1188,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _autoFetchNextSource(Server failedServer) {
+    if (_failoverDispatchedForLoad || _isSwitchingSource) return;
+    _failoverDispatchedForLoad = true;
     final idx = _availableServers.indexWhere((s) => s.id == failedServer.id);
     if (idx != -1 && idx + 1 < _availableServers.length) {
       final nextServer = _availableServers[idx + 1];
@@ -1261,6 +1444,70 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
+    // Enforce native originalLanguage or English default instead of accidental Indian dub
+    if (nativeAudio.length > 1 &&
+        !_userPickedAudioTrack &&
+        !(_currentServer?.id.toLowerCase().contains('-srv-dub-') ?? false)) {
+      final origLang = (widget.originalLanguage ?? _details?.originalLanguage ?? '')
+          .trim()
+          .toLowerCase();
+      final isOrigIndian = {'hi', 'ta', 'te', 'ml', 'kn', 'mr', 'bn', 'pa', 'gu'}.contains(origLang);
+      bool matchesCode(AudioTrack t, String code) {
+        final l = (t.language ?? '').trim().toLowerCase();
+        final tt = (t.title ?? '').trim().toLowerCase();
+        if (code == 'en') {
+          return l == 'en' || l == 'eng' || tt.contains('english') || tt == 'orig' || tt.contains('original');
+        }
+        return l == code || l.startsWith(code) || tt.contains(code);
+      }
+      bool isIndianTrack(AudioTrack t) {
+        final l = (t.language ?? '').trim().toLowerCase();
+        final tt = (t.title ?? '').trim().toLowerCase();
+        for (final ind in ['hi', 'hin', 'hindi', 'ta', 'tamil', 'te', 'telugu', 'ml', 'malayalam', 'kn', 'kannada']) {
+          if (l == ind || tt == ind || (ind.length >= 4 && tt.contains(ind))) return true;
+        }
+        return false;
+      }
+
+      AudioTrack? preferredNative;
+      if (origLang.isNotEmpty) {
+        for (final t in nativeAudio) {
+          if (matchesCode(t, origLang)) {
+            preferredNative = t;
+            break;
+          }
+        }
+      }
+      if (preferredNative == null) {
+        for (final t in nativeAudio) {
+          if (matchesCode(t, 'en')) {
+            preferredNative = t;
+            break;
+          }
+        }
+      }
+      if (preferredNative == null && !isOrigIndian) {
+        for (final t in nativeAudio) {
+          if (!isIndianTrack(t)) {
+            preferredNative = t;
+            break;
+          }
+        }
+      }
+
+      final activeNative = _player.state.track.audio;
+      if (preferredNative != null && activeNative.id != preferredNative.id) {
+        if ((isIndianTrack(activeNative) && !isOrigIndian) ||
+            (!matchesCode(activeNative, origLang) && !matchesCode(activeNative, 'en'))) {
+          _player.setAudioTrack(preferredNative);
+          final pickedIdx = nativeAudio.indexOf(preferredNative);
+          if (pickedIdx >= 0) {
+            _currentAudioTrack = _formatAudioTrackName(preferredNative, pickedIdx, nativeAudio.length);
+          }
+        }
+      }
+    }
+
     // 2. Alternative server audio feeds (e.g. anime dubs/subs + language dub servers)
     bool hasSubServer = false;
     bool hasDubServer = false;
@@ -1355,6 +1602,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (d != null && mounted) {
           setState(() {
             _details = d;
+            if (d.poster.trim().isNotEmpty) {
+              _currentPoster = d.poster.trim();
+            }
             if (d.seasons != null && d.seasons!.isNotEmpty) {
               _availableSeasons = d.seasons!;
             }
@@ -1629,6 +1879,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _switchAudioTrack(String trackLabel) async {
+    _userPickedAudioTrack = true;
     setState(() => _currentAudioTrack = trackLabel);
 
     // 1. If it's a native mpv audio stream
@@ -2143,8 +2394,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       final durSec = _player.state.duration.inSeconds;
       if (posSec > 5 && durSec > 0) {
         ApiService().saveWatchHistory(
-          mediaId: widget.mediaId,
+          mediaId: _currentMediaId,
           title: _currentTitle,
+          poster: _effectivePoster,
           episodeId: _currentEpisodeId ?? '',
           timestampSeconds: posSec,
           durationSeconds: durSec,
@@ -2244,7 +2496,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (volSvc != null) {
         volSvc.toggleMute();
       } else {
-        _player.setVolume(_player.state.volume > 0 ? 0.0 : 100.0);
+        _baseVolume = _baseVolume > 0 ? 0.0 : 1.0;
+        _syncPlayerEffectiveVolume();
       }
       _onUserInteraction();
       return true;
@@ -2259,7 +2512,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (volSvc != null) {
         volSvc.adjustByDelta(0.06, fromContinuousInput: isRepeat);
       } else {
-        _player.setVolume((_player.state.volume + 6).clamp(0.0, 100.0));
+        _baseVolume = (_baseVolume + 0.06).clamp(0.0, 1.0);
+        _syncPlayerEffectiveVolume();
       }
       _onUserInteraction();
       return true;
@@ -2268,7 +2522,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (volSvc != null) {
         volSvc.adjustByDelta(-0.06, fromContinuousInput: isRepeat);
       } else {
-        _player.setVolume((_player.state.volume - 6).clamp(0.0, 100.0));
+        _baseVolume = (_baseVolume - 0.06).clamp(0.0, 1.0);
+        _syncPlayerEffectiveVolume();
       }
       _onUserInteraction();
       return true;
@@ -2349,7 +2604,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     // Screenshot prompts emit AppLifecycleState.inactive — never trigger enterAndroidPip() on inactive,
     // because Android 12+ already triggers native auto-PiP on home swipe and Android 8-11 uses onUserLeaveHint().
     if (!kIsWeb && Platform.isAndroid) {
-      if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
+      if (state == AppLifecycleState.inactive &&
+          (_settingsService?.autoPipEnabled ?? true) &&
+          (_player.state.playing || _isBuffering)) {
+        if (_isPortraitSettingsSheetOpen ||
+            _settingsDrawerMounted ||
+            _isPlayerSettingsOpen ||
+            _isChatOpen ||
+            _isEpisodesOpen) {
+          setState(_dismissOverlaysForPip);
+        }
+      } else if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
         _waitingForPipSettingsReturn = false;
         _checkAndEnterPipOnReturn();
       }
@@ -2382,6 +2647,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _fullscreenAnimController.dispose();
     _minimizeController.dispose();
     _settingsDrawerController.dispose();
+    _detachMorphController.dispose();
     _bufferingWatchdog?.cancel();
     _hideControlsTimer?.cancel();
     _historyTimer?.cancel();
@@ -2401,6 +2667,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     if (!_disposedForPiP) {
       _playbackService?.syncAndroidAutoPip(false);
+      AudioFxService.instance.release();
       _player.stop();
       _player.dispose();
     }
@@ -2632,7 +2899,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                       final volSvc = _tryVolumeService(context, listen: true);
                       final double volume = (!kIsWeb && Platform.isAndroid && volSvc != null)
                           ? volSvc.volume
-                          : (_player.state.volume / 100.0).clamp(0.0, 1.0);
+                          : _baseVolume.clamp(0.0, 1.0);
 
                       return DesktopHUD(
                         isVisible: _controlsVisible,
@@ -2668,7 +2935,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                       if (volSvc != null) {
                         volSvc.setVolume(val, showHud: true);
                       } else {
-                        _player.setVolume(val * 100.0);
+                        _baseVolume = val.clamp(0.0, 1.0);
+                        _syncPlayerEffectiveVolume();
                       }
                       _onUserInteraction();
                     },
@@ -2677,7 +2945,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                       if (volSvc != null) {
                         volSvc.toggleMute();
                       } else {
-                        _player.setVolume(volume > 0 ? 0.0 : 100.0);
+                        _baseVolume = _baseVolume > 0 ? 0.0 : 1.0;
+                        _syncPlayerEffectiveVolume();
                       }
                       _onUserInteraction();
                     },
@@ -2918,6 +3187,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _resetPerFilmSessionState();
       setState(() {
         _currentTitle = item.title;
+        _currentMediaId = item.id;
+        _currentPoster = item.poster.trim();
+        _details = item;
         _currentSubtitle = null;
         _currentEpisodeId = null;
         _currentStreamUrl = picked.url;
@@ -3712,7 +3984,32 @@ class _PlayerScreenState extends State<PlayerScreen>
           )
         : KeyedSubtree(
             key: _videoSurfaceHostKey,
-            child: _buildVideoPlayerWithHUD(roomService, isRoomActive),
+            child: _isDetachingMorph
+                ? AnimatedBuilder(
+                    animation: _detachMorphController,
+                    builder: (context, child) {
+                      final t = Curves.easeInOutCubic.transform(
+                        _detachMorphController.value.clamp(0.0, 1.0),
+                      );
+                      final sz = MediaQuery.of(context).size;
+                      final scale = lerpDouble(1.0, 0.36, t)!;
+                      final dx = lerpDouble(0.0, sz.width * 0.28, t)!;
+                      final dy = lerpDouble(0.0, sz.height * 0.28, t)!;
+                      final opacity = lerpDouble(1.0, 0.15, t)!;
+                      return Transform.translate(
+                        offset: Offset(dx, dy),
+                        child: Transform.scale(
+                          scale: scale,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18.0 * t),
+                            child: Opacity(opacity: opacity, child: child),
+                          ),
+                        ),
+                      );
+                    },
+                    child: _buildVideoPlayerWithHUD(roomService, isRoomActive),
+                  )
+                : _buildVideoPlayerWithHUD(roomService, isRoomActive),
           );
 
     final bool isMinimizingOrRestoring = _isMinimizing || _minimizeController.value > 0.0;

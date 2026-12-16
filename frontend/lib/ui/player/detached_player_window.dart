@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../constants/theme.dart';
 import '../../services/detached_player_service.dart';
+import '../../utils/audio_dsp.dart';
 
 /// Standalone always-on-top mini video window launched in its own OS process when detaching
 /// playback from the main desktop window.
@@ -78,9 +79,10 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
       try {
         final np = _player.platform as NativePlayer;
         await np.setProperty('demuxer-lavf-o', 'allowed_extensions=ALL');
-        await np.setProperty('volume-max', '250');
+        await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
         await np.setProperty('hwdec', widget.payload.hardwareAccel ? 'auto-safe' : 'no');
-        if (widget.payload.audioFilter.isNotEmpty) {
+        if (AudioDsp.supportsFullLavfiAudioFilters &&
+            widget.payload.audioFilter.isNotEmpty) {
           await np.setProperty('af', widget.payload.audioFilter);
         }
       } catch (_) {}
@@ -92,7 +94,12 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
       ),
       play: widget.payload.isPlaying,
     );
-    await _player.setVolume((widget.payload.volume * 100.0).clamp(0.0, 100.0));
+    await _player.setVolume(
+      AudioDsp.effectiveMpvVolume(
+        baseVolume: widget.payload.volume,
+        volumeBoostPercent: widget.payload.volumeBoostPercent,
+      ),
+    );
     await _player.setRate(widget.payload.speed.clamp(0.5, 2.0));
     if (widget.payload.subtitleUrl != null && widget.payload.subtitleUrl!.isNotEmpty) {
       await _player.setSubtitleTrack(SubtitleTrack.uri(widget.payload.subtitleUrl!));

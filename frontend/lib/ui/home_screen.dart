@@ -244,7 +244,36 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() => _recentHistory = list);
       }
+      _backfillRecentHistoryPosters(list);
     } catch (_) {}
+  }
+
+  Future<void> _backfillRecentHistoryPosters(List<WatchHistoryItem> items) async {
+    final missingIds = items
+        .where((it) => it.poster.trim().isEmpty && it.mediaId.startsWith('tmdb-'))
+        .map((it) => it.mediaId)
+        .toSet()
+        .take(12)
+        .toList();
+    if (missingIds.isEmpty) return;
+    bool updatedAny = false;
+    for (final id in missingIds) {
+      if (!mounted) return;
+      try {
+        final details = await _api.getDetails(id);
+        final p = details?.poster.trim() ?? '';
+        if (p.isNotEmpty) {
+          await LocalStoreService().updateHistoryPoster(id, p);
+          updatedAny = true;
+        }
+      } catch (_) {}
+    }
+    if (updatedAny && mounted) {
+      try {
+        final refreshed = await _api.getWatchHistory();
+        if (mounted) setState(() => _recentHistory = refreshed);
+      } catch (_) {}
+    }
   }
 
   Future<void> _seedInitialDiscoveryShelves() async {
@@ -2240,7 +2269,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               text: TextSpan(
                                 children: [
                                   TextSpan(
-                                    text: 'To',
+                                    text: 'Jaki',
                                     style: TextStyle(
                                       color: palette.textPrimary,
                                       fontWeight: FontWeight.w800,
@@ -2250,7 +2279,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                   ),
                                   TextSpan(
-                                    text: 'mo',
+                                    text: 'Flix',
                                     style: TextStyle(
                                       color: palette.accentBright,
                                       fontWeight: FontWeight.w900,
@@ -2382,6 +2411,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     decoration: BoxDecoration(
                       color: palette.surface,
                       borderRadius: BorderRadius.circular(AppRadii.md),
+                    ),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.md),
                       border: Border.all(color: palette.surfaceBorder),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -2512,7 +2544,6 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           color: palette.surface,
           borderRadius: BorderRadius.circular(AppRadii.md),
-          border: Border.all(color: palette.surfaceBorder),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: palette.isDark ? 0.35 : 0.08),
@@ -2520,6 +2551,10 @@ class _HomeScreenState extends State<HomeScreen> {
               offset: const Offset(0, 4),
             ),
           ],
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(color: palette.surfaceBorder),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -2819,14 +2854,16 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                         _restartProgress();
                         MediaOverviewModal.show(context, item);
                       },
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(AppRadii.lg),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: palette.surface,
-                            border: Border.all(color: palette.surfaceBorder),
-                            borderRadius: BorderRadius.circular(AppRadii.lg),
-                          ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          borderRadius: BorderRadius.circular(AppRadii.lg),
+                        ),
+                        foregroundDecoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadii.lg),
+                          border: Border.all(color: palette.surfaceBorder),
+                        ),
+                        clipBehavior: Clip.antiAlias,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -2913,8 +2950,7 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                       ),
                     ),
                   ),
-                ),
-              );
+                );
                 },
               ),
             ),

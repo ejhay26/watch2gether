@@ -42,10 +42,20 @@ void main(List<String> args) async {
           alwaysOnTop: payload.alwaysOnTop,
           backgroundColor: Colors.black,
           titleBarStyle: TitleBarStyle.hidden,
-          title: 'Tomo Player',
+          title: 'JakiFlix Player',
         ),
         () async {
           await windowManager.setAlwaysOnTop(payload.alwaysOnTop);
+          await windowManager.setAlignment(Alignment.bottomRight);
+          try {
+            final pos = await windowManager.getPosition();
+            await windowManager.setPosition(
+              Offset(
+                pos.dx > 24 ? pos.dx - 24 : pos.dx,
+                pos.dy > 48 ? pos.dy - 48 : pos.dy,
+              ),
+            );
+          } catch (_) {}
           await windowManager.show();
           await windowManager.focus();
         },
@@ -107,7 +117,7 @@ void main(List<String> args) async {
         minimumSize: Size(800, 500),
         center: true,
         backgroundColor: Colors.black,
-        title: 'Tomo',
+        title: 'JakiFlix',
       ),
       () async {
         await windowManager.show();
@@ -167,7 +177,7 @@ class Watch2GetherApp extends StatelessWidget {
             ? SystemUiOverlayStyle.light
             : SystemUiOverlayStyle.dark;
         return MaterialApp(
-          title: 'Tomo',
+          title: 'JakiFlix',
           debugShowCheckedModeBanner: false,
           theme: activeTheme,
           themeMode: activeTheme.brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,

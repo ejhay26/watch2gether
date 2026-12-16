@@ -12,6 +12,10 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.media.AudioManager
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.Virtualizer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -43,6 +47,11 @@ class MainActivity : FlutterActivity() {
 
     private var pipChannel: MethodChannel? = null
     private var volumeChannel: MethodChannel? = null
+    private var audioFxChannel: MethodChannel? = null
+    private var fxEqualizer: Equalizer? = null
+    private var fxBassBoost: BassBoost? = null
+    private var fxVirtualizer: Virtualizer? = null
+    private var fxLoudness: LoudnessEnhancer? = null
     private var volumeTakeoverEnabled: Boolean = true
     private var autoPipEnabled: Boolean = false
     private var isPlayingState: Boolean = true
@@ -164,6 +173,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        releaseAudioEffects()
         if (pipReceiverRegistered) {
             try {
                 unregisterReceiver(pipActionReceiver)
@@ -172,6 +182,44 @@ class MainActivity : FlutterActivity() {
             pipReceiverRegistered = false
         }
         super.onDestroy()
+    }
+
+    private fun ensureAudioEffects(sessionId: Int = 0) {
+        if (fxEqualizer == null) {
+            try {
+                fxEqualizer = Equalizer(0, sessionId)
+            } catch (_: Throwable) {
+            }
+        }
+        if (fxBassBoost == null) {
+            try {
+                fxBassBoost = BassBoost(0, sessionId)
+            } catch (_: Throwable) {
+            }
+        }
+        if (fxVirtualizer == null) {
+            try {
+                fxVirtualizer = Virtualizer(0, sessionId)
+            } catch (_: Throwable) {
+            }
+        }
+        if (fxLoudness == null) {
+            try {
+                fxLoudness = LoudnessEnhancer(sessionId)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        try { fxEqualizer?.release() } catch (_: Throwable) {}
+        fxEqualizer = null
+        try { fxBassBoost?.release() } catch (_: Throwable) {}
+        fxBassBoost = null
+        try { fxVirtualizer?.release() } catch (_: Throwable) {}
+        fxVirtualizer = null
+        try { fxLoudness?.release() } catch (_: Throwable) {}
+        fxLoudness = null
     }
 
     private fun hasPipPermission(): Boolean {
@@ -446,6 +494,94 @@ class MainActivity : FlutterActivity() {
                 }
                 "setTakeoverEnabled" -> {
                     volumeTakeoverEnabled = call.argument<Boolean>("enabled") ?: true
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        audioFxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "watch2gether/audio_fx")
+        audioFxChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getCapabilities" -> {
+                    try {
+                        ensureAudioEffects(0)
+                        val eq = fxEqualizer
+                        if (eq == null) {
+                            result.success(mapOf("supported" to false))
+                        } else {
+                            val numBands = eq.numberOfBands.toInt()
+                            val range = eq.bandLevelRange
+                            val minMb = range.getOrNull(0)?.toInt() ?: -1500
+                            val maxMb = range.getOrNull(1)?.toInt() ?: 1500
+                            val freqs = (0 until numBands).map { idx ->
+                                (eq.getCenterFreq(idx.toShort()) / 1000).coerceAtLeast(1)
+                            }
+                            result.success(
+                                mapOf(
+                                    "supported" to true,
+                                    "minLevelMb" to minMb,
+                                    "maxLevelMb" to maxMb,
+                                    "centerFreqsHz" to freqs
+                                )
+                            )
+                        }
+                    } catch (_: Throwable) {
+                        result.success(mapOf("supported" to false))
+                    }
+                }
+                "applyEffects" -> {
+                    try {
+                        ensureAudioEffects(0)
+                        val eqEnabled = call.argument<Boolean>("eqEnabled") ?: false
+                        val levels = call.argument<List<Int>>("bandLevelsMb") ?: emptyList()
+                        val bassStrength = (call.argument<Int>("bassStrength") ?: 0).coerceIn(0, 1000)
+                        val virtualizerStrength = (call.argument<Int>("virtualizerStrength") ?: 0).coerceIn(0, 1000)
+                        val loudnessGainMb = (call.argument<Int>("loudnessGainMb") ?: 0).coerceIn(0, 1800)
+
+                        fxEqualizer?.let { eq ->
+                            val hasNonZeroTone = levels.any { kotlin.math.abs(it) >= 20 }
+                            val shouldEnable = eqEnabled || hasNonZeroTone
+                            eq.enabled = shouldEnable
+                            if (shouldEnable) {
+                                val range = eq.bandLevelRange
+                                val minMb = range.getOrNull(0)?.toInt() ?: -1500
+                                val maxMb = range.getOrNull(1)?.toInt() ?: 1500
+                                val count = minOf(eq.numberOfBands.toInt(), levels.size)
+                                for (i in 0 until count) {
+                                    eq.setBandLevel(i.toShort(), levels[i].coerceIn(minMb, maxMb).toShort())
+                                }
+                            }
+                        }
+                        fxBassBoost?.let { bass ->
+                            if (bass.strengthSupported) {
+                                bass.enabled = bassStrength > 0
+                                if (bassStrength > 0) {
+                                    bass.setStrength(bassStrength.toShort())
+                                }
+                            }
+                        }
+                        fxVirtualizer?.let { virt ->
+                            if (virt.strengthSupported) {
+                                virt.enabled = virtualizerStrength > 0
+                                if (virtualizerStrength > 0) {
+                                    virt.setStrength(virtualizerStrength.toShort())
+                                }
+                            }
+                        }
+                        fxLoudness?.let { loud ->
+                            loud.enabled = loudnessGainMb > 0
+                            if (loudnessGainMb > 0) {
+                                loud.setTargetGain(loudnessGainMb)
+                            }
+                        }
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                }
+                "release" -> {
+                    releaseAudioEffects()
                     result.success(true)
                 }
                 else -> result.notImplemented()

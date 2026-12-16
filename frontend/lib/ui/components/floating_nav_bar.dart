@@ -133,10 +133,10 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
         releaseDamping: 13,
       ),
       itemStyle: LiquidGlassTabItemStyle(
-        selectedColor: palette.isDark ? const Color(0xFFFFA8EA) : const Color(0xFF7A0056),
+        selectedColor: palette.isDark ? const Color(0xFFFF8CE3) : AppColors.accent,
         unselectedColor: palette.isDark
-            ? Colors.white.withValues(alpha: 0.84)
-            : const Color(0xFF2B1C35).withValues(alpha: 0.84),
+            ? Colors.white.withValues(alpha: 0.88)
+            : const Color(0xFF2B1C35).withValues(alpha: 0.88),
         iconSize: isDesktop ? 19.0 : 21.0,
         underGlassIconSize: isDesktop ? 21.5 : 23.5,
         labelFontSize: 10.5,
@@ -146,9 +146,7 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
       pillStyle: LiquidGlassTabPillStyle(
         mode: LiquidGlassPillMode.both,
         animated: true,
-        color: palette.isDark
-            ? AppColors.accentBright.withValues(alpha: 0.22)
-            : AppColors.accent.withValues(alpha: 0.11),
+        color: Colors.white.withValues(alpha: palette.isDark ? 0.24 : 0.68),
         growHeight: 11.0,
         growWidth: 16.0,
         // Pure rim refraction (1.018) keeps focused icon & label crystal-clear and colored while
@@ -229,7 +227,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
     final double iconSize = isDesktop ? 19.0 : 21.0;
     const double fontSize = 10.5;
     const double itemSpacing = 2.0;
-    final double pillRadius = isDesktop ? 18.0 : 22.0;
+    final double pillRadius = (navHeight - 8.0) / 2.0;
     final EdgeInsets itemMargin = isDesktop
         ? const EdgeInsets.symmetric(horizontal: 2.5, vertical: 1.5)
         : const EdgeInsets.symmetric(horizontal: 3.0, vertical: 1.5);
@@ -260,10 +258,10 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           width: navWidth,
           height: navHeight,
           itemStyle: LiquidGlassTabItemStyle(
-            selectedColor: palette.isDark ? Colors.white : const Color(0xFF7A0056),
+            selectedColor: palette.isDark ? const Color(0xFFFF8CE3) : AppColors.accent,
             unselectedColor: palette.isDark
-                ? Colors.white.withValues(alpha: 0.80)
-                : palette.textPrimary.withValues(alpha: 0.80),
+                ? Colors.white.withValues(alpha: 0.88)
+                : const Color(0xFF2B1C35).withValues(alpha: 0.86),
             iconSize: iconSize,
             labelFontSize: fontSize,
             iconLabelGap: itemSpacing,
@@ -271,7 +269,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           pillStyle: LiquidGlassTabPillStyle(
             mode: LiquidGlassPillMode.none,
             animated: true,
-            color: AppColors.accent.withValues(alpha: palette.isDark ? 0.55 : 0.14),
+            color: Colors.white.withValues(alpha: palette.isDark ? 0.24 : 0.68),
             animationDuration: const Duration(milliseconds: 460),
             animationCurve: const Cubic(0.34, 1.32, 0.64, 1.0),
           ),
@@ -284,6 +282,14 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
         ),
       );
     }
+
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
+    final pillColor = isFrosted
+        ? Colors.white.withValues(alpha: palette.isDark ? 0.86 : 0.78)
+        : AppColors.accent.withValues(alpha: 0.92);
+    final pillBorderColor = isFrosted
+        ? Colors.white.withValues(alpha: palette.isDark ? 0.95 : 0.92)
+        : AppColors.accentBright.withValues(alpha: 0.55);
 
     final pillAlignment = Alignment(-1.0 + (2.0 * activeIdx / (_navItemsSpec.length - 1)), 0.0);
 
@@ -299,7 +305,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Bouncy overshooting Apple-style dark magenta indicator pill
+              // Bouncy overshooting Apple-style oval indicator pill
               AnimatedAlign(
                 duration: const Duration(milliseconds: 460),
                 curve: const Cubic(0.34, 1.32, 0.64, 1.0),
@@ -310,10 +316,10 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                   child: Container(
                     margin: itemMargin,
                     decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.72),
+                      color: pillColor,
                       borderRadius: BorderRadius.circular(pillRadius),
                       border: Border.all(
-                        color: AppColors.accentBright.withValues(alpha: 0.50),
+                        color: pillBorderColor,
                         width: 0.9,
                       ),
                     ),
@@ -332,6 +338,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                       itemSpacing: itemSpacing,
                       pillRadius: pillRadius,
                       itemMargin: itemMargin,
+                      isFrosted: isFrosted,
                     ),
                 ],
               ),
@@ -351,14 +358,22 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
     required double itemSpacing,
     required double pillRadius,
     required EdgeInsets itemMargin,
+    required bool isFrosted,
   }) {
     final isSelected = widget.currentIndex == index;
     final isPressed = _pressedIndex == index;
     final palette = AppColors.of(context);
-    final unselectedColor = palette.isDark
-        ? Colors.white.withValues(alpha: 0.78)
-        : palette.textPrimary.withValues(alpha: 0.74);
-    final fgShadows = (isSelected || palette.isDark) ? AppColors.frostedTextShadows : null;
+    final selectedFgColor = isFrosted ? AppColors.accent : Colors.white;
+    final unselectedColor = isFrosted
+        ? (palette.isDark
+            ? Colors.white.withValues(alpha: 0.88)
+            : palette.textPrimary.withValues(alpha: 0.84))
+        : (palette.isDark
+            ? Colors.white.withValues(alpha: 0.78)
+            : palette.textPrimary.withValues(alpha: 0.74));
+    final fgShadows = (isFrosted && isSelected)
+        ? null
+        : ((isSelected || palette.isDark) ? AppColors.frostedTextShadows : null);
 
     return Expanded(
       child: GestureDetector(
@@ -392,7 +407,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                       tabIndex: index,
                       icon: icon,
                       size: iconSize,
-                      color: isSelected ? Colors.white : unselectedColor,
+                      color: isSelected ? selectedFgColor : unselectedColor,
                       isActiveTab: isSelected,
                       bounceTick: _bounceTick,
                       shadows: fgShadows,
@@ -406,7 +421,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                         fontSize: fontSize,
                         height: 1.1,
                         fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                        color: isSelected ? Colors.white : unselectedColor,
+                        color: isSelected ? selectedFgColor : unselectedColor,
                         shadows: fgShadows,
                         letterSpacing: 0.2,
                       ),

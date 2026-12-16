@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch2gether/models/media_item.dart';
 import 'package:watch2gether/services/app_update_service.dart';
 import 'package:watch2gether/services/download_service.dart';
+import 'package:watch2gether/services/local_store_service.dart';
 import 'package:watch2gether/services/settings_service.dart';
 
 class _RealLoopbackHttpOverrides extends HttpOverrides {}
@@ -72,8 +73,8 @@ void main() {
   });
 
   test('AppUpdateService semver comparison handles v prefixes and builds', () {
-    expect(AppUpdateService.compareVersions('v1.1.62', AppUpdateService.currentVersion), greaterThan(0));
-    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+61', AppUpdateService.currentVersion), 0);
+    expect(AppUpdateService.compareVersions('v1.1.63', AppUpdateService.currentVersion), greaterThan(0));
+    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+62', AppUpdateService.currentVersion), 0);
     expect(AppUpdateService.compareVersions('v1.1.60', AppUpdateService.currentVersion), lessThan(0));
   });
 
@@ -234,5 +235,45 @@ seg1.ts
     final track = SubtitleTrack.fromJson(json);
     expect(track.url, contains('/api/v1/subtitles/proxy'));
     expect(track.lang, 'English [CC]');
+  });
+
+  test('LocalStoreService preserves existing poster and backfills missing history posters', () async {
+    final store = LocalStoreService();
+    await store.init();
+    await store.clearWatchHistory();
+
+    await store.saveWatchHistory(
+      mediaId: 'tmdb-movie-1339713',
+      title: 'Obsession',
+      poster: 'https://image.tmdb.org/t/p/w500/obsession.jpg',
+      timestampSeconds: 120,
+      durationSeconds: 5400,
+    );
+    await store.saveWatchHistory(
+      mediaId: 'tmdb-movie-1339713',
+      title: 'Obsession',
+      poster: '',
+      timestampSeconds: 300,
+      durationSeconds: 5400,
+    );
+
+    final afterEmptySave = await store.getWatchHistory();
+    expect(afterEmptySave.first.poster, 'https://image.tmdb.org/t/p/w500/obsession.jpg');
+    expect(afterEmptySave.first.timestampSeconds, 300);
+
+    await store.saveWatchHistory(
+      mediaId: 'tmdb-tv-66515',
+      title: 'Ang Probinsyano',
+      poster: '',
+      timestampSeconds: 45,
+      durationSeconds: 2700,
+    );
+    await store.updateHistoryPoster(
+      'tmdb-tv-66515',
+      'https://image.tmdb.org/t/p/w500/probinsyano.jpg',
+    );
+    final afterBackfill = await store.getWatchHistory();
+    final ph = afterBackfill.firstWhere((e) => e.mediaId == 'tmdb-tv-66515');
+    expect(ph.poster, 'https://image.tmdb.org/t/p/w500/probinsyano.jpg');
   });
 }

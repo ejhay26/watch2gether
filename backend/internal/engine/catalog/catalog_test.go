@@ -254,3 +254,15 @@ func TestNormalizeAgeRatingAndEnrichment(t *testing.T) {
 		t.Errorf("expected cached 16+ with releaseHits=1, got %q hits=%d", items2[0].AgeRating, releaseHits)
 	}
 }
+
+func TestPreferDisplayTitleAndOriginFields(t *testing.T) {
+	if got := preferDisplayTitle("Brothers", "Ang Probinsyano", "tl", []string{"PH"}); got != "Ang Probinsyano" {
+		t.Errorf("expected Ang Probinsyano for Tagalog/PH original_title, got %q", got)
+	}
+	if got := preferDisplayTitle("Crash Landing on You", "사랑의 불시착", "ko", []string{"KR"}); got != "Crash Landing on You" {
+		t.Errorf("expected non-Latin Korean original title to keep localized English title, got %q", got)
+	}
+	if got := preferDisplayTitle("Obsession", "Obsession", "en", []string{"US"}); got != "Obsession" {
+		t.Errorf("expected Obsession unchanged, got %q", got)
+	}
+}

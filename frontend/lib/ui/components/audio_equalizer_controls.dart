@@ -68,6 +68,30 @@ class AudioEqualizerControls extends StatelessWidget {
           divisions: 30,
           onChanged: (v) => settings.setVolumeBoostPercent(v.round()),
         ),
+        if (!AudioDsp.supportsAndroidHardwareAudioFx &&
+            !AudioDsp.supportsFullLavfiAudioFilters) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.accentBright.withValues(alpha: 0.28)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline_rounded, color: palette.accentBright, size: 15),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Volume Boost runs natively on desktop. Multi-band EQ and Surround use Android AudioFX hardware DSP.',
+                    style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         SizedBox(height: compact ? 12 : 16),
         Divider(color: palette.divider, height: 1),
         SizedBox(height: compact ? 12 : 16),
@@ -76,7 +100,7 @@ class AudioEqualizerControls extends StatelessWidget {
         _buildHeaderRow(
           context,
           icon: Icons.tune_rounded,
-          iconColor: Colors.cyanAccent,
+          iconColor: palette.accentBright,
           title: 'Bass, Mid & Treble',
           subtitle: 'Boost or cut low punch, dialog clarity, and sparkle',
           trailing: TextButton(
@@ -122,7 +146,7 @@ class AudioEqualizerControls extends StatelessWidget {
         _buildHeaderRow(
           context,
           icon: Icons.surround_sound_rounded,
-          iconColor: Colors.purpleAccent,
+          iconColor: palette.accentBright,
           title: 'Surround Virtualizer',
           subtitle: AudioDsp.surroundModes
               .firstWhere(
@@ -179,10 +203,10 @@ class AudioEqualizerControls extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.amberAccent.withValues(alpha: 0.16),
+                color: palette.accentBright.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.graphic_eq_rounded, color: Colors.amberAccent, size: 20),
+              child: Icon(Icons.graphic_eq_rounded, color: palette.accentBright, size: 20),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -332,7 +356,7 @@ class AudioEqualizerControls extends StatelessWidget {
                       style: TextStyle(
                         color: (val.abs() < 0.05
                                 ? palette.textMuted
-                                : (val > 0 ? palette.accentBright : Colors.cyanAccent))
+                                : (val > 0 ? palette.accentBright : palette.textSecondary))
                             .withValues(alpha: mutedScale),
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,

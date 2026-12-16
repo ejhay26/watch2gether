@@ -1,4 +1,4 @@
-# Tomo
+# JakiFlix
 
 A cross-platform, local-first streaming and synchronized **Watch Party** app built with **Flutter** (`media_kit` / `libmpv`) and a bundled **Go (Fiber)** companion engine.
 

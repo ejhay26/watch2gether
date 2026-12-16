@@ -1,6 +1,8 @@
 class MediaItem {
   final String id;
   final String title;
+  final String? originalTitle;
+  final String? originalLanguage;
   final String type;
   final String poster;
   final String? banner;
@@ -17,6 +19,8 @@ class MediaItem {
   MediaItem({
     required this.id,
     required this.title,
+    this.originalTitle,
+    this.originalLanguage,
     required this.type,
     required this.poster,
     this.banner,
@@ -35,6 +39,8 @@ class MediaItem {
     return MediaItem(
       id: json['id'] ?? '',
       title: json['title'] ?? '',
+      originalTitle: json['original_title'] ?? json['originalTitle'],
+      originalLanguage: json['original_language'] ?? json['originalLanguage'],
       type: json['type'] ?? 'movie',
       poster: json['poster'] ?? '',
       banner: json['banner'],
@@ -53,6 +59,8 @@ class MediaItem {
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
+        'original_title': originalTitle,
+        'original_language': originalLanguage,
         'type': type,
         'poster': poster,
         'banner': banner,
