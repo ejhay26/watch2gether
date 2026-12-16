@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ejhay26/watch2gether/backend/internal/engine/subtitle"
 	"github.com/ejhay26/watch2gether/backend/internal/engine/video"
 	"github.com/ejhay26/watch2gether/backend/internal/model"
 	"github.com/ejhay26/watch2gether/backend/internal/scraper"
@@ -54,8 +54,20 @@ func (h *MediaHandler) Health(c *fiber.Ctx) error {
 	})
 }
 
+func parseIncludeIntimate(c *fiber.Ctx) bool {
+	v := strings.TrimSpace(c.Query("include_intimate"))
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
 func (h *MediaHandler) GetTrending(c *fiber.Ctx) error {
-	items, err := h.scraper.GetTrending()
+	includeIntimate := parseIncludeIntimate(c)
+	var items []scraper.MediaItem
+	var err error
+	if mgr, ok := h.scraper.(*scraper.Manager); ok {
+		items, err = mgr.GetTrendingWithOptions(includeIntimate)
+	} else {
+		items, err = h.scraper.GetTrending()
+	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
@@ -68,20 +80,13 @@ func (h *MediaHandler) GetTrending(c *fiber.Ctx) error {
 
 func (h *MediaHandler) GetRecommendations(c *fiber.Ctx) error {
 	mediaID := c.Query("id")
+	includeIntimate := parseIncludeIntimate(c)
 	if mediaID == "" {
-		items, err := h.scraper.GetTrending()
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-				"error": err.Error(),
-			})
-		}
-		return c.JSON(fiber.Map{
-			"items": items,
-		})
+		return h.GetTrending(c)
 	}
 
 	if mgr, ok := h.scraper.(*scraper.Manager); ok {
-		items, err := mgr.GetRecommendations(mediaID)
+		items, err := mgr.GetRecommendationsWithOptions(mediaID, includeIntimate)
 		if err == nil && len(items) > 0 {
 			return c.JSON(fiber.Map{
 				"items": items,
@@ -89,15 +94,7 @@ func (h *MediaHandler) GetRecommendations(c *fiber.Ctx) error {
 		}
 	}
 
-	items, err := h.scraper.GetTrending()
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
-	}
-	return c.JSON(fiber.Map{
-		"items": items,
-	})
+	return h.GetTrending(c)
 }
 
 func (h *MediaHandler) GetDiscover(c *fiber.Ctx) error {
@@ -106,9 +103,10 @@ func (h *MediaHandler) GetDiscover(c *fiber.Ctx) error {
 	if err != nil || page < 1 {
 		page = 1
 	}
+	includeIntimate := parseIncludeIntimate(c)
 
 	if mgr, ok := h.scraper.(*scraper.Manager); ok {
-		items, err := mgr.GetDiscoverCategory(category, page)
+		items, err := mgr.GetDiscoverCategoryWithOptions(category, page, includeIntimate)
 		if err != nil {
 			return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
 				"error":    err.Error(),
@@ -143,8 +141,15 @@ func (h *MediaHandler) Search(c *fiber.Ctx) error {
 			"error": "Query parameter 'q' is required",
 		})
 	}
+	includeIntimate := parseIncludeIntimate(c)
 
-	items, err := h.scraper.Search(query)
+	var items []scraper.MediaItem
+	var err error
+	if mgr, ok := h.scraper.(*scraper.Manager); ok {
+		items, err = mgr.SearchWithOptions(query, includeIntimate)
+	} else {
+		items, err = h.scraper.Search(query)
+	}
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
@@ -317,17 +322,14 @@ func (h *MediaHandler) ProxySubtitles(c *fiber.Ctx) error {
 		}
 	}
 
-	content := string(bodyBytes)
+	content, convErr := subtitle.ConvertSubtitleToVTT(string(bodyBytes))
+	if convErr != nil {
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
+			"error": convErr.Error(),
+		})
+	}
 	c.Set("Content-Type", "text/vtt; charset=utf-8")
 	c.Set("Access-Control-Allow-Origin", "*")
-
-	// Convert SRT to WebVTT if needed
-	if !strings.HasPrefix(strings.TrimSpace(content), "WEBVTT") {
-		// Convert comma timestamps to dot timestamps e.g. 00:01:15,247 -> 00:01:15.247
-		reSRTTimestamp := regexp.MustCompile(`(\d{2}:\d{2}:\d{2}),(\d{3})`)
-		content = "WEBVTT\n\n" + reSRTTimestamp.ReplaceAllString(content, "${1}.${2}")
-	}
-
 	return c.SendString(content)
 }
 

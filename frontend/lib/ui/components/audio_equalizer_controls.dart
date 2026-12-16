@@ -6,15 +6,19 @@ import '../../services/settings_service.dart';
 import '../../utils/audio_dsp.dart';
 import 'apple_controls.dart';
 
+enum AudioDspSection { volumeBoost, tone, surround, equalizer }
+
 /// Reusable Audio DSP control panel offering Volume Boost, Bass/Mid/Treble tone
 /// sliders, Surround Virtualization presets, and a 10- or 15-band Equalizer built
 /// with [AppleSlider] and [AppleToggleSwitch].
 class AudioEqualizerControls extends StatelessWidget {
   final bool compact;
+  final AudioDspSection? section;
 
   const AudioEqualizerControls({
     super.key,
     this.compact = false,
+    this.section,
   });
 
   String _formatDb(double db) {
@@ -30,10 +34,17 @@ class AudioEqualizerControls extends StatelessWidget {
     final freqs = AudioDsp.frequenciesFor(settings.eqBandCount);
     final bands = AudioDsp.resampleEqBands(settings.eqBandGains, freqs.length);
 
+    final showAll = section == null;
+    final showVolume = showAll || section == AudioDspSection.volumeBoost;
+    final showTone = showAll || section == AudioDspSection.tone;
+    final showSurround = showAll || section == AudioDspSection.surround;
+    final showEq = showAll || section == AudioDspSection.equalizer;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (showVolume) ...[
         // 1. Volume Boost (100% - 250% with soft limiter)
         _buildHeaderRow(
           context,
@@ -92,10 +103,14 @@ class AudioEqualizerControls extends StatelessWidget {
             ),
           ),
         ],
-        SizedBox(height: compact ? 12 : 16),
-        Divider(color: palette.divider, height: 1),
-        SizedBox(height: compact ? 12 : 16),
+        if (showAll) ...[
+          SizedBox(height: compact ? 12 : 16),
+          Divider(color: palette.divider, height: 1),
+          SizedBox(height: compact ? 12 : 16),
+        ],
+        ],
 
+        if (showTone) ...[
         // 2. Bass / Mid / Treble Tone Boost & Cut
         _buildHeaderRow(
           context,
@@ -138,10 +153,14 @@ class AudioEqualizerControls extends StatelessWidget {
           value: settings.trebleGainDb,
           onChanged: settings.setTrebleGainDb,
         ),
-        SizedBox(height: compact ? 12 : 16),
-        Divider(color: palette.divider, height: 1),
-        SizedBox(height: compact ? 12 : 16),
+        if (showAll) ...[
+          SizedBox(height: compact ? 12 : 16),
+          Divider(color: palette.divider, height: 1),
+          SizedBox(height: compact ? 12 : 16),
+        ],
+        ],
 
+        if (showSurround) ...[
         // 3. Surround & Spatial Virtualization
         _buildHeaderRow(
           context,
@@ -193,10 +212,14 @@ class AudioEqualizerControls extends StatelessWidget {
             onChanged: settings.setSurroundStrength,
           ),
         ],
-        SizedBox(height: compact ? 12 : 16),
-        Divider(color: palette.divider, height: 1),
-        SizedBox(height: compact ? 12 : 16),
+        if (showAll) ...[
+          SizedBox(height: compact ? 12 : 16),
+          Divider(color: palette.divider, height: 1),
+          SizedBox(height: compact ? 12 : 16),
+        ],
+        ],
 
+        if (showEq) ...[
         // 4. Multi-Band Graphic Equalizer (10 or 15 Bands + Presets)
         Row(
           children: [
@@ -368,6 +391,7 @@ class AudioEqualizerControls extends StatelessWidget {
             );
           }),
         ),
+        ],
       ],
     );
   }

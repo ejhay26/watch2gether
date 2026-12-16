@@ -38,6 +38,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyTrebleGain = 'settings_audio_treble_db';
   static const String _keySurroundMode = 'settings_audio_surround_mode';
   static const String _keySurroundStrength = 'settings_audio_surround_strength';
+  static const String _keyShowIntimateContent = 'settings_show_intimate_content';
 
   static const double defaultLiquidGlassBlur = 2.2;
   static const double defaultLiquidGlassDepth = 1.26;
@@ -52,7 +53,7 @@ class SettingsService extends ChangeNotifier {
   int _seekDurationSeconds = 10;
   double _autoHideControlsSeconds = 3.5;
   bool _autoPlayNextEpisode = true;
-  double _subtitleFontSize = 24.0;
+  double _subtitleFontSize = 30.0;
   int _subtitleTextColor = 0xFFFFFFFF;
   double _subtitleBackgroundOpacity = 0.5;
   double _subtitleBottomPadding = 24.0;
@@ -74,6 +75,7 @@ class SettingsService extends ChangeNotifier {
   double _trebleGainDb = 0.0;
   String _surroundMode = 'off';
   double _surroundStrength = 0.5;
+  bool _showIntimateContent = false;
   bool _isLoaded = false;
 
   UiSurfaceStyle get surfaceStyle => _surfaceStyle;
@@ -109,6 +111,7 @@ class SettingsService extends ChangeNotifier {
   double get trebleGainDb => _trebleGainDb;
   String get surroundMode => _surroundMode;
   double get surroundStrength => _surroundStrength;
+  bool get showIntimateContent => _showIntimateContent;
   bool get isLoaded => _isLoaded;
 
   @override
@@ -162,7 +165,7 @@ class SettingsService extends ChangeNotifier {
       _seekDurationSeconds = prefs.getInt(_keySeekDuration) ?? 10;
       _autoHideControlsSeconds = prefs.getDouble(_keyAutoHideDuration) ?? 3.5;
       _autoPlayNextEpisode = prefs.getBool(_keyAutoPlayNext) ?? true;
-      _subtitleFontSize = prefs.getDouble(_keySubFontSize) ?? 24.0;
+      _subtitleFontSize = prefs.getDouble(_keySubFontSize) ?? 30.0;
       _subtitleTextColor = prefs.getInt(_keySubTextColor) ?? 0xFFFFFFFF;
       _subtitleBackgroundOpacity = prefs.getDouble(_keySubBgOpacity) ?? 0.5;
       _subtitleBottomPadding = prefs.getDouble(_keySubBottomPadding) ?? 24.0;
@@ -185,6 +188,8 @@ class SettingsService extends ChangeNotifier {
       _trebleGainDb = (prefs.getDouble(_keyTrebleGain) ?? 0.0).clamp(-12.0, 12.0);
       _surroundMode = prefs.getString(_keySurroundMode) ?? 'off';
       _surroundStrength = (prefs.getDouble(_keySurroundStrength) ?? 0.5).clamp(0.0, 1.0);
+      _showIntimateContent = prefs.getBool(_keyShowIntimateContent) ?? false;
+      ApiService().setIncludeIntimateContent(_showIntimateContent);
       _isLoaded = true;
       notifyListeners();
 
@@ -218,7 +223,10 @@ class SettingsService extends ChangeNotifier {
         _liquidGlassBlur = remote.liquidGlassBlur.clamp(0.0, 10.0);
         _liquidGlassDepth = remote.liquidGlassDepth.clamp(1.0, 1.5);
         _liquidGlassDispersion = remote.liquidGlassDispersion.clamp(0.0, 8.0);
-        _liquidGlassMagnification = remote.liquidGlassMagnification.clamp(1.0, 1.15);
+        _surroundMode = remote.surroundMode;
+        _surroundStrength = remote.surroundStrength;
+        _showIntimateContent = remote.showIntimateContent;
+        ApiService().setIncludeIntimateContent(_showIntimateContent);
 
         // Cache locally
         final prefs = await SharedPreferences.getInstance();
@@ -242,6 +250,7 @@ class SettingsService extends ChangeNotifier {
         await prefs.setDouble(_keyLgDepth, _liquidGlassDepth);
         await prefs.setDouble(_keyLgDispersion, _liquidGlassDispersion);
         await prefs.setDouble(_keyLgMagnification, _liquidGlassMagnification);
+        await prefs.setBool(_keyShowIntimateContent, _showIntimateContent);
 
         notifyListeners();
       }
@@ -590,6 +599,15 @@ class SettingsService extends ChangeNotifier {
     _pushToRemote();
   }
 
+  Future<void> setShowIntimateContent(bool value) async {
+    if (_showIntimateContent == value) return;
+    _showIntimateContent = value;
+    ApiService().setIncludeIntimateContent(value);
+    notifyListeners();
+    await _persistLocally(_keyShowIntimateContent, value);
+    _pushToRemote();
+  }
+
   Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -651,6 +669,7 @@ class SettingsService extends ChangeNotifier {
       trebleGainDb: _trebleGainDb,
       surroundMode: _surroundMode,
       surroundStrength: _surroundStrength,
+      showIntimateContent: _showIntimateContent,
     );
     ApiService().saveUserSettings(model);
   }

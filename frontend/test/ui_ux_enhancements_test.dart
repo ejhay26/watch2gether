@@ -322,13 +322,15 @@ void main() {
       final mobileRects = FloatingMiniPlayer.computeTargetRects(const Size(390, 844), EdgeInsets.zero);
       expect(mobileRects.isNarrow, isTrue);
       expect(mobileRects.barRect.left, 14.0);
-      expect(mobileRects.videoRect.width, 108.0);
+      expect(mobileRects.barHeight, 68.0);
+      expect(mobileRects.videoRect.width / mobileRects.videoRect.height, closeTo(16 / 9, 0.02));
       expect(mobileRects.videoRect.top, greaterThan(mobileRects.barRect.top));
 
       final desktopRects = FloatingMiniPlayer.computeTargetRects(const Size(1280, 720), EdgeInsets.zero);
       expect(desktopRects.isNarrow, isFalse);
-      expect(desktopRects.barRect.width, 390.0);
-      expect(desktopRects.videoRect.width, 116.0);
+      expect(desktopRects.barRect.width, 400.0);
+      expect(desktopRects.barHeight, 72.0);
+      expect(desktopRects.videoRect.width / desktopRects.videoRect.height, closeTo(16 / 9, 0.02));
     });
 
     testWidgets('FadedBlurAppBarBackground renders single-pass BackdropFilter without ShaderMask', (WidgetTester tester) async {

@@ -416,7 +416,7 @@ class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegio
       fit: StackFit.expand,
       children: [
         VariableBlur(
-          sigma: widget.sigma.clamp(6.0, 22.0),
+          sigma: widget.sigma.clamp(6.0, 36.0),
           blurSides: ResponsiveBlurSides.vertical(top: widget.topExtent),
           quality: BlurQuality.low,
           edgeIntensity: widget.edgeIntensity.clamp(0.02, 0.35),
@@ -435,13 +435,12 @@ class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegio
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    scrimBase.withValues(alpha: 0.72),
-                    scrimBase.withValues(alpha: 0.48),
-                    scrimBase.withValues(alpha: 0.24),
-                    scrimBase.withValues(alpha: 0.08),
+                    scrimBase.withValues(alpha: 0.84),
+                    scrimBase.withValues(alpha: 0.52),
+                    scrimBase.withValues(alpha: 0.16),
                     scrimBase.withValues(alpha: 0.0),
                   ],
-                  stops: const [0.0, 0.30, 0.58, 0.82, 1.0],
+                  stops: const [0.0, 0.36, 0.70, 1.0],
                 ),
               ),
             ),

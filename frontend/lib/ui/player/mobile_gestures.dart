@@ -12,6 +12,14 @@ class MobileGesturesOverlay extends StatefulWidget {
   final VoidCallback? onVolumeSwipeStart;
   final ValueChanged<double>? onVolumeSwipeUpdate;
   final VoidCallback? onVolumeSwipeEnd;
+  final VoidCallback? onZoomStart;
+  final ValueChanged<double>? onZoomUpdate;
+  final VoidCallback? onZoomEnd;
+  final bool isZoomed;
+  final ValueChanged<Offset>? onZoomPanUpdate;
+  final VoidCallback? onMinimizeDragStart;
+  final ValueChanged<double>? onMinimizeDragUpdate;
+  final ValueChanged<double>? onMinimizeDragEnd;
 
   const MobileGesturesOverlay({
     super.key,
@@ -24,6 +32,14 @@ class MobileGesturesOverlay extends StatefulWidget {
     this.onVolumeSwipeStart,
     this.onVolumeSwipeUpdate,
     this.onVolumeSwipeEnd,
+    this.onZoomStart,
+    this.onZoomUpdate,
+    this.onZoomEnd,
+    this.isZoomed = false,
+    this.onZoomPanUpdate,
+    this.onMinimizeDragStart,
+    this.onMinimizeDragUpdate,
+    this.onMinimizeDragEnd,
   });
 
   @override
@@ -37,6 +53,9 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
   int _accumulatedSeconds = 0;
   Timer? _hideTimer;
   bool _isRightVolumeDrag = false;
+  bool _isPinchZoom = false;
+  bool _isZoomPan = false;
+  bool _isMinimizeDrag = false;
 
   @override
   void dispose() {
@@ -84,9 +103,13 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
   @override
   Widget build(BuildContext context) {
     final bool hasVolumeSwipe = widget.onVolumeSwipeUpdate != null;
+    final bool hasZoom = widget.onZoomUpdate != null;
+    final bool hasMinimize = widget.onMinimizeDragUpdate != null;
+    final bool hasScaleOrDrag = hasVolumeSwipe || hasZoom || hasMinimize || widget.isZoomed;
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final screenWidth = constraints.maxWidth;
+        final screenWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 360.0;
         final screenHeight = constraints.maxHeight > 0 ? constraints.maxHeight : 260.0;
 
         return GestureDetector(
@@ -102,34 +125,80 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
               _triggerIndicator(isLeft: false);
             }
           },
-          onVerticalDragStart: hasVolumeSwipe
+          onScaleStart: hasScaleOrDrag
               ? (details) {
-                  _isRightVolumeDrag = details.localPosition.dx >= screenWidth * 0.72;
-                  if (_isRightVolumeDrag) {
+                  _isPinchZoom = false;
+                  _isZoomPan = false;
+                  _isRightVolumeDrag = false;
+                  _isMinimizeDrag = false;
+
+                  if (hasZoom && details.pointerCount >= 2) {
+                    _isPinchZoom = true;
+                    widget.onZoomStart?.call();
+                  } else if (widget.isZoomed && widget.onZoomPanUpdate != null) {
+                    _isZoomPan = true;
+                  } else if (hasVolumeSwipe && details.localFocalPoint.dx >= screenWidth * 0.72) {
+                    _isRightVolumeDrag = true;
                     widget.onVolumeSwipeStart?.call();
+                  } else if (hasMinimize) {
+                    _isMinimizeDrag = true;
+                    widget.onMinimizeDragStart?.call();
                   }
                 }
               : null,
-          onVerticalDragUpdate: hasVolumeSwipe
+          onScaleUpdate: hasScaleOrDrag
               ? (details) {
-                  if (!_isRightVolumeDrag) return;
-                  widget.onVolumeSwipeUpdate?.call(-details.delta.dy / (screenHeight * 0.65));
+                  if (hasZoom && details.pointerCount >= 2) {
+                    if (_isRightVolumeDrag) {
+                      _isRightVolumeDrag = false;
+                      widget.onVolumeSwipeEnd?.call();
+                    }
+                    _isMinimizeDrag = false;
+                    _isZoomPan = false;
+                    if (!_isPinchZoom) {
+                      _isPinchZoom = true;
+                      widget.onZoomStart?.call();
+                    }
+                    widget.onZoomUpdate?.call(details.scale);
+                    if (widget.isZoomed) {
+                      widget.onZoomPanUpdate?.call(details.focalPointDelta);
+                    }
+                    return;
+                  }
+                  if (_isPinchZoom) {
+                    // Wait until finger lift before resetting pinch state
+                    return;
+                  }
+                  if (_isZoomPan) {
+                    widget.onZoomPanUpdate?.call(details.focalPointDelta);
+                    return;
+                  }
+                  if (_isRightVolumeDrag) {
+                    widget.onVolumeSwipeUpdate?.call(
+                      -details.focalPointDelta.dy / (screenHeight * 0.65),
+                    );
+                    return;
+                  }
+                  if (_isMinimizeDrag) {
+                    widget.onMinimizeDragUpdate?.call(details.focalPointDelta.dy);
+                  }
                 }
               : null,
-          onVerticalDragEnd: hasVolumeSwipe
-              ? (_) {
+          onScaleEnd: hasScaleOrDrag
+              ? (details) {
+                  if (_isPinchZoom) {
+                    _isPinchZoom = false;
+                    widget.onZoomEnd?.call();
+                  }
                   if (_isRightVolumeDrag) {
                     _isRightVolumeDrag = false;
                     widget.onVolumeSwipeEnd?.call();
                   }
-                }
-              : null,
-          onVerticalDragCancel: hasVolumeSwipe
-              ? () {
-                  if (_isRightVolumeDrag) {
-                    _isRightVolumeDrag = false;
-                    widget.onVolumeSwipeEnd?.call();
+                  if (_isMinimizeDrag) {
+                    _isMinimizeDrag = false;
+                    widget.onMinimizeDragEnd?.call(details.velocity.pixelsPerSecond.dy);
                   }
+                  _isZoomPan = false;
                 }
               : null,
           child: Stack(

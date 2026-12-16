@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import '../../constants/theme.dart';
@@ -161,7 +162,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final items = _filteredResults;
     final mq = MediaQuery.of(context);
     final palette = AppColors.of(context);
-    final isGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
     final screenWidth = mq.size.width;
     final topPad = mq.padding.top;
     final crossAxisCount = screenWidth > 1100 ? 6 : (screenWidth > 750 ? 4 : 3);
@@ -278,15 +281,23 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
                   color: selected
-                      ? AppColors.accent.withValues(alpha: isGlass ? 0.72 : 1.0)
-                      : (isGlass ? Colors.transparent : palette.surface),
+                      ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
+                      : (isGlass
+                          ? Colors.transparent
+                          : (isFrosted
+                              ? (palette.isDark
+                                  ? Colors.white.withValues(alpha: 0.10)
+                                  : Colors.white.withValues(alpha: 0.56))
+                              : palette.surface)),
                   borderRadius: BorderRadius.circular(AppRadii.pill),
                   border: isGlass
                       ? null
                       : Border.all(
                           color: selected
-                              ? AppColors.accentBright.withValues(alpha: 0.65)
-                              : palette.surfaceBorder,
+                              ? AppColors.accentBright.withValues(alpha: 0.75)
+                              : (isFrosted
+                                  ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
+                                  : palette.surfaceBorder),
                         ),
                 ),
                 alignment: Alignment.center,
@@ -296,7 +307,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     color: selected ? Colors.white : palette.textPrimary,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     fontSize: 12.5,
-                    shadows: (isGlass && palette.isDark) ? AppColors.frostedTextShadows : null,
+                    shadows: ((isGlass || isFrosted) && palette.isDark) ? AppColors.frostedTextShadows : null,
                   ),
                 ),
               );
@@ -314,7 +325,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         includeShadow: false,
                         child: pillInner,
                       )
-                    : pillInner,
+                    : (isFrosted
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
+                              child: pillInner,
+                            ),
+                          )
+                        : pillInner),
               );
             },
           ),
@@ -340,9 +359,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
         children: [
           Positioned.fill(
             child: ProgressiveBlurScrollRegion(
-              topExtent: headerClearance + 14,
-              sigma: 16.0,
-              edgeIntensity: 0.08,
+              topExtent: headerClearance + 4,
+              sigma: 28.0,
+              edgeIntensity: 0.14,
               child: _isLoading
                   ? ExploreGridSkeleton(
                       crossAxisCount: crossAxisCount,

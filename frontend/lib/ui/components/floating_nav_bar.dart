@@ -146,7 +146,7 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
       pillStyle: LiquidGlassTabPillStyle(
         mode: LiquidGlassPillMode.both,
         animated: true,
-        color: Colors.white.withValues(alpha: palette.isDark ? 0.24 : 0.68),
+        color: Colors.white.withValues(alpha: palette.isDark ? 0.15 : 0.62),
         growHeight: 11.0,
         growWidth: 16.0,
         // Pure rim refraction (1.018) keeps focused icon & label crystal-clear and colored while
@@ -269,7 +269,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           pillStyle: LiquidGlassTabPillStyle(
             mode: LiquidGlassPillMode.none,
             animated: true,
-            color: Colors.white.withValues(alpha: palette.isDark ? 0.24 : 0.68),
+            color: Colors.white.withValues(alpha: palette.isDark ? 0.15 : 0.62),
             animationDuration: const Duration(milliseconds: 460),
             animationCurve: const Cubic(0.34, 1.32, 0.64, 1.0),
           ),
@@ -285,10 +285,10 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
 
     final isFrosted = styleMode == UiSurfaceStyle.frosted;
     final pillColor = isFrosted
-        ? Colors.white.withValues(alpha: palette.isDark ? 0.86 : 0.78)
+        ? Colors.white.withValues(alpha: palette.isDark ? 0.14 : 0.62)
         : AppColors.accent.withValues(alpha: 0.92);
     final pillBorderColor = isFrosted
-        ? Colors.white.withValues(alpha: palette.isDark ? 0.95 : 0.92)
+        ? Colors.white.withValues(alpha: palette.isDark ? 0.22 : 0.80)
         : AppColors.accentBright.withValues(alpha: 0.55);
 
     final pillAlignment = Alignment(-1.0 + (2.0 * activeIdx / (_navItemsSpec.length - 1)), 0.0);
@@ -363,7 +363,9 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
     final isSelected = widget.currentIndex == index;
     final isPressed = _pressedIndex == index;
     final palette = AppColors.of(context);
-    final selectedFgColor = isFrosted ? AppColors.accent : Colors.white;
+    final selectedFgColor = isFrosted
+        ? (palette.isDark ? const Color(0xFFFF8CE3) : AppColors.accent)
+        : Colors.white;
     final unselectedColor = isFrosted
         ? (palette.isDark
             ? Colors.white.withValues(alpha: 0.88)

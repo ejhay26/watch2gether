@@ -971,6 +971,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
+                // Content & Safety Filtering
+                _buildSectionHeader('Content & Safety'),
+                const SizedBox(height: 10),
+                AppleGroupedContainer(
+                  borderRadius: 18,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    children: [
+                      _buildToggleTile(
+                        icon: Icons.visibility_off_rounded,
+                        iconColor: palette.accentBright,
+                        title: 'Show Mature / Intimate Films',
+                        subtitle:
+                            'Off by default. Hides erotic and Vivamax titles while keeping standard 18+ horror and action.',
+                        value: settings.showIntimateContent,
+                        onChanged: (val) {
+                          settings.setShowIntimateContent(val);
+                          AppToast.show(
+                            context,
+                            val
+                                ? 'Mature/intimate titles enabled in catalog'
+                                : 'Mature/intimate titles hidden by default',
+                            type: ToastType.info,
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
                 // App Updates & Live Source Patches
                 _buildSectionHeader('App Updates & Live Sources'),
                 const SizedBox(height: 10),

@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:dio/dio.dart';
 import 'package:dlna_dart/dlna.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -25,6 +26,7 @@ import '../../services/playback_service.dart';
 import '../../services/settings_service.dart';
 import '../../services/volume_control_service.dart';
 import '../../utils/audio_dsp.dart';
+import '../../utils/video_zoom_controller.dart';
 import '../auth/auth_guard.dart';
 import 'desktop_hud.dart';
 import 'episodes_drawer.dart';
@@ -213,6 +215,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   final Map<String, Server> _serverAudioTrackMap = {};
   final Map<String, SubtitleTrack> _nativeSubtitleTrackMap = {};
   final Map<String, String> _externalSubtitleUrlMap = {};
+  String? _lastActiveSubtitleTrack;
+  List<StreamSource> _resolvedQualityOptions = [];
+  final Map<String, VideoTrack> _nativeVideoTrackMap = {};
+  final Map<String, int> _hlsBitrateTierMap = {};
+  final VideoZoomController _zoomController = VideoZoomController();
+  String? _zoomBadgeText;
+  Timer? _zoomBadgeTimer;
   Offset? _lastPointerPosition;
   StreamResult? _currentStreamResult;
   MediaItem? _details;
@@ -238,7 +247,6 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _seekFeedbackIsLeft = false;
   int _seekFeedbackTotalSeconds = 0;
   int _seekFeedbackStepSeconds = 10;
-  bool _isRightEdgeVolumeDrag = false;
   VolumeControlService? _volumeService;
   bool _controlsVisible = true;
   bool _isFullscreen = false;
@@ -307,6 +315,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     _currentRoomCode = widget.initialRoomCode;
     _currentStreamResult = widget.streamResult;
     _isPartySynced = widget.isPartySynced;
+    if (_currentStreamResult != null && _currentStreamResult!.sources.isNotEmpty) {
+      final matchedSource = _currentStreamResult!.sources.firstWhere(
+        (s) => s.url == _currentStreamUrl,
+        orElse: () => _currentStreamResult!.sources.first,
+      );
+      _currentQuality = matchedSource.quality;
+    }
     if (widget.initialAudioTrack != null && widget.initialAudioTrack!.isNotEmpty) {
       _currentAudioTrack = widget.initialAudioTrack!;
     }
@@ -488,8 +503,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     _player.stream.tracks.listen((tracks) {
       if (mounted) {
         _refreshAudioTracks();
+        _refreshQualityOptions();
       }
     });
+    _refreshQualityOptions();
 
     if (_isDesktop) {
       windowManager.isFullScreen().then((f) {
@@ -702,6 +719,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (wasInPip != nowInPip) {
       if (!wasInPip && nowInPip) {
         _wasFullscreenBeforePip = _isFullscreen;
+        _zoomController.reset();
+        _zoomBadgeText = null;
         _dismissOverlaysForPip();
       }
       setState(() {});
@@ -781,9 +800,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     _uploadedSubName = null;
     _uploadedSubContent = null;
     _currentSubtitleTrack = 'Off';
+    _lastActiveSubtitleTrack = null;
     _hasPlayedCurrentSource = false;
     _userPickedAudioTrack = false;
     _lastKnownPlaybackPosition = Duration.zero;
+    _zoomController.reset();
+    _zoomBadgeText = null;
   }
 
   /// Switches streams mid-playback (mirror/quality/audio change) while restoring exact
@@ -904,7 +926,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       title: _currentTitle,
       servers: _availableServers,
       currentServer: _currentServer,
-      sources: _currentStreamResult?.sources ?? [],
+      sources: _resolvedQualityOptions.isNotEmpty
+          ? _resolvedQualityOptions
+          : (_currentStreamResult?.sources ?? []),
       currentQuality: _currentQuality,
       availableSubtitles: _availableSubtitles,
       currentSubtitle: _currentSubtitleTrack,
@@ -1264,20 +1288,65 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  static String? normalizeSubtitleToWebVtt(String raw) {
+    var cleaned = raw.replaceFirst('\uFEFF', '').replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final trimmed = cleaned.trim();
+    if (trimmed.isEmpty) return null;
+    final sample = trimmed.length > 600 ? trimmed.substring(0, 600).toLowerCase() : trimmed.toLowerCase();
+    if (sample.startsWith('<!doctype') ||
+        sample.startsWith('<html') ||
+        sample.contains('<head>') ||
+        sample.contains('<body>') ||
+        sample.contains('just a moment')) {
+      return null;
+    }
+    if (!trimmed.contains('-->')) return null;
+
+    final reSRT = RegExp(r'(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})');
+    cleaned = cleaned.replaceAllMapped(reSRT, (m) {
+      final hh = m[1]!.padLeft(2, '0');
+      return '$hh:${m[2]}:${m[3]}.${m[4]}';
+    });
+    if (cleaned.trimLeft().startsWith('WEBVTT')) {
+      return cleaned;
+    }
+    return 'WEBVTT\n\n${cleaned.trimLeft()}';
+  }
+
+  Future<void> _refreshActiveSubtitleCueImmediately() async {
+    if (!mounted || _player.platform is! NativePlayer) return;
+    final np = _player.platform as NativePlayer;
+    final baseDelay = _settingsService?.subtitleDelaySeconds ?? _lastAppliedSubDelay;
+    try {
+      await np.setProperty('sub-visibility', 'yes');
+      await np.setProperty('sub-delay', (baseDelay + 0.002).toStringAsFixed(3));
+      Future.delayed(const Duration(milliseconds: 35), () {
+        if (!mounted || _player.platform is! NativePlayer) return;
+        try {
+          np.setProperty('sub-delay', baseDelay.toStringAsFixed(2));
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
   Future<void> _applyUploadedSubtitle(String fileName, String content, {bool silent = false}) async {
     try {
-      String formattedContent = content;
-      if (!formattedContent.trimLeft().startsWith('WEBVTT')) {
-        final reSRT = RegExp(r'(\d{2}:\d{2}:\d{2}),(\d{3})');
-        formattedContent = 'WEBVTT\n\n${content.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
+      final formattedContent = normalizeSubtitleToWebVtt(content);
+      if (formattedContent == null) {
+        if (mounted && !silent) {
+          AppToast.show(context, 'Selected file has no valid subtitle timing cues', type: ToastType.warning);
+        }
+        return;
       }
       await _player.setSubtitleTrack(SubtitleTrack.data(formattedContent, title: fileName, language: 'Custom'));
+      await _refreshActiveSubtitleCueImmediately();
       if (mounted) {
         setState(() {
           _uploadedSubName = fileName;
           _uploadedSubContent = content;
           _activeOnlineSubtitle = null;
           _currentSubtitleTrack = fileName;
+          _lastActiveSubtitleTrack = fileName;
           if (!_availableSubtitles.contains(fileName)) {
             _availableSubtitles.add(fileName);
           }
@@ -1323,57 +1392,35 @@ class _PlayerScreenState extends State<PlayerScreen>
         ),
       );
 
-      if (resp.data != null && resp.data!.trim().isNotEmpty) {
-        String content = resp.data!;
-        if (!content.trimLeft().startsWith('WEBVTT')) {
-          final reSRT = RegExp(r'(\d{2}:\d{2}:\d{2}),(\d{3})');
-          content = 'WEBVTT\n\n${content.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
-        }
+      final normalized = resp.data != null ? normalizeSubtitleToWebVtt(resp.data!) : null;
+      if (normalized == null) {
+        throw Exception('Upstream returned invalid or empty subtitle file');
+      }
 
-        await _player.setSubtitleTrack(SubtitleTrack.data(content, title: label, language: label));
-        if (mounted) {
-          setState(() {
-            _activeOnlineSubtitle = item;
-            _uploadedSubName = null;
-            _uploadedSubContent = null;
-            _currentSubtitleTrack = label;
-            _externalSubtitleUrlMap[label] = item.url.trim();
-            if (!_availableSubtitles.contains(label)) {
-              _availableSubtitles.add(label);
-            }
-          });
-          if (!silent) {
-            AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.success);
+      await _player.setSubtitleTrack(SubtitleTrack.data(normalized, title: label, language: label));
+      await _refreshActiveSubtitleCueImmediately();
+      if (mounted) {
+        setState(() {
+          _activeOnlineSubtitle = item;
+          _uploadedSubName = null;
+          _uploadedSubContent = null;
+          _currentSubtitleTrack = label;
+          _lastActiveSubtitleTrack = label;
+          _externalSubtitleUrlMap[label] = item.url.trim();
+          if (!_availableSubtitles.contains(label)) {
+            _availableSubtitles.add(label);
           }
+        });
+        if (!silent) {
+          AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.success);
         }
-        return;
       }
+      return;
     } catch (e) {
-      // Fallback: direct URI in media_kit
-      try {
-        await _player.setSubtitleTrack(SubtitleTrack.uri(fetchUrl, title: label, language: label));
-        if (mounted) {
-          setState(() {
-            _activeOnlineSubtitle = item;
-            _uploadedSubName = null;
-            _uploadedSubContent = null;
-            _currentSubtitleTrack = label;
-            _externalSubtitleUrlMap[label] = item.url.trim();
-            if (!_availableSubtitles.contains(label)) {
-              _availableSubtitles.add(label);
-            }
-          });
-          if (!silent) {
-            AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.info);
-          }
-        }
-        return;
-      } catch (err) {
-        if (mounted && !silent) {
-          AppToast.show(context, 'Failed to download subtitle: $err', type: ToastType.error);
-        }
-        if (!silent) rethrow;
+      if (mounted && !silent) {
+        AppToast.show(context, 'Subtitle unavailable on that mirror — try another track', type: ToastType.warning);
       }
+      if (!silent) rethrow;
     }
   }
 
@@ -1867,7 +1914,132 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
-  void _switchSource(StreamSource source) {
+  void _refreshQualityOptions() {
+    _nativeVideoTrackMap.clear();
+    _hlsBitrateTierMap.clear();
+
+    final baseUrl = _currentStreamUrl;
+    final rawSources = _currentStreamResult?.sources ?? const <StreamSource>[];
+    final nativeVideos = _player.state.tracks.video
+        .where((v) => v.id != 'no' && v.id != 'auto')
+        .toList();
+
+    final tierByHeight = <int, VideoTrack>{};
+    for (final vt in nativeVideos) {
+      final h = vt.h ?? 0;
+      if (h < 144) continue;
+      final bucket = h >= 2000
+          ? 2160
+          : (h >= 1350
+              ? 1440
+              : (h >= 960 ? 1080 : (h >= 640 ? 720 : (h >= 420 ? 480 : 360))));
+      final existing = tierByHeight[bucket];
+      if (existing == null || (vt.bitrate ?? 0) > (existing.bitrate ?? 0)) {
+        tierByHeight[bucket] = vt;
+      }
+    }
+
+    final opts = <StreamSource>[];
+    String? preferredMatch;
+
+    if (tierByHeight.length >= 2) {
+      const autoLabel = 'Auto (Adaptive)';
+      _nativeVideoTrackMap[autoLabel] = VideoTrack.auto();
+      opts.add(StreamSource(url: baseUrl, quality: autoLabel, isM3U8: true));
+
+      final heights = tierByHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+      for (final h in heights) {
+        final label = h >= 2160
+            ? '2160p 4K'
+            : (h >= 1440 ? '1440p QHD' : (h >= 960 ? '1080p HD' : (h >= 640 ? '720p HD' : '${h}p SD')));
+        _nativeVideoTrackMap[label] = tierByHeight[h]!;
+        opts.add(StreamSource(url: baseUrl, quality: label, isM3U8: true));
+      }
+
+      final activeId = _player.state.track.video.id;
+      if (activeId == 'auto' || activeId.isEmpty) {
+        preferredMatch = autoLabel;
+      } else {
+        for (final e in _nativeVideoTrackMap.entries) {
+          if (e.value.id == activeId) {
+            preferredMatch = e.key;
+            break;
+          }
+        }
+      }
+    } else if (rawSources.length >= 2) {
+      opts.addAll(rawSources);
+      final exact = rawSources.where((s) => s.quality == _currentQuality);
+      preferredMatch = exact.isNotEmpty
+          ? exact.first.quality
+          : rawSources.firstWhere((s) => s.url == baseUrl, orElse: () => rawSources.first).quality;
+    } else if (baseUrl.toLowerCase().contains('.m3u8')) {
+      final baseLabel = rawSources.isNotEmpty ? rawSources.first.quality : 'Auto (Best)';
+      final tiers = <(String, int)>[
+        (baseLabel, -1),
+        ('720p HD', 2400000),
+        ('480p Data Saver', 1100000),
+        ('360p Low Data', 600000),
+      ];
+      for (final t in tiers) {
+        _hlsBitrateTierMap[t.$1] = t.$2;
+        opts.add(StreamSource(url: baseUrl, quality: t.$1, isM3U8: true));
+      }
+      preferredMatch = opts.any((o) => o.quality == _currentQuality) ? _currentQuality : baseLabel;
+    } else if (rawSources.isNotEmpty) {
+      opts.addAll(rawSources);
+      preferredMatch = rawSources.first.quality;
+    }
+
+    if (mounted) {
+      setState(() {
+        _resolvedQualityOptions = opts;
+        if (preferredMatch != null && preferredMatch.isNotEmpty) {
+          _currentQuality = preferredMatch;
+        }
+      });
+    }
+  }
+
+  Future<void> _switchSource(StreamSource source) async {
+    if (source.quality == _currentQuality) {
+      if (mounted) {
+        AppToast.show(context, 'Already playing ${source.quality}', type: ToastType.info);
+      }
+      return;
+    }
+
+    if (_nativeVideoTrackMap.containsKey(source.quality)) {
+      if (_player.platform is NativePlayer) {
+        try {
+          await (_player.platform as NativePlayer).setProperty('hls-bitrate', 'max');
+        } catch (_) {}
+      }
+      await _player.setVideoTrack(_nativeVideoTrackMap[source.quality]!);
+      if (mounted) {
+        setState(() => _currentQuality = source.quality);
+        AppToast.show(context, 'Quality: ${source.quality}', type: ToastType.success);
+      }
+      return;
+    }
+
+    if (_hlsBitrateTierMap.containsKey(source.quality)) {
+      final bps = _hlsBitrateTierMap[source.quality]!;
+      if (_player.platform is NativePlayer) {
+        try {
+          await (_player.platform as NativePlayer).setProperty(
+            'hls-bitrate',
+            bps < 0 ? 'max' : bps.toString(),
+          );
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() => _currentQuality = source.quality);
+        AppToast.show(context, 'Quality: ${source.quality}', type: ToastType.success);
+      }
+      return;
+    }
+
     setState(() {
       _currentQuality = source.quality;
       _currentStreamUrl = source.url;
@@ -1929,6 +2101,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _switchSubtitle(String sub, {bool silent = false}) async {
+    final prevSub = _currentSubtitleTrack;
     setState(() => _currentSubtitleTrack = sub);
 
     if (sub == 'Off') {
@@ -1946,7 +2119,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_nativeSubtitleTrackMap.containsKey(sub)) {
       _uploadedSubName = null;
       _uploadedSubContent = null;
+      _lastActiveSubtitleTrack = sub;
       await _player.setSubtitleTrack(_nativeSubtitleTrackMap[sub]!);
+      await _refreshActiveSubtitleCueImmediately();
       if (mounted && !silent) {
         AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
       }
@@ -1979,28 +2154,29 @@ class _PlayerScreenState extends State<PlayerScreen>
             receiveTimeout: const Duration(seconds: 10),
           ),
         );
-        if (resp.data != null && resp.data!.isNotEmpty) {
-          String content = resp.data!;
-          // Ensure standard WebVTT formatting if incoming is SRT
-          if (!content.trimLeft().startsWith('WEBVTT')) {
-            final reSRT = RegExp(r'(\d{2}:\d{2}:\d{2}),(\d{3})');
-            content = 'WEBVTT\n\n${content.replaceAllMapped(reSRT, (m) => '${m[1]}.${m[2]}')}';
-          }
-          await _player.setSubtitleTrack(SubtitleTrack.data(content, title: sub, language: sub));
-          if (mounted && !silent) {
-            AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
-          }
-          return;
+        final normalized = resp.data != null ? normalizeSubtitleToWebVtt(resp.data!) : null;
+        if (normalized == null) {
+          throw Exception('Empty or invalid subtitle file');
         }
+        _lastActiveSubtitleTrack = sub;
+        await _player.setSubtitleTrack(SubtitleTrack.data(normalized, title: sub, language: sub));
+        await _refreshActiveSubtitleCueImmediately();
+        if (mounted && !silent) {
+          AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
+        }
+        return;
       } catch (e) {
-        // Fallback: load as direct URI in media_kit
-        try {
-          await _player.setSubtitleTrack(SubtitleTrack.uri(fetchUrl, title: sub, language: sub));
-          if (mounted && !silent) {
-            AppToast.show(context, 'Subtitles: $sub', type: ToastType.info);
+        if (mounted) {
+          setState(() => _currentSubtitleTrack = prevSub);
+          if (!silent) {
+            AppToast.show(
+              context,
+              'Subtitle source "$sub" failed to load — try another English track or OpenSubtitles search',
+              type: ToastType.warning,
+            );
           }
-          return;
-        } catch (_) {}
+        }
+        return;
       }
     }
 
@@ -2009,9 +2185,50 @@ class _PlayerScreenState extends State<PlayerScreen>
     for (final t in tracks) {
       if ((t.language != null && t.language!.toLowerCase() == sub.toLowerCase()) ||
           (t.title != null && t.title!.toLowerCase().contains(sub.toLowerCase()))) {
+        _lastActiveSubtitleTrack = sub;
         await _player.setSubtitleTrack(t);
+        await _refreshActiveSubtitleCueImmediately();
         return;
       }
+    }
+  }
+
+  Future<void> _toggleSubtitlesQuick() async {
+    if (_currentSubtitleTrack != 'Off') {
+      _lastActiveSubtitleTrack = _currentSubtitleTrack;
+      await _switchSubtitle('Off', silent: true);
+      if (mounted) {
+        AppToast.show(context, 'Subtitles Off (C)', type: ToastType.info);
+      }
+      return;
+    }
+
+    String? target;
+    if (_lastActiveSubtitleTrack != null &&
+        _lastActiveSubtitleTrack != 'Off' &&
+        _availableSubtitles.contains(_lastActiveSubtitleTrack)) {
+      target = _lastActiveSubtitleTrack;
+    } else {
+      target = _availableSubtitles.firstWhere(
+        (s) => s != 'Off' && s.toLowerCase().contains('english'),
+        orElse: () => _availableSubtitles.firstWhere(
+          (s) => s != 'Off',
+          orElse: () => '',
+        ),
+      );
+    }
+
+    if (target == null || target.isEmpty) {
+      if (mounted) {
+        _openPlayerSettings(PlayerSettingsTab.subs);
+        AppToast.show(context, 'Search or load a subtitle track', type: ToastType.info);
+      }
+      return;
+    }
+
+    await _switchSubtitle(target, silent: true);
+    if (mounted && _currentSubtitleTrack != 'Off') {
+      AppToast.show(context, 'Subtitles: $_currentSubtitleTrack (C)', type: ToastType.success);
     }
   }
 
@@ -2483,6 +2700,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     if ((event.logicalKey == LogicalKeyboardKey.keyF || event.logicalKey == LogicalKeyboardKey.f11) && !isRepeat) {
       _toggleFullscreen();
       return true;
+    } else if (event.logicalKey == LogicalKeyboardKey.keyC && !isRepeat) {
+      _toggleSubtitlesQuick();
+      _onUserInteraction();
+      return true;
     } else if (event.logicalKey == LogicalKeyboardKey.space && !isRepeat) {
       _togglePlayPause();
       return true;
@@ -2653,6 +2874,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _historyTimer?.cancel();
     _syncCheckTimer?.cancel();
     _seekFeedbackTimer?.cancel();
+    _zoomBadgeTimer?.cancel();
     _volumeService?.setVirtualLandscape(false);
     _volumeService?.attachPlayerVolumeHandler(null);
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
@@ -2711,6 +2933,33 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // --- UI Building Blocks ---
 
+  void _showZoomBadge(String label, {bool haptic = false}) {
+    if (haptic) {
+      HapticFeedback.selectionClick();
+    }
+    if (!mounted) return;
+    setState(() => _zoomBadgeText = label);
+    _zoomBadgeTimer?.cancel();
+    _zoomBadgeTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _zoomBadgeText = null);
+    });
+  }
+
+  Size _currentViewportSize(BuildContext ctx) {
+    final ro = _videoBoundsKey.currentContext?.findRenderObject();
+    if (ro is RenderBox && ro.hasSize && ro.size.width > 0 && ro.size.height > 0) {
+      return ro.size;
+    }
+    return MediaQuery.of(ctx).size;
+  }
+
+  double _currentVideoAspect() {
+    final w = _player.state.width ?? 1920;
+    final h = _player.state.height ?? 1080;
+    if (w > 0 && h > 0) return w / h;
+    return 16 / 9;
+  }
+
   Widget _buildVideoPlayerWithHUD(
     RoomService roomService,
     bool isRoomActive, {
@@ -2718,7 +2967,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }) {
     final videoSurface = Consumer<SettingsService>(
       builder: (context, settings, _) {
-        final videoWidget = Container(
+        final rawVideoWidget = Container(
           key: _videoBoundsKey,
           color: Colors.black,
           child: Center(
@@ -2746,12 +2995,48 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         );
 
+        final videoWidget = isAndroidPip
+            ? rawVideoWidget
+            : ClipRect(
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..translate(_zoomController.pan.dx, _zoomController.pan.dy)
+                    ..scale(_zoomController.scale),
+                  child: rawVideoWidget,
+                ),
+              );
+
         if (isAndroidPip) {
           return videoWidget;
         }
 
         final bool usesPortraitMinimizeWrapper = !_isFullscreen && !_isFullscreenMorphActive && !_isDesktop;
         final bool disableEdgeVolumeHud = usesPortraitMinimizeWrapper || _isDesktop;
+
+        void handleZoomStart() => _zoomController.beginPinch();
+        void handleZoomUpdate(double gestureScale) {
+          final step = _zoomController.updatePinch(
+            gestureScale,
+            viewportSize: _currentViewportSize(context),
+            videoAspect: _currentVideoAspect(),
+          );
+          if (mounted) {
+            setState(() {});
+            _showZoomBadge(step.label, haptic: step.justSnapped || step.justUnlocked);
+          }
+        }
+
+        void handleZoomEnd() {
+          _zoomController.endPinch();
+          if (mounted) setState(() {});
+        }
+
+        void handleZoomPanUpdate(Offset delta) {
+          _zoomController.updatePan(delta, _currentViewportSize(context));
+          if (mounted) setState(() {});
+        }
+
         final gesturesOverlay = MobileGesturesOverlay(
           seekDurationSeconds: settings.seekDurationSeconds,
           showBuiltinIndicator: false,
@@ -2767,6 +3052,45 @@ class _PlayerScreenState extends State<PlayerScreen>
           onVolumeSwipeEnd: disableEdgeVolumeHud
               ? null
               : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+          onZoomStart: handleZoomStart,
+          onZoomUpdate: handleZoomUpdate,
+          onZoomEnd: handleZoomEnd,
+          isZoomed: _zoomController.isZoomed,
+          onZoomPanUpdate: handleZoomPanUpdate,
+          onMinimizeDragStart: usesPortraitMinimizeWrapper
+              ? () {
+                  _minimizeDragAccum = 0.0;
+                  _minimizeStartRect = _measureVideoRect();
+                }
+              : null,
+          onMinimizeDragUpdate: usesPortraitMinimizeWrapper
+              ? (dy) {
+                  _minimizeDragAccum += dy;
+                  if (_minimizeDragAccum > 8.0) {
+                    if (!_isMinimizing) {
+                      setState(() {
+                        _isMinimizing = true;
+                        _controlsVisible = false;
+                      });
+                    }
+                    _minimizeController.value = (_minimizeDragAccum / 230.0).clamp(0.0, 1.0);
+                  }
+                }
+              : null,
+          onMinimizeDragEnd: usesPortraitMinimizeWrapper
+              ? (vel) {
+                  if (!_isMinimizing) return;
+                  if (vel > 450.0 || _minimizeController.value >= 0.28) {
+                    _minimizeToMiniPlayerAnimated();
+                  } else {
+                    _minimizeController
+                        .animateTo(0.0, duration: const Duration(milliseconds: 180), curve: AppMotion.easeOut)
+                        .whenComplete(() {
+                      if (mounted) setState(() => _isMinimizing = false);
+                    });
+                  }
+                }
+              : null,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -2792,29 +3116,52 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         );
 
+        if (_isDesktop) {
+          return Listener(
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent &&
+                  (HardwareKeyboard.instance.isControlPressed ||
+                      HardwareKeyboard.instance.isMetaPressed)) {
+                final step = _zoomController.adjustByStep(
+                  event.scrollDelta.dy < 0 ? 0.14 : -0.14,
+                  viewportSize: _currentViewportSize(context),
+                  videoAspect: _currentVideoAspect(),
+                );
+                if (mounted) {
+                  setState(() {});
+                  _showZoomBadge(step.label, haptic: step.justSnapped);
+                }
+              }
+            },
+            child: gesturesOverlay,
+          );
+        }
+
         if (usesPortraitMinimizeWrapper) {
           return LayoutBuilder(
             builder: (ctx, boxConstraints) {
               final width = boxConstraints.maxWidth > 0 ? boxConstraints.maxWidth : MediaQuery.of(ctx).size.width;
               final height = boxConstraints.maxHeight > 0 ? boxConstraints.maxHeight : 220.0;
-              return GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onVerticalDragStart: (details) {
-                  _isRightEdgeVolumeDrag = details.localPosition.dx >= width * 0.72;
-                  if (_isRightEdgeVolumeDrag) {
-                    (_volumeService ?? _tryVolumeService(context))?.beginDrag();
-                  } else {
-                    _minimizeDragAccum = 0.0;
-                    _minimizeStartRect = _measureVideoRect();
-                  }
+              return MobileGesturesOverlay(
+                seekDurationSeconds: settings.seekDurationSeconds,
+                showBuiltinIndicator: false,
+                onTap: _handleBackgroundTap,
+                onDoubleTapLeft: () => _handleDoubleTapSeek(true),
+                onDoubleTapRight: () => _handleDoubleTapSeek(false),
+                onVolumeSwipeStart: () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+                onVolumeSwipeUpdate: (delta) => (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+                onVolumeSwipeEnd: () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+                onZoomStart: handleZoomStart,
+                onZoomUpdate: handleZoomUpdate,
+                onZoomEnd: handleZoomEnd,
+                isZoomed: _zoomController.isZoomed,
+                onZoomPanUpdate: handleZoomPanUpdate,
+                onMinimizeDragStart: () {
+                  _minimizeDragAccum = 0.0;
+                  _minimizeStartRect = _measureVideoRect();
                 },
-                onVerticalDragUpdate: (details) {
-                  if (_isRightEdgeVolumeDrag) {
-                    (_volumeService ?? _tryVolumeService(context))
-                        ?.updateDragDelta(-details.delta.dy / (height * 0.72));
-                    return;
-                  }
-                  _minimizeDragAccum += details.delta.dy;
+                onMinimizeDragUpdate: (dy) {
+                  _minimizeDragAccum += dy;
                   if (_minimizeDragAccum > 8.0) {
                     if (!_isMinimizing) {
                       setState(() {
@@ -2822,18 +3169,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                         _controlsVisible = false;
                       });
                     }
-                    _minimizeController.value = (_minimizeDragAccum / 230.0).clamp(0.0, 1.0);
+                    _minimizeController.value = (_minimizeDragAccum / (height > 0 ? height : 230.0)).clamp(0.0, 1.0);
                   }
                 },
-                onVerticalDragEnd: (details) {
-                  if (_isRightEdgeVolumeDrag) {
-                    _isRightEdgeVolumeDrag = false;
-                    (_volumeService ?? _tryVolumeService(context))?.endDrag();
-                    return;
-                  }
+                onMinimizeDragEnd: (vel) {
                   if (!_isMinimizing) return;
-                  final vel = details.primaryVelocity ?? 0.0;
-                  if (vel > 450.0 || _minimizeController.value >= 0.28) {
+                  if (vel > 450.0 || _minimizeController.value >= 0.28 || width < 0) {
                     _minimizeToMiniPlayerAnimated();
                   } else {
                     _minimizeController
@@ -2843,13 +3184,29 @@ class _PlayerScreenState extends State<PlayerScreen>
                     });
                   }
                 },
-                onVerticalDragCancel: () {
-                  if (_isRightEdgeVolumeDrag) {
-                    _isRightEdgeVolumeDrag = false;
-                    (_volumeService ?? _tryVolumeService(context))?.endDrag();
-                  }
-                },
-                child: gesturesOverlay,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    videoWidget,
+                    if (_isBuffering && !_controlsVisible)
+                      Center(
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                          ),
+                          child: const CircularProgressIndicator(
+                            color: AppColors.accentBright,
+                            strokeWidth: 3.5,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               );
             },
           );
@@ -2923,6 +3280,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                         hasEpisodes: _isSeries,
                         isEpisodesOpen: _isEpisodesOpen,
                         streamResult: _currentStreamResult,
+                        qualitySources: _resolvedQualityOptions.isNotEmpty
+                            ? _resolvedQualityOptions
+                            : _currentStreamResult?.sources,
                         currentQuality: _currentQuality,
                         currentAudioTrack: _currentAudioTrack,
                         currentSubtitle: _currentSubtitleTrack,
@@ -2930,75 +3290,96 @@ class _PlayerScreenState extends State<PlayerScreen>
                         availableSubtitles: _availableSubtitles,
                         onPlayPause: _togglePlayPause,
                         onSeek: _seek,
-                    onVolumeChange: (val) {
-                      final volSvc = _volumeService ?? _tryVolumeService(context);
-                      if (volSvc != null) {
-                        volSvc.setVolume(val, showHud: true);
-                      } else {
-                        _baseVolume = val.clamp(0.0, 1.0);
-                        _syncPlayerEffectiveVolume();
-                      }
-                      _onUserInteraction();
-                    },
-                    onToggleMute: () {
-                      final volSvc = _volumeService ?? _tryVolumeService(context);
-                      if (volSvc != null) {
-                        volSvc.toggleMute();
-                      } else {
-                        _baseVolume = _baseVolume > 0 ? 0.0 : 1.0;
-                        _syncPlayerEffectiveVolume();
-                      }
-                      _onUserInteraction();
-                    },
-                    onToggleFullscreen: _toggleFullscreen,
-                    onToggleChat: () {
-                      final isMobile = MediaQuery.of(context).size.width < 700;
-                      if (isMobile && !_isFullscreen) {
-                        _openMobileChatSheet(roomService);
-                      } else if (!_isFullscreen && _isDesktop) {
-                        setState(() {
-                          _selectedRightTab = (_selectedRightTab == 2 ? 1 : 2);
-                        });
-                      } else {
-                        setState(() {
-                          _isChatOpen = !_isChatOpen;
-                          if (_isChatOpen) _isEpisodesOpen = false;
-                        });
-                      }
-                    },
-                    onToggleEpisodes: () {
-                      setState(() {
-                        _isEpisodesOpen = !_isEpisodesOpen;
-                        if (_isEpisodesOpen) _isChatOpen = false;
-                      });
-                    },
-                    onBack: _handleBack,
-                    onCreateRoom: _createRoomOnDemand,
-                    onSelectQuality: _switchSource,
-                    onSelectAudioTrack: _switchAudioTrack,
-                    onSelectSubtitle: _switchSubtitle,
-                    onBackgroundTap: _handleBackgroundTap,
-                    onOpenPlayerSettings: _openPlayerSettings,
-                    onCastPressed: _showCastDialog,
-                    isPinnedOnTop: _isPinnedOnTop,
-                    onTogglePinOnTop: _isDesktop ? _togglePinOnTop : null,
-                    onDoubleTapSeek: _handleDoubleTapSeek,
-                    onOpenVolumeHud: _isDesktop
-                        ? null
-                        : () {
-                            (_volumeService ?? _tryVolumeService(context))?.showExpanded();
-                            _onUserInteraction();
-                          },
-                    onVolumeSwipeStart: _isDesktop
-                        ? null
-                        : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
-                    onVolumeSwipeUpdate: _isDesktop
-                        ? null
-                        : (delta) =>
-                            (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
-                    onVolumeSwipeEnd: _isDesktop
-                        ? null
-                        : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+                        onVolumeChange: (val) {
+                          final volSvc = _volumeService ?? _tryVolumeService(context);
+                          if (volSvc != null) {
+                            volSvc.setVolume(val, showHud: true);
+                          } else {
+                            _baseVolume = val.clamp(0.0, 1.0);
+                            _syncPlayerEffectiveVolume();
+                          }
+                          _onUserInteraction();
+                        },
+                        onToggleMute: () {
+                          final volSvc = _volumeService ?? _tryVolumeService(context);
+                          if (volSvc != null) {
+                            volSvc.toggleMute();
+                          } else {
+                            _baseVolume = _baseVolume > 0 ? 0.0 : 1.0;
+                            _syncPlayerEffectiveVolume();
+                          }
+                          _onUserInteraction();
+                        },
+                        onToggleFullscreen: _toggleFullscreen,
+                        onToggleChat: () {
+                          final isMobile = MediaQuery.of(context).size.width < 700;
+                          if (isMobile && !_isFullscreen) {
+                            _openMobileChatSheet(roomService);
+                          } else if (!_isFullscreen && _isDesktop) {
+                            setState(() {
+                              _selectedRightTab = (_selectedRightTab == 2 ? 1 : 2);
+                            });
+                          } else {
+                            setState(() {
+                              _isChatOpen = !_isChatOpen;
+                              if (_isChatOpen) _isEpisodesOpen = false;
+                            });
+                          }
+                        },
+                        onToggleEpisodes: () {
+                          setState(() {
+                            _isEpisodesOpen = !_isEpisodesOpen;
+                            if (_isEpisodesOpen) _isChatOpen = false;
+                          });
+                        },
+                        onBack: _handleBack,
+                        onCreateRoom: _createRoomOnDemand,
+                        onSelectQuality: _switchSource,
+                        onSelectAudioTrack: _switchAudioTrack,
+                        onSelectSubtitle: _switchSubtitle,
+                        onBackgroundTap: _handleBackgroundTap,
+                        onOpenPlayerSettings: _openPlayerSettings,
+                        onCastPressed: _showCastDialog,
+                        isPinnedOnTop: _isPinnedOnTop,
+                        onTogglePinOnTop: _isDesktop ? _togglePinOnTop : null,
+                        onDoubleTapSeek: _handleDoubleTapSeek,
+                        onOpenVolumeHud: _isDesktop
+                            ? null
+                            : () {
+                                (_volumeService ?? _tryVolumeService(context))?.showExpanded();
+                                _onUserInteraction();
+                              },
+                        onVolumeSwipeStart: _isDesktop
+                            ? null
+                            : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+                        onVolumeSwipeUpdate: _isDesktop
+                            ? null
+                            : (delta) =>
+                                (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+                        onVolumeSwipeEnd: _isDesktop
+                            ? null
+                            : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+                        isZoomed: _zoomController.isZoomed,
+                        onZoomStart: () => _zoomController.beginPinch(),
+                        onZoomUpdate: (gestureScale) {
+                          final step = _zoomController.updatePinch(
+                            gestureScale,
+                            viewportSize: _currentViewportSize(context),
+                            videoAspect: _currentVideoAspect(),
+                          );
+                          if (mounted) {
+                            setState(() {});
+                            _showZoomBadge(step.label, haptic: step.justSnapped || step.justUnlocked);
+                          }
+                        },
+                        onZoomEnd: () {
+                          _zoomController.endPinch();
+                          if (mounted) setState(() {});
+                        },
+                        onZoomPanUpdate: (delta) {
+                          _zoomController.updatePan(delta, _currentViewportSize(context));
+                          if (mounted) setState(() {});
+                        },
                       );
                     },
                   );
@@ -3006,6 +3387,48 @@ class _PlayerScreenState extends State<PlayerScreen>
               );
             },
           ),
+          if (_zoomBadgeText != null || (_zoomController.isZoomed && _controlsVisible))
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 52,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _zoomController.reset();
+                      _zoomBadgeText = null;
+                    });
+                    _showZoomBadge('Original');
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.55)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.zoom_out_map_rounded, color: AppColors.accentBright, size: 15),
+                        const SizedBox(width: 6),
+                        Text(
+                          _zoomBadgeText ??
+                              '${VideoZoomController.labelFor(_zoomController.scale, _currentViewportSize(context), videoAspect: _currentVideoAspect())} • Tap to Reset',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           _buildSeekFeedbackOverlay(),
           if (_settingsDrawerMounted)
             Positioned.fill(
@@ -4065,7 +4488,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   child: Opacity(
                     opacity: barReveal,
                     child: LiquidGlassCard(
-                      borderRadius: 18,
+                      borderRadius: targets.barHeight / 2.0,
                       height: targets.barHeight,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(targets.thumbWidth + 14, 10, 16, 10),

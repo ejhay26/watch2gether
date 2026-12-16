@@ -33,6 +33,7 @@ class DesktopHUD extends StatefulWidget {
   final bool hasEpisodes;
   final bool isEpisodesOpen;
   final StreamResult? streamResult;
+  final List<StreamSource>? qualitySources;
   final String currentQuality;
   final String currentAudioTrack;
   final String currentSubtitle;
@@ -60,6 +61,11 @@ class DesktopHUD extends StatefulWidget {
   final VoidCallback? onVolumeSwipeStart;
   final ValueChanged<double>? onVolumeSwipeUpdate;
   final VoidCallback? onVolumeSwipeEnd;
+  final VoidCallback? onZoomStart;
+  final ValueChanged<double>? onZoomUpdate;
+  final VoidCallback? onZoomEnd;
+  final bool isZoomed;
+  final ValueChanged<Offset>? onZoomPanUpdate;
 
   const DesktopHUD({
     super.key,
@@ -82,6 +88,7 @@ class DesktopHUD extends StatefulWidget {
     this.isEpisodesOpen = false,
     this.isBuffering = false,
     this.streamResult,
+    this.qualitySources,
     this.currentQuality = 'Auto',
     this.currentAudioTrack = 'Default',
     this.currentSubtitle = 'Off',
@@ -111,6 +118,11 @@ class DesktopHUD extends StatefulWidget {
     this.onVolumeSwipeStart,
     this.onVolumeSwipeUpdate,
     this.onVolumeSwipeEnd,
+    this.onZoomStart,
+    this.onZoomUpdate,
+    this.onZoomEnd,
+    this.isZoomed = false,
+    this.onZoomPanUpdate,
   });
 
   @override
@@ -125,6 +137,8 @@ class _DesktopHUDState extends State<DesktopHUD> {
   int _seekStepSeconds = 10;
   Timer? _seekHideTimer;
   bool _isRightVolumeDrag = false;
+  bool _isPinchZoom = false;
+  bool _isZoomPan = false;
 
   @override
   void dispose() {
@@ -409,9 +423,11 @@ class _DesktopHUDState extends State<DesktopHUD> {
               Positioned.fill(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final width = constraints.maxWidth;
+                    final width = constraints.maxWidth > 0 ? constraints.maxWidth : 360.0;
                     final height = constraints.maxHeight > 0 ? constraints.maxHeight : 260.0;
                     final bool hasVolumeSwipe = widget.onVolumeSwipeUpdate != null;
+                    final bool hasZoom = widget.onZoomUpdate != null;
+                    final bool hasScaleOrDrag = hasVolumeSwipe || hasZoom || widget.isZoomed;
                     return GestureDetector(
                       behavior: HitTestBehavior.translucent,
                       onTap: () {
@@ -443,34 +459,60 @@ class _DesktopHUDState extends State<DesktopHUD> {
                           _triggerSeekFeedback('+${seekSecs}s', isLeft: false, stepSeconds: seekSecs);
                         }
                       },
-                      onVerticalDragStart: hasVolumeSwipe
+                      onScaleStart: hasScaleOrDrag
                           ? (details) {
-                              _isRightVolumeDrag = details.localPosition.dx >= width * 0.72;
-                              if (_isRightVolumeDrag) {
+                              _isPinchZoom = false;
+                              _isZoomPan = false;
+                              _isRightVolumeDrag = false;
+                              if (hasZoom && details.pointerCount >= 2) {
+                                _isPinchZoom = true;
+                                widget.onZoomStart?.call();
+                              } else if (widget.isZoomed && widget.onZoomPanUpdate != null) {
+                                _isZoomPan = true;
+                              } else if (hasVolumeSwipe && details.localFocalPoint.dx >= width * 0.72) {
+                                _isRightVolumeDrag = true;
                                 widget.onVolumeSwipeStart?.call();
                               }
                             }
                           : null,
-                      onVerticalDragUpdate: hasVolumeSwipe
+                      onScaleUpdate: hasScaleOrDrag
                           ? (details) {
-                              if (!_isRightVolumeDrag) return;
-                              widget.onVolumeSwipeUpdate?.call(-details.delta.dy / (height * 0.65));
+                              if (hasZoom && details.pointerCount >= 2) {
+                                if (_isRightVolumeDrag) {
+                                  _isRightVolumeDrag = false;
+                                  widget.onVolumeSwipeEnd?.call();
+                                }
+                                _isZoomPan = false;
+                                if (!_isPinchZoom) {
+                                  _isPinchZoom = true;
+                                  widget.onZoomStart?.call();
+                                }
+                                widget.onZoomUpdate?.call(details.scale);
+                                return;
+                              }
+                              if (_isPinchZoom) return;
+                              if (_isZoomPan) {
+                                widget.onZoomPanUpdate?.call(details.focalPointDelta);
+                                return;
+                              }
+                              if (_isRightVolumeDrag) {
+                                widget.onVolumeSwipeUpdate?.call(
+                                  -details.focalPointDelta.dy / (height * 0.65),
+                                );
+                              }
                             }
                           : null,
-                      onVerticalDragEnd: hasVolumeSwipe
+                      onScaleEnd: hasScaleOrDrag
                           ? (_) {
+                              if (_isPinchZoom) {
+                                _isPinchZoom = false;
+                                widget.onZoomEnd?.call();
+                              }
                               if (_isRightVolumeDrag) {
                                 _isRightVolumeDrag = false;
                                 widget.onVolumeSwipeEnd?.call();
                               }
-                            }
-                          : null,
-                      onVerticalDragCancel: hasVolumeSwipe
-                          ? () {
-                              if (_isRightVolumeDrag) {
-                                _isRightVolumeDrag = false;
-                                widget.onVolumeSwipeEnd?.call();
-                              }
+                              _isZoomPan = false;
                             }
                           : null,
                       child: Container(color: Colors.transparent),
@@ -914,7 +956,8 @@ class _DesktopHUDState extends State<DesktopHUD> {
                       LayoutBuilder(
                         builder: (ctx, constraints) {
                           final availW = constraints.maxWidth;
-                          final showVolSlider = !isMobilePlatform && availW > 680;
+                          final showVolSlider = !isMobilePlatform && availW > 380;
+                          final volSliderWidth = availW > 680 ? 104.0 : 72.0;
                           final showIndividualMenus = !isMobilePlatform && availW > 560;
 
                           return Row(
@@ -952,11 +995,13 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                 },
                               ),
 
-                              // Volume (Desktop only when space permits)
+                              // Desktop volume control beside seek buttons (no top-bar icon on desktop)
                               if (!isMobilePlatform) ...[
                                 IconButton(
                                   icon: Icon(
-                                    isMuted || volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                                    isMuted || volume == 0
+                                        ? Icons.volume_off_rounded
+                                        : (volume < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
                                     color: Colors.white,
                                     size: 20,
                                   ),
@@ -966,17 +1011,20 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                 ),
                                 if (showVolSlider)
                                   SizedBox(
-                                    width: 110,
+                                    width: volSliderWidth,
                                     child: SliderTheme(
                                       data: SliderThemeData(
-                                        trackHeight: 2,
-                                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4),
-                                        activeTrackColor: Colors.white,
-                                        inactiveTrackColor: AppColors.surfaceBorder,
+                                        trackHeight: 3.5,
+                                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                                        activeTrackColor: AppColors.accentBright,
+                                        inactiveTrackColor: Colors.white.withValues(alpha: 0.24),
                                         thumbColor: Colors.white,
+                                        overlayColor: AppColors.accentGlow,
+                                        trackShape: const RoundedRectSliderTrackShape(),
                                       ),
                                       child: Slider(
-                                        value: isMuted ? 0.0 : volume,
+                                        value: isMuted ? 0.0 : volume.clamp(0.0, 1.0),
                                         onChanged: onVolumeChange,
                                       ),
                                     ),
@@ -1139,7 +1187,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
                             ),
 
                             // Dynamic Quality & Sources Selector
-                            if (widget.streamResult != null && widget.streamResult!.sources.isNotEmpty)
+                            if ((widget.qualitySources ?? streamResult?.sources ?? const <StreamSource>[]).isNotEmpty)
                               PopupMenuButton<StreamSource>(
                                 tooltip: 'Dynamic Sources & Quality',
                                 icon: const Icon(Icons.tune_rounded, color: Colors.white, size: 20),
@@ -1150,8 +1198,10 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: AppColors.surfaceBorder)),
                                 constraints: const BoxConstraints(minWidth: 240, maxWidth: 380),
                                 itemBuilder: (ctx) {
-                                  return streamResult!.sources.map((src) {
-                                    final isSelected = src.quality == widget.currentQuality || (widget.currentQuality == 'Auto' && src == widget.streamResult!.sources.first);
+                                  final qSources = widget.qualitySources ?? streamResult!.sources;
+                                  return qSources.map((src) {
+                                    final isSelected = src.quality == widget.currentQuality ||
+                                        (qSources.length == 1 && widget.currentQuality.isNotEmpty);
                                     return PopupMenuItem<StreamSource>(
                                       value: src,
                                       child: Row(

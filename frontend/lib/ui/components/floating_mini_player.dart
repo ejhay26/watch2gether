@@ -23,18 +23,18 @@ class FloatingMiniPlayer extends StatelessWidget {
   ) {
     final isNarrow = screenSize.width < 600;
     final bottomOffset = padding.bottom + (isNarrow ? 84.0 : 82.0);
-    final barHeight = isNarrow ? 66.0 : 70.0;
-    final thumbWidth = isNarrow ? 108.0 : 116.0;
+    final barHeight = isNarrow ? 68.0 : 72.0;
+    final thumbHeight = barHeight - 20.0;
+    final thumbWidth = thumbHeight * (16.0 / 9.0);
     final double barTop = screenSize.height - bottomOffset - barHeight;
     final Rect barRect = isNarrow
         ? Rect.fromLTWH(14.0, barTop, (screenSize.width - 28.0).clamp(180.0, 600.0), barHeight)
-        : Rect.fromLTWH(screenSize.width - 20.0 - 390.0, barTop, 390.0, barHeight);
-    // Inner padding EdgeInsets.fromLTRB(4, 4, 6, 3) around the flush 16:9 thumbnail
+        : Rect.fromLTWH(screenSize.width - 20.0 - 400.0, barTop, 400.0, barHeight);
     final Rect videoRect = Rect.fromLTWH(
-      barRect.left + 4.0,
-      barRect.top + 4.0,
+      barRect.left + 14.0,
+      barRect.top + 10.0,
       thumbWidth,
-      barHeight - 7.0,
+      thumbHeight,
     );
     return (
       barRect: barRect,
@@ -103,7 +103,7 @@ class FloatingMiniPlayer extends StatelessWidget {
       direction: DismissDirection.horizontal,
       onDismissed: (_) => playbackService.stopFloating(),
       child: LiquidGlassCard(
-        borderRadius: 18,
+        borderRadius: barHeight / 2.0,
         blurBackdrop: true,
         interactiveFlex: true,
         height: barHeight,
@@ -111,23 +111,28 @@ class FloatingMiniPlayer extends StatelessWidget {
           children: [
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 4, 6, 3),
+                padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
                 child: Row(
                   children: [
-                    // Bezel-matched flush 16:9 video preview (tap to restore)
+                    // Uncropped 16:9 video preview nested cleanly inside the capsule pill
                     GestureDetector(
                       onTap: () => restoreToPlayer(context, playbackService),
-                      child: Container(
+                      child: SizedBox(
                         width: thumbWidth,
-                        height: double.infinity,
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Video(
-                          controller: playbackService.controller!,
-                          controls: NoVideoControls,
+                        height: barHeight - 20.0,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: ColoredBox(
+                            color: Colors.black,
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: Video(
+                                controller: playbackService.controller!,
+                                controls: NoVideoControls,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

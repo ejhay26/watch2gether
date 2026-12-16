@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import '../models/history_model.dart';
 import '../models/room_models.dart';
 import '../services/app_update_service.dart';
@@ -18,6 +20,7 @@ import '../services/auth_service.dart';
 import '../services/local_store_service.dart';
 import '../services/p2p_mesh_service.dart';
 import '../services/playback_service.dart';
+import '../services/settings_service.dart';
 import 'components/active_party_card.dart';
 import 'components/app_skeleton.dart';
 import 'components/app_toast.dart';
@@ -54,9 +57,13 @@ class _HomeScreenState extends State<HomeScreen> {
   List<MediaItem> _items = [];
   List<WatchHistoryItem> _recentHistory = [];
   final List<({String title, String category, int page, List<MediaItem> items})> _discoveryShelves = [];
+  final Set<String> _usedDynamicKeys = {};
+  final math.Random _rng = math.Random();
+  List<({String category, String title})>? _shuffledDynPool;
+  int _dynPoolCursor = 0;
   int _nextShelfCursor = 0;
   bool _isLoadingNextShelf = false;
-  int _consecutiveEmptyShelves = 0;
+  bool? _lastShowIntimate;
   bool _isLoading = true;
   String? _error;
   int _selectedFilter = 0; // 0: All / Trending, 1: Anime & Animation, 2: Movies, 3: TV Series
@@ -64,23 +71,38 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedYear = "All Years";
 
   static const List<({String category, String title})> _categoryCatalog = [
+    (category: 'trending_week_movies', title: 'Trending Movies Worldwide'),
+    (category: 'trending_week_tv', title: 'Trending Shows Worldwide'),
+    (category: 'now_playing_theaters', title: 'In Theaters & New Releases'),
     (category: 'popular_movies', title: 'Popular Movies Now'),
-    (category: 'popular_tv', title: 'Trending Series Now'),
+    (category: 'popular_tv', title: 'Popular Series Now'),
     (category: 'anime_series', title: 'Popular Anime Now'),
+    (category: 'anime_movies', title: 'Anime Feature Films'),
     (category: 'asian_dramas', title: 'Asian Dramas & Series'),
     (category: 'philippine_cinema', title: 'Philippine Cinema'),
     (category: 'korean_dramas', title: 'Korean Dramas'),
+    (category: 'korean_movies', title: 'Korean Movies Spotlight'),
     (category: 'thai_chinese_asian', title: 'Thai, Chinese & Indonesian'),
     (category: 'asian_movies', title: 'Asian Films Spotlight'),
+    (category: 'japanese_dramas', title: 'Japanese Series'),
     (category: 'philippine_series', title: 'Philippine Series'),
     (category: 'action_thrillers', title: 'Action & Thrillers'),
+    (category: 'crime_mystery', title: 'Crime & Mystery'),
     (category: 'scifi_fantasy', title: 'Sci-Fi & Fantasy'),
+    (category: 'binge_thrillers_tv', title: 'Binge-Worthy Thrillers'),
+    (category: 'scifi_series_tv', title: 'Sci-Fi & Fantasy Series'),
     (category: 'top_rated_movies', title: 'Critically Acclaimed Films'),
     (category: 'comedy_hits', title: 'Comedy Hits'),
+    (category: 'romance_picks', title: 'Romance Picks'),
+    (category: 'adventure_epics', title: 'Adventure Epics'),
     (category: 'drama_series', title: 'Modern Drama Series'),
     (category: 'animation_picks', title: 'Animation Spotlight'),
     (category: 'horror_nights', title: 'Horror & Suspense'),
+    (category: 'war_history', title: 'War & Historical'),
     (category: 'top_rated_tv', title: 'Top Rated TV'),
+    (category: 'classic_2000s', title: '2000s Classics'),
+    (category: 'classic_90s', title: '90s Essentials'),
+    (category: 'indie_gems', title: 'Hidden Indie Gems'),
     (category: 'family_favorites', title: 'Family Favorites'),
     (category: 'documentaries', title: 'Documentaries'),
   ];
@@ -159,6 +181,22 @@ class _HomeScreenState extends State<HomeScreen> {
       };
       _runAfterIntro(_handleStartupPrompts);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final settings = Provider.of<SettingsService>(context);
+    final showIntimate = settings.showIntimateContent;
+    if (_lastShowIntimate != null && _lastShowIntimate != showIntimate) {
+      _lastShowIntimate = showIntimate;
+      _api.setIncludeIntimateContent(showIntimate);
+      _loadTrending();
+      _seedInitialDiscoveryShelves();
+    } else {
+      _lastShowIntimate ??= showIntimate;
+      _api.setIncludeIntimateContent(showIntimate);
+    }
   }
 
   void _runAfterIntro(VoidCallback action) {
@@ -276,55 +314,164 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  List<({String category, String title})> _buildDynamicCategoryPool() {
+    const movieGenres = [
+      (id: '28', label: 'Action'),
+      (id: '53', label: 'Thriller'),
+      (id: '27', label: 'Horror'),
+      (id: '878', label: 'Sci-Fi'),
+      (id: '14', label: 'Fantasy'),
+      (id: '35', label: 'Comedy'),
+      (id: '80', label: 'Crime'),
+      (id: '10749', label: 'Romance'),
+      (id: '9648', label: 'Mystery'),
+      (id: '18', label: 'Drama'),
+      (id: '12', label: 'Adventure'),
+    ];
+    const tvGenres = [
+      (id: '18', label: 'Drama Series'),
+      (id: '9648', label: 'Mystery Series'),
+      (id: '10759', label: 'Action Series'),
+      (id: '10765', label: 'Sci-Fi Series'),
+      (id: '80', label: 'Crime Series'),
+      (id: '35', label: 'Comedy Series'),
+    ];
+    const regions = [
+      (code: 'any', label: ''),
+      (code: 'US', label: 'Hollywood'),
+      (code: 'KR', label: 'Korean'),
+      (code: 'JP', label: 'Japanese'),
+      (code: 'PH', label: 'Filipino'),
+      (code: 'GB', label: 'British'),
+      (code: 'TH', label: 'Thai'),
+    ];
+    const decades = [
+      (code: 'any', label: ''),
+      (code: '2020s', label: '2020s'),
+      (code: '2010s', label: '2010s'),
+      (code: '2000s', label: '2000s'),
+    ];
+    const sorts = [
+      (code: 'pop', label: 'Popular'),
+      (code: 'top', label: 'Top Rated'),
+    ];
+
+    final pool = <({String category, String title})>[];
+    for (final g in movieGenres) {
+      for (final r in regions) {
+        for (final d in decades) {
+          for (final s in sorts) {
+            final parts = <String>[
+              if (s.code == 'top') 'Top Rated',
+              if (d.label.isNotEmpty) d.label,
+              if (r.label.isNotEmpty) r.label,
+              g.label,
+              if (r.label.isEmpty && s.code == 'pop') 'Movies',
+            ];
+            pool.add((
+              category: 'dyn_movie_${g.id}_${r.code}_${d.code}_${s.code}',
+              title: parts.join(' '),
+            ));
+          }
+        }
+      }
+    }
+    for (final g in tvGenres) {
+      for (final r in regions) {
+        for (final d in decades.take(3)) {
+          final parts = <String>[
+            if (d.label.isNotEmpty) d.label,
+            if (r.label.isNotEmpty) r.label,
+            g.label,
+          ];
+          pool.add((
+            category: 'dyn_tv_${g.id}_${r.code}_${d.code}_pop',
+            title: parts.join(' '),
+          ));
+        }
+      }
+    }
+    pool.shuffle(_rng);
+    return pool;
+  }
+
+  ({({String category, String title}) desc, int page, String shelfKey}) _nextDiscoveryDescriptor() {
+    if (_nextShelfCursor < _categoryCatalog.length) {
+      final desc = _categoryCatalog[_nextShelfCursor];
+      _nextShelfCursor++;
+      return (desc: desc, page: 1, shelfKey: '${desc.category}_1');
+    }
+
+    _shuffledDynPool ??= _buildDynamicCategoryPool();
+    final pool = _shuffledDynPool!;
+    for (int tries = 0; tries < pool.length * 2; tries++) {
+      final idx = _dynPoolCursor % pool.length;
+      final cycle = _dynPoolCursor ~/ pool.length;
+      _dynPoolCursor++;
+      final base = pool[idx];
+      final page = (cycle % 4) + 1;
+      final key = '${base.category}_$page';
+      if (!_usedDynamicKeys.contains(key)) {
+        _usedDynamicKeys.add(key);
+        final title = page > 1 ? '${base.title} • More' : base.title;
+        return (desc: (category: base.category, title: title), page: page, shelfKey: key);
+      }
+    }
+    final fallbackIdx = _nextShelfCursor % _categoryCatalog.length;
+    final page = (_nextShelfCursor ~/ _categoryCatalog.length) + 1;
+    _nextShelfCursor++;
+    final d = _categoryCatalog[fallbackIdx];
+    return (
+      desc: (category: d.category, title: '${d.title} • Page $page'),
+      page: page,
+      shelfKey: '${d.category}_$page',
+    );
+  }
+
   Future<void> _seedInitialDiscoveryShelves() async {
     if (_isLoadingNextShelf) return;
     setState(() {
       _isLoadingNextShelf = true;
       _discoveryShelves.clear();
       _nextShelfCursor = 0;
-      _consecutiveEmptyShelves = 0;
+      _dynPoolCursor = 0;
+      _usedDynamicKeys.clear();
     });
 
     const initialCount = 4;
-    final descs = List.generate(initialCount, (i) {
-      final idx = i % _categoryCatalog.length;
-      final page = (i ~/ _categoryCatalog.length) + 1;
-      return (desc: _categoryCatalog[idx], page: page);
-    });
-    _nextShelfCursor = initialCount;
+    final descs = List.generate(initialCount, (_) => _nextDiscoveryDescriptor());
 
     try {
       final batches = await Future.wait(
         descs.map((d) => _api.getDiscoverCategory(d.desc.category, page: d.page)),
       );
       if (!mounted) return;
-      int emptyRun = 0;
+      bool addedAny = false;
       setState(() {
         for (int i = 0; i < descs.length; i++) {
           final batch = batches[i];
-          if (batch.isEmpty) {
-            emptyRun++;
-          } else {
-            emptyRun = 0;
+          if (batch.isNotEmpty) {
+            addedAny = true;
             _discoveryShelves.add((
-              title: descs[i].page > 1 ? '${descs[i].desc.title} • More' : descs[i].desc.title,
+              title: descs[i].desc.title,
               category: descs[i].desc.category,
               page: descs[i].page,
               items: batch,
             ));
           }
         }
-        _consecutiveEmptyShelves = emptyRun;
         _isLoadingNextShelf = false;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+      if (addedAny) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+      }
     } catch (_) {
       if (mounted) setState(() => _isLoadingNextShelf = false);
     }
   }
 
   void _ensureScrollableViewportFilled() {
-    if (!mounted || _isLoadingNextShelf || _consecutiveEmptyShelves >= 3) return;
+    if (!mounted || _isLoadingNextShelf) return;
     if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) {
       return;
     }
@@ -336,32 +483,29 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadNextDiscoveryShelf() async {
-    if (_isLoadingNextShelf || _consecutiveEmptyShelves >= 3) return;
+    if (_isLoadingNextShelf) return;
     setState(() => _isLoadingNextShelf = true);
 
-    final desc = _categoryCatalog[_nextShelfCursor % _categoryCatalog.length];
-    final page = (_nextShelfCursor ~/ _categoryCatalog.length) + 1;
-    _nextShelfCursor++;
-
     try {
-      final batch = await _api.getDiscoverCategory(desc.category, page: page);
-      if (!mounted) return;
-      if (batch.isEmpty) {
-        _consecutiveEmptyShelves++;
-        setState(() => _isLoadingNextShelf = false);
-        return;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        final next = _nextDiscoveryDescriptor();
+        final batch = await _api.getDiscoverCategory(next.desc.category, page: next.page);
+        if (!mounted) return;
+        if (batch.isNotEmpty) {
+          setState(() {
+            _discoveryShelves.add((
+              title: next.desc.title,
+              category: next.desc.category,
+              page: next.page,
+              items: batch,
+            ));
+            _isLoadingNextShelf = false;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+          return;
+        }
       }
-      _consecutiveEmptyShelves = 0;
-      setState(() {
-        _discoveryShelves.add((
-          title: page > 1 ? '${desc.title} • More' : desc.title,
-          category: desc.category,
-          page: page,
-          items: batch,
-        ));
-        _isLoadingNextShelf = false;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+      if (mounted) setState(() => _isLoadingNextShelf = false);
     } catch (_) {
       if (mounted) setState(() => _isLoadingNextShelf = false);
     }
@@ -1701,24 +1845,61 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _wrapFrostedSurface({
+    required Widget child,
+    required double radius,
+    required bool isGlass,
+    required bool isFrosted,
+    bool blurBackdrop = true,
+  }) {
+    if (isGlass) {
+      return LiquidGlassCard(
+        borderRadius: radius,
+        blurBackdrop: blurBackdrop,
+        includeShadow: false,
+        child: child,
+      );
+    }
+    if (isFrosted) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
+          child: child,
+        ),
+      );
+    }
+    return child;
+  }
+
   Widget _buildCategoryChip(int index, String label, {bool isPinned = false}) {
     final isSelected = _selectedFilter == index;
     final palette = AppColors.of(context);
-    final isGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
 
     final innerLabel = Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
         color: isSelected
-            ? AppColors.accent.withValues(alpha: isGlass ? 0.72 : 1.0)
+            ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
             : (isGlass
                 ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
-                : palette.surfaceElevated),
+                : (isFrosted
+                    ? (palette.isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.white.withValues(alpha: 0.56))
+                    : palette.surfaceElevated)),
         borderRadius: BorderRadius.circular(18),
         border: isGlass
             ? null
             : Border.all(
-                color: isSelected ? AppColors.accent : palette.surfaceBorder,
+                color: isSelected
+                    ? AppColors.accentBright.withValues(alpha: 0.75)
+                    : (isFrosted
+                        ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
+                        : palette.surfaceBorder),
               ),
       ),
       child: Center(
@@ -1728,7 +1909,7 @@ class _HomeScreenState extends State<HomeScreen> {
             color: isSelected ? Colors.white : palette.textPrimary,
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-            shadows: (isGlass && palette.isDark) ? AppColors.frostedTextShadows : null,
+            shadows: ((isGlass || isFrosted) && palette.isDark) ? AppColors.frostedTextShadows : null,
           ),
         ),
       ),
@@ -1736,20 +1917,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return AnimatedPressable(
       onTap: () => _selectFilter(index),
-      child: isGlass
-          ? LiquidGlassCard(
-              borderRadius: 18,
-              blurBackdrop: isPinned,
-              includeShadow: false,
-              child: innerLabel,
-            )
-          : innerLabel,
+      child: _wrapFrostedSurface(
+        radius: 18,
+        isGlass: isGlass,
+        isFrosted: isFrosted,
+        blurBackdrop: isPinned || isFrosted,
+        child: innerLabel,
+      ),
     );
   }
 
   Widget _buildFilterBarContent(BuildContext context, bool isMobile, {required bool isPinned}) {
     final palette = AppColors.of(context);
-    final isGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final styleMode = resolveAppSurfaceStyle(context);
+    final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
+    final isFrosted = styleMode == UiSurfaceStyle.frosted;
     final hasActiveFilter = _selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0;
 
     Widget wrapBatch(Widget child) => isGlass
@@ -1757,38 +1939,56 @@ class _HomeScreenState extends State<HomeScreen> {
         : child;
 
     if (isMobile) {
-      final pillChild = OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          backgroundColor: isGlass
-              ? (hasActiveFilter
-                  ? AppColors.accent.withValues(alpha: 0.48)
-                  : Colors.transparent)
-              : (hasActiveFilter
-                  ? AppColors.accent.withValues(alpha: 0.15)
-                  : palette.surfaceElevated),
-          foregroundColor: hasActiveFilter
-              ? (isGlass ? Colors.white : AppColors.accentBright)
-              : palette.textPrimary,
-          side: BorderSide(
-            color: isGlass
-                ? Colors.white.withValues(alpha: 0.22)
-                : (hasActiveFilter ? AppColors.accentMid : palette.surfaceBorder),
-          ),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      final pillChild = InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: _showMobileFiltersSheet,
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: hasActiveFilter
+                ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.72 : 0.22)
+                : (isGlass
+                    ? Colors.transparent
+                    : (isFrosted
+                        ? (palette.isDark
+                            ? Colors.white.withValues(alpha: 0.11)
+                            : Colors.white.withValues(alpha: 0.56))
+                        : palette.surfaceElevated)),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isGlass
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : (hasActiveFilter
+                      ? AppColors.accentBright.withValues(alpha: 0.72)
+                      : (isFrosted
+                          ? Colors.white.withValues(alpha: palette.isDark ? 0.22 : 0.78)
+                          : palette.surfaceBorder)),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.tune_rounded,
+                size: 15,
+                color: hasActiveFilter
+                    ? ((isGlass || isFrosted) ? Colors.white : AppColors.accentBright)
+                    : palette.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                hasActiveFilter ? "Filters • Active" : "Filters",
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: hasActiveFilter
+                      ? ((isGlass || isFrosted) ? Colors.white : AppColors.accentBright)
+                      : palette.textPrimary,
+                ),
+              ),
+            ],
+          ),
         ),
-        icon: Icon(
-          Icons.tune_rounded,
-          size: 15,
-          color: hasActiveFilter
-              ? (isGlass ? Colors.white : AppColors.accentBright)
-              : palette.textSecondary,
-        ),
-        label: Text(
-          hasActiveFilter ? "Filters • Active" : "Filters",
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-        ),
-        onPressed: _showMobileFiltersSheet,
       );
 
       return Padding(
@@ -1821,14 +2021,13 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            isGlass && isPinned
-                ? LiquidGlassCard(
-                    borderRadius: 20,
-                    blurBackdrop: true,
-                    includeShadow: false,
-                    child: pillChild,
-                  )
-                : pillChild,
+            _wrapFrostedSurface(
+              radius: 20,
+              isGlass: isGlass && isPinned,
+              isFrosted: isFrosted,
+              blurBackdrop: true,
+              child: pillChild,
+            ),
           ],
         ),
       );
@@ -1860,15 +2059,23 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
                         color: isSel
-                            ? AppColors.accent.withValues(alpha: isGlass ? 0.72 : 1.0)
+                            ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
                             : (isGlass
                                 ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
-                                : palette.surfaceElevated),
+                                : (isFrosted
+                                    ? (palette.isDark
+                                        ? Colors.white.withValues(alpha: 0.10)
+                                        : Colors.white.withValues(alpha: 0.56))
+                                    : palette.surfaceElevated)),
                         borderRadius: BorderRadius.circular(AppRadii.pill),
                         border: isGlass
                             ? null
                             : Border.all(
-                                color: isSel ? AppColors.accent : palette.surfaceBorder,
+                                color: isSel
+                                    ? AppColors.accentBright.withValues(alpha: 0.75)
+                                    : (isFrosted
+                                        ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
+                                        : palette.surfaceBorder),
                               ),
                       ),
                       child: Center(
@@ -1878,7 +2085,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             color: isSel ? Colors.white : palette.textPrimary,
                             fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
                             fontSize: 11.5,
-                            shadows: (isGlass && palette.isDark) ? AppColors.frostedTextShadows : null,
+                            shadows: ((isGlass || isFrosted) && palette.isDark) ? AppColors.frostedTextShadows : null,
                           ),
                         ),
                       ),
@@ -1895,14 +2102,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             });
                           }
                         },
-                        child: isGlass
-                            ? LiquidGlassCard(
-                                borderRadius: 18,
-                                blurBackdrop: isPinned,
-                                includeShadow: false,
-                                child: chipInner,
-                              )
-                            : chipInner,
+                        child: _wrapFrostedSurface(
+                          radius: 18,
+                          isGlass: isGlass,
+                          isFrosted: isFrosted,
+                          blurBackdrop: isPinned || isFrosted,
+                          child: chipInner,
+                        ),
                       ),
                     );
                   }).toList(),
@@ -1970,10 +2176,10 @@ class _HomeScreenState extends State<HomeScreen> {
             Positioned.fill(
               child: ProgressiveBlurScrollRegion(
                 topExtent: _isFilterBarPinned
-                    ? topPad + kToolbarHeight + 104
-                    : topPad + kToolbarHeight + 56,
-                sigma: 18.0,
-                edgeIntensity: 0.085,
+                    ? topPad + kToolbarHeight + 62
+                    : topPad + kToolbarHeight + 8,
+                sigma: 28.0,
+                edgeIntensity: 0.16,
                 child: RefreshIndicator(
                   color: AppColors.accentBright,
                   backgroundColor: palette.surfaceElevated,
@@ -1988,7 +2194,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
                       SliverToBoxAdapter(
-                        child: SizedBox(height: topPad + kToolbarHeight + 14),
+                        child: SizedBox(height: topPad + kToolbarHeight + 22),
                       ),
                   // Row 1: Top Popular Today Auto-Cycling Carousel
                   if (_items.isNotEmpty)
@@ -2202,10 +2408,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
             if (_isFilterBarPinned)
               Positioned(
-                top: topPad + kToolbarHeight + 2,
+                top: topPad + kToolbarHeight,
                 left: 0,
                 right: 0,
-                child: _buildFilterBarContent(context, isMobile, isPinned: true),
+                child: ClipRect(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: palette.background.withValues(alpha: palette.isDark ? 0.74 : 0.80),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: Colors.white.withValues(alpha: palette.isDark ? 0.08 : 0.42),
+                            width: 0.6,
+                          ),
+                        ),
+                      ),
+                      child: _buildFilterBarContent(context, isMobile, isPinned: true),
+                    ),
+                  ),
+                ),
               ),
 
             Positioned(
@@ -2738,7 +2960,9 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   late final PageController _pageController;
   late final AnimationController _progressController;
   int _currentPage = 0;
-  bool _isInteracting = false;
+  bool _isPointerDown = false;
+  bool _isScrolling = false;
+  Timer? _restartDebounce;
 
   @override
   void initState() {
@@ -2761,7 +2985,7 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   void didUpdateWidget(covariant _PopularCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.items.length > 1) {
-      if (!_isInteracting && !_progressController.isAnimating) {
+      if (!_isPointerDown && !_isScrolling && !_progressController.isAnimating) {
         _progressController.forward(from: 0.0);
       }
     } else {
@@ -2770,7 +2994,7 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   }
 
   void _advanceToNextPage() {
-    if (!mounted || widget.items.length <= 1 || !_pageController.hasClients || _isInteracting) {
+    if (!mounted || widget.items.length <= 1 || !_pageController.hasClients || _isPointerDown || _isScrolling) {
       return;
     }
     final next = (_currentPage + 1) % widget.items.length;
@@ -2783,19 +3007,23 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   }
 
   void _pauseAndResetProgress() {
-    _isInteracting = true;
+    _restartDebounce?.cancel();
     _progressController.stop();
     _progressController.value = 0.0;
   }
 
-  void _restartProgress() {
-    _isInteracting = false;
-    if (!mounted || widget.items.length <= 1) return;
-    _progressController.forward(from: 0.0);
+  void _scheduleSingleRestart() {
+    _restartDebounce?.cancel();
+    if (!mounted || widget.items.length <= 1 || _isPointerDown || _isScrolling) return;
+    _restartDebounce = Timer(const Duration(milliseconds: 55), () {
+      if (!mounted || widget.items.length <= 1 || _isPointerDown || _isScrolling) return;
+      _progressController.forward(from: 0.0);
+    });
   }
 
   @override
   void dispose() {
+    _restartDebounce?.cancel();
     _progressController.dispose();
     _pageController.dispose();
     super.dispose();
@@ -2820,15 +3048,32 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
           height: widget.height,
           child: Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => _pauseAndResetProgress(),
-            onPointerUp: (_) => _restartProgress(),
-            onPointerCancel: (_) => _restartProgress(),
+            onPointerDown: (_) {
+              _isPointerDown = true;
+              _pauseAndResetProgress();
+            },
+            onPointerUp: (_) {
+              _isPointerDown = false;
+              if (!_isScrolling) {
+                _scheduleSingleRestart();
+              }
+            },
+            onPointerCancel: (_) {
+              _isPointerDown = false;
+              if (!_isScrolling) {
+                _scheduleSingleRestart();
+              }
+            },
             child: NotificationListener<ScrollNotification>(
               onNotification: (notification) {
-                if (notification is ScrollStartNotification && notification.dragDetails != null) {
+                if (notification is ScrollStartNotification) {
+                  _isScrolling = true;
                   _pauseAndResetProgress();
                 } else if (notification is ScrollEndNotification) {
-                  _restartProgress();
+                  _isScrolling = false;
+                  if (!_isPointerDown) {
+                    _scheduleSingleRestart();
+                  }
                 }
                 return false;
               },
@@ -2837,9 +3082,6 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                 itemCount: widget.items.length,
                 onPageChanged: (idx) {
                   setState(() => _currentPage = idx);
-                  if (!_isInteracting) {
-                    _progressController.forward(from: 0.0);
-                  }
                 },
                 itemBuilder: (ctx, idx) {
                   final item = widget.items[idx];
@@ -2851,7 +3093,7 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                     padding: const EdgeInsets.symmetric(horizontal: 5),
                     child: GestureDetector(
                       onTap: () {
-                        _restartProgress();
+                        _scheduleSingleRestart();
                         MediaOverviewModal.show(context, item);
                       },
                       child: Container(
@@ -2969,12 +3211,13 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
                       if (!_pageController.hasClients) return;
+                      _pauseAndResetProgress();
                       _pageController.animateToPage(
                         idx,
                         duration: const Duration(milliseconds: 520),
                         curve: AppMotion.easeOut,
                       );
-                      _restartProgress();
+                      _scheduleSingleRestart();
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),

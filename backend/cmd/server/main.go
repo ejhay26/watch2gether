@@ -171,9 +171,9 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.62",
-			"build_number":   62,
-			"release_notes":  "Rebranded to JakiFlix with deepened 60-30-10 dark magenta monochrome UI; fixed Audio Boost (100%-250%) and Android hardware AudioFX equalizer/virtualizer without libmpv filter muting or source-switch loops; accurate TMDB year & original title matching (Obsession 2026, Ang Probinsyano) with non-Indian native audio defaults; fitted card borders, restored History cover art, oval nav pills & Experimental Liquid Glass label; fixed portrait PiP resume/overlay dismissal and smooth OS-fullscreen exit during desktop detach.",
+			"version":        "1.1.63",
+			"build_number":   63,
+			"release_notes":  "Restored search ranking for Obsession (2026) and Ang Probinsyano; default Content & Safety toggle hiding Vivamax/intimate films while keeping 18+ horror & action; native multi-quality HLS tracks with active checkmarks and no-op same-tap; Audio tab Apple subpages; real Stremio + Wyzie subtitle loading with instant cue refresh, 30px default size, and C keybind; desktop bottom volume bar; pinch-zoom detent snaps (1.0x, Fit Screen, 1.5x); faint translucent dark-mode frosted nav highlight, tuned header blur, slide-out Volume HUD, capsule mini-player, frosted filter pills, fixed carousel timer reset, and endless dynamic Home categories.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",
 			"windows_setup":  "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-windows-x64-setup.exe",

@@ -137,3 +137,22 @@ func TestLiveActionNeverFallsBackToHiAnime(t *testing.T) {
 		t.Fatalf("expected isLikelyAnime=true for Kuroko's Basketball animated movie")
 	}
 }
+
+func TestRankSearchResults_Obsession2026AndAngProbinsyano(t *testing.T) {
+	obsRanked := rankSearchResults("the obsession movie 2026", []MediaItem{
+		{ID: "tmdb-movie-1", Title: "Obsession", Year: "2019", Poster: "p"},
+		{ID: "tmdb-movie-2", Title: "The Obsession", Year: "2020", Poster: "p"},
+		{ID: "tmdb-movie-1339713", Title: "Obsession", Year: "2026", Poster: "p"},
+	})
+	if len(obsRanked) != 3 || obsRanked[0].ID != "tmdb-movie-1339713" {
+		t.Fatalf("expected Obsession 2026 first, got %+v", obsRanked)
+	}
+
+	apRanked := rankSearchResults("Ang Probinsyano", []MediaItem{
+		{ID: "movie-other-1", Title: "Brothers", OriginalTitle: "Brothers", Year: "2009", Poster: "p"},
+		{ID: "tmdb-tv-66515", Title: "Brothers", OriginalTitle: "Ang Probinsyano", Year: "2015", Type: "tv", Poster: "p"},
+	})
+	if len(apRanked) != 2 || apRanked[0].ID != "tmdb-tv-66515" {
+		t.Fatalf("expected Ang Probinsyano (tmdb-tv-66515) ranked #1 via OriginalTitle, got %+v", apRanked)
+	}
+}

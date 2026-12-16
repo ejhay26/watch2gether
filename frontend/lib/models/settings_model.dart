@@ -55,6 +55,7 @@ class UserSettingsModel {
   final double trebleGainDb;
   final String surroundMode;
   final double surroundStrength;
+  final bool showIntimateContent;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -66,7 +67,7 @@ class UserSettingsModel {
     this.seekDurationSeconds = 10,
     this.autoHideControlsSeconds = 3.5,
     this.autoPlayNextEpisode = true,
-    this.subtitleFontSize = 24.0,
+    this.subtitleFontSize = 30.0,
     this.subtitleTextColor = 0xFFFFFFFF,
     this.subtitleBackgroundOpacity = 0.5,
     this.subtitleBottomPadding = 24.0,
@@ -88,6 +89,7 @@ class UserSettingsModel {
     this.trebleGainDb = 0.0,
     this.surroundMode = 'off',
     this.surroundStrength = 0.5,
+    this.showIntimateContent = false,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -112,7 +114,7 @@ class UserSettingsModel {
       seekDurationSeconds: json['seek_duration_seconds'] as int? ?? 10,
       autoHideControlsSeconds: (json['auto_hide_controls_seconds'] as num?)?.toDouble() ?? 3.5,
       autoPlayNextEpisode: json['auto_play_next_episode'] as bool? ?? true,
-      subtitleFontSize: (json['subtitle_font_size'] as num?)?.toDouble() ?? 24.0,
+      subtitleFontSize: (json['subtitle_font_size'] as num?)?.toDouble() ?? 30.0,
       subtitleTextColor: json['subtitle_text_color'] as int? ?? 0xFFFFFFFF,
       subtitleBackgroundOpacity: (json['subtitle_background_opacity'] as num?)?.toDouble() ?? 0.5,
       subtitleBottomPadding: (json['subtitle_bottom_padding'] as num?)?.toDouble() ?? 24.0,
@@ -134,6 +136,7 @@ class UserSettingsModel {
       trebleGainDb: ((json['treble_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
       surroundMode: (json['surround_mode'] as String?) ?? 'off',
       surroundStrength: ((json['surround_strength'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0),
+      showIntimateContent: json['show_intimate_content'] as bool? ?? false,
     );
   }
 
@@ -170,6 +173,7 @@ class UserSettingsModel {
       'treble_gain_db': trebleGainDb,
       'surround_mode': surroundMode,
       'surround_strength': surroundStrength,
+      'show_intimate_content': showIntimateContent,
     };
   }
 
@@ -205,6 +209,7 @@ class UserSettingsModel {
     double? trebleGainDb,
     String? surroundMode,
     double? surroundStrength,
+    bool? showIntimateContent,
   }) {
     final nextStyle = surfaceStyle ??
         (liquidGlass != null
@@ -243,6 +248,7 @@ class UserSettingsModel {
       trebleGainDb: (trebleGainDb ?? this.trebleGainDb).clamp(-12.0, 12.0),
       surroundMode: surroundMode ?? this.surroundMode,
       surroundStrength: (surroundStrength ?? this.surroundStrength).clamp(0.0, 1.0),
+      showIntimateContent: showIntimateContent ?? this.showIntimateContent,
     );
   }
 }

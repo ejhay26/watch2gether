@@ -197,24 +197,19 @@ class _VolumeHudPresenterState extends State<_VolumeHudPresenter> {
     );
 
     final bool shown = svc.isVisible && _entered;
-    final Widget animatedBar = AnimatedOpacity(
-      opacity: shown ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOut,
-      child: AnimatedSlide(
-        offset: shown ? Offset.zero : const Offset(1.9, 0.0),
-        duration: const Duration(milliseconds: 520),
-        curve: shown ? Curves.easeOutCubic : Curves.easeInCubic,
-        onEnd: () {
-          if (mounted && !widget.service.isVisible && _mounted) {
-            setState(() {
-              _mounted = false;
-              _entered = false;
-            });
-          }
-        },
-        child: barBody,
-      ),
+    final Widget animatedBar = AnimatedSlide(
+      offset: shown ? Offset.zero : const Offset(2.6, 0.0),
+      duration: Duration(milliseconds: shown ? 380 : 340),
+      curve: shown ? const Cubic(0.22, 1.0, 0.36, 1.0) : Curves.easeInCubic,
+      onEnd: () {
+        if (mounted && !widget.service.isVisible && _mounted) {
+          setState(() {
+            _mounted = false;
+            _entered = false;
+          });
+        }
+      },
+      child: barBody,
     );
 
     final Widget positionedHud = svc.isVirtualLandscape

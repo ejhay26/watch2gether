@@ -79,7 +79,49 @@ func (m *Manager) GetAnimeEngine() *anime.AnimeEngine {
 }
 
 
-var yearRegex = regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
+var (
+	yearRegex          = regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
+	queryNoiseRegex    = regexp.MustCompile(`(?i)\b(?:movies?|films?|series|tv\s+shows?|shows?)\b`)
+	leadingArticleExpr = regexp.MustCompile(`(?i)^(?:the|a|an)\s+`)
+)
+
+func scoreCandidateTitle(candidateLower, fuzzyCandidate, cleanQuery, strippedQuery, fuzzyQuery, fuzzyStripped string, significantWords []string) (float64, int) {
+	if candidateLower == "" {
+		return 0, 0
+	}
+	candStripped := strings.TrimSpace(leadingArticleExpr.ReplaceAllString(candidateLower, ""))
+	score := 0.0
+
+	if candidateLower == cleanQuery ||
+		(strippedQuery != "" && (candidateLower == strippedQuery || candStripped == strippedQuery)) ||
+		(fuzzyQuery != "" && fuzzyCandidate == fuzzyQuery) ||
+		(fuzzyStripped != "" && fuzzyCandidate == fuzzyStripped) {
+		score += 1000
+	} else if strings.HasPrefix(candidateLower, cleanQuery) ||
+		(strippedQuery != "" && (strings.HasPrefix(candidateLower, strippedQuery) || strings.HasPrefix(candStripped, strippedQuery))) ||
+		(fuzzyQuery != "" && strings.HasPrefix(fuzzyCandidate, fuzzyQuery)) {
+		score += 500
+	} else if strings.Contains(candidateLower, cleanQuery) ||
+		(strippedQuery != "" && strings.Contains(candidateLower, strippedQuery)) ||
+		(fuzzyQuery != "" && strings.Contains(fuzzyCandidate, fuzzyQuery)) {
+		score += 300
+	}
+
+	matchedWords := 0
+	for _, w := range significantWords {
+		fw := model.CleanForFuzzyMatch(w)
+		if strings.Contains(candidateLower, w) || (fw != "" && strings.Contains(fuzzyCandidate, fw)) {
+			matchedWords++
+			score += 80
+		} else {
+			score -= 60
+		}
+	}
+	if len(significantWords) > 0 && matchedWords == len(significantWords) {
+		score += 200
+	}
+	return score, matchedWords
+}
 
 func rankSearchResults(rawQuery string, items []MediaItem) []MediaItem {
 	queryLower := strings.ToLower(strings.TrimSpace(rawQuery))
@@ -92,6 +134,11 @@ func rankSearchResults(rawQuery string, items []MediaItem) []MediaItem {
 	if yearMatch != "" {
 		cleanQuery = strings.TrimSpace(yearRegex.ReplaceAllString(cleanQuery, ""))
 	}
+	noNoise := strings.TrimSpace(strings.Join(strings.Fields(queryNoiseRegex.ReplaceAllString(cleanQuery, " ")), " "))
+	if noNoise != "" {
+		cleanQuery = noNoise
+	}
+	strippedQuery := strings.TrimSpace(leadingArticleExpr.ReplaceAllString(cleanQuery, ""))
 
 	rawWords := strings.Fields(cleanQuery)
 	stopWords := map[string]bool{"a": true, "an": true, "the": true, "of": true, "in": true, "on": true, "and": true, "to": true}
@@ -107,6 +154,10 @@ func rankSearchResults(rawQuery string, items []MediaItem) []MediaItem {
 	}
 
 	isExplicitAnimeQuery := strings.Contains(queryLower, "anime") || strings.Contains(queryLower, "manga")
+	fuzzyQuery := model.CleanForFuzzyMatch(cleanQuery)
+	fuzzyStripped := model.CleanForFuzzyMatch(strippedQuery)
+
+	targetYearInt, _ := strconv.Atoi(yearMatch)
 
 	type scoredItem struct {
 		item  MediaItem
@@ -117,56 +168,46 @@ func rankSearchResults(rawQuery string, items []MediaItem) []MediaItem {
 	for i, it := range items {
 		titleLower := strings.ToLower(strings.TrimSpace(it.Title))
 		fuzzyTitle := model.CleanForFuzzyMatch(it.Title)
-		fuzzyQuery := model.CleanForFuzzyMatch(cleanQuery)
-		score := 0.0
+		origLower := strings.ToLower(strings.TrimSpace(it.OriginalTitle))
+		fuzzyOrig := model.CleanForFuzzyMatch(it.OriginalTitle)
 
-		// 1. Exact title match or normalized match (handles "T.I.T.L.E." vs "title")
-		if titleLower == queryLower || (cleanQuery != "" && titleLower == cleanQuery) || (fuzzyQuery != "" && fuzzyTitle == fuzzyQuery) {
-			score += 1000
-		} else if (cleanQuery != "" && strings.HasPrefix(titleLower, cleanQuery)) || (fuzzyQuery != "" && strings.HasPrefix(fuzzyTitle, fuzzyQuery)) {
-			score += 500
-		} else if (cleanQuery != "" && strings.Contains(titleLower, cleanQuery)) || (fuzzyQuery != "" && strings.Contains(fuzzyTitle, fuzzyQuery)) {
-			score += 300
-		}
+		primaryScore, primaryMatched := scoreCandidateTitle(titleLower, fuzzyTitle, cleanQuery, strippedQuery, fuzzyQuery, fuzzyStripped, significantWords)
+		score := primaryScore
+		matchedWords := primaryMatched
 
-		// 2. Word matching
-		matchedWords := 0
-		for _, w := range significantWords {
-			fw := model.CleanForFuzzyMatch(w)
-			if strings.Contains(titleLower, w) || (fw != "" && strings.Contains(fuzzyTitle, fw)) {
-				matchedWords++
-				score += 80
-			} else {
-				score -= 60
+		if origLower != "" && origLower != titleLower {
+			origScore, origMatched := scoreCandidateTitle(origLower, fuzzyOrig, cleanQuery, strippedQuery, fuzzyQuery, fuzzyStripped, significantWords)
+			if origScore > score {
+				score = origScore
+				matchedWords = origMatched
 			}
 		}
-		if len(significantWords) > 0 && matchedWords == len(significantWords) {
-			score += 200 // All query words found in title
-		}
 
-		// 3. Year match
+		// Year match (with small tolerance for adjacent festival/wide release years)
 		if yearMatch != "" {
 			if it.Year == yearMatch {
-				score += 600 // Massive boost for exact year match
+				score += 650
+			} else if itemYr, err := strconv.Atoi(it.Year); err == nil && targetYearInt > 0 && (itemYr == targetYearInt-1 || itemYr == targetYearInt+1) {
+				score += 120
 			} else if it.Year != "" {
-				score -= 150
+				score -= 200
 			}
 		}
 
-		// 4. Source / Anime tuning
+		// Source / Anime tuning
 		isAnime := strings.HasPrefix(it.ID, "anime-")
 		if !isExplicitAnimeQuery {
 			if !isAnime {
-				score += 150 // Boost catalog / mainstream films
-			} else {
-				// Penalize anime if it does not match all significant words
-				if matchedWords < len(significantWords) {
-					score -= 300
-				}
+				score += 150
+			} else if matchedWords < len(significantWords) {
+				score -= 300
 			}
 		}
 
-		// 5. Popularity/Overview bonus
+		// Canonical TMDB & rich metadata bonus
+		if strings.HasPrefix(it.ID, "tmdb-") {
+			score += 40
+		}
 		if it.Poster != "" {
 			score += 20
 		}
@@ -189,6 +230,10 @@ func rankSearchResults(rawQuery string, items []MediaItem) []MediaItem {
 }
 
 func (m *Manager) Search(query string) ([]MediaItem, error) {
+	return m.SearchWithOptions(query, false)
+}
+
+func (m *Manager) SearchWithOptions(query string, includeIntimate bool) ([]MediaItem, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 
@@ -211,7 +256,7 @@ func (m *Manager) Search(query string) ([]MediaItem, error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		results, err := m.catalogEngine.Search(ctx, query)
+		results, err := m.catalogEngine.SearchWithOptions(ctx, query, includeIntimate)
 		if err == nil {
 			for _, it := range results {
 				addItem(it)
@@ -247,7 +292,7 @@ func (m *Manager) Search(query string) ([]MediaItem, error) {
 		}()
 	}
 
-		// 4. Search FlixHQ if configured
+	// 4. Search FlixHQ if configured
 	if m.flixhq != nil {
 		wg.Add(1)
 		go func() {
@@ -261,8 +306,6 @@ func (m *Manager) Search(query string) ([]MediaItem, error) {
 		}()
 	}
 
-	// Wait with grace period
-
 	doneCh := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -274,10 +317,15 @@ func (m *Manager) Search(query string) ([]MediaItem, error) {
 	case <-time.After(5 * time.Second):
 	}
 
-	return rankSearchResults(query, combined), nil
+	filtered := catalog.FilterIntimateItems(combined, includeIntimate)
+	return rankSearchResults(query, filtered), nil
 }
 
 func (m *Manager) GetTrending() ([]MediaItem, error) {
+	return m.GetTrendingWithOptions(false)
+}
+
+func (m *Manager) GetTrendingWithOptions(includeIntimate bool) ([]MediaItem, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 
@@ -293,7 +341,7 @@ func (m *Manager) GetTrending() ([]MediaItem, error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		results, err := m.catalogEngine.GetTrending(ctx)
+		results, err := m.catalogEngine.GetTrendingWithOptions(ctx, includeIntimate)
 		if err == nil {
 			mu.Lock()
 			for _, it := range results {
@@ -399,7 +447,7 @@ func (m *Manager) GetTrending() ([]MediaItem, error) {
 	combined = append(combined, animeItems...)
 	combined = append(combined, demoItems...)
 
-	return combined, nil
+	return catalog.FilterIntimateItems(combined, includeIntimate), nil
 }
 
 func (m *Manager) GetDetails(id string) (*MediaDetails, error) {
@@ -437,19 +485,34 @@ func (m *Manager) GetEpisodes(id string, season int) ([]Episode, error) {
 }
 
 func (m *Manager) GetRecommendations(id string) ([]MediaItem, error) {
+	return m.GetRecommendationsWithOptions(id, false)
+}
+
+func (m *Manager) GetRecommendationsWithOptions(id string, includeIntimate bool) ([]MediaItem, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 
+	var items []MediaItem
+	var err error
 	if strings.HasPrefix(id, "anime-") {
-		return m.animeEngine.GetTrending(ctx)
+		items, err = m.animeEngine.GetTrending(ctx)
+	} else {
+		items, err = m.catalogEngine.GetRecommendations(ctx, id)
 	}
-	return m.catalogEngine.GetRecommendations(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return catalog.FilterIntimateItems(items, includeIntimate), nil
 }
 
 func (m *Manager) GetDiscoverCategory(category string, page int) ([]MediaItem, error) {
+	return m.GetDiscoverCategoryWithOptions(category, page, false)
+}
+
+func (m *Manager) GetDiscoverCategoryWithOptions(category string, page int, includeIntimate bool) ([]MediaItem, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	return m.catalogEngine.GetDiscoverCategory(ctx, category, page)
+	return m.catalogEngine.GetDiscoverCategoryWithOptions(ctx, category, page, includeIntimate)
 }
 
 func (m *Manager) GetServers(episodeId string) ([]Server, error) {

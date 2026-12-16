@@ -266,3 +266,112 @@ func TestPreferDisplayTitleAndOriginFields(t *testing.T) {
 		t.Errorf("expected Obsession unchanged, got %q", got)
 	}
 }
+
+func TestIntimateContentFilteringAndDynamicCategories(t *testing.T) {
+	if !IsIntimateContent("Selina's Gold", "", "Steamy Vivamax production", false) {
+		t.Errorf("expected Vivamax/Selina's Gold to be flagged as intimate")
+	}
+	if !IsIntimateContent("Regular Title", "", "Overview", true) {
+		t.Errorf("expected adult=true item to be flagged as intimate")
+	}
+	if IsIntimateContent("Clayface", "Clayface", "A horror thriller transformation story", false) {
+		t.Errorf("expected standard 18+ horror Clayface not to be flagged as intimate")
+	}
+	if IsIntimateContent("MobLand", "MobLand", "Two warring London crime families clash", false) {
+		t.Errorf("expected MobLand not to be flagged as intimate")
+	}
+
+	filtered := FilterIntimateItems([]model.MediaItem{
+		{ID: "tmdb-movie-1", Title: "Clayface", Overview: "Body horror thriller"},
+		{ID: "tmdb-movie-2", Title: "Selina's Gold", Overview: "Vivamax erotic drama"},
+	}, false)
+	if len(filtered) != 1 || filtered[0].Title != "Clayface" {
+		t.Fatalf("expected only Clayface when includeIntimate=false, got %+v", filtered)
+	}
+
+	phPath, phType := BuildDiscoverPath("philippine_cinema", false)
+	if phType != model.MediaTypeMovie ||
+		!strings.Contains(phPath, "without_companies="+tmdbExcludedIntimateCompanies) ||
+		!strings.Contains(phPath, "without_keywords="+tmdbExcludedIntimateKeywords) {
+		t.Fatalf("unexpected filtered PH path: %s", phPath)
+	}
+
+	dynPath, dynType := BuildDiscoverPath("dyn_tv_18_KR_2020s_top", false)
+	if dynType != model.MediaTypeTV ||
+		!strings.Contains(dynPath, "/discover/tv?") ||
+		!strings.Contains(dynPath, "with_genres=18") ||
+		!strings.Contains(dynPath, "with_origin_country=KR") ||
+		!strings.Contains(dynPath, "first_air_date.gte=2020-01-01") ||
+		!strings.Contains(dynPath, "sort_by=vote_average.desc") {
+		t.Fatalf("unexpected dynamic discover path: %s (type=%s)", dynPath, dynType)
+	}
+}
+
+func TestSearchNormalizationAndTVClassification(t *testing.T) {
+	st, stripped, yr := normalizeSearchQueryParts("the obsession movie 2026")
+	if st != "the obsession" || stripped != "obsession" || yr != "2026" {
+		t.Fatalf("unexpected normalizeSearchQueryParts result: title=%q stripped=%q year=%q", st, stripped, yr)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		q := r.URL.Query().Get("query")
+		switch r.URL.Path {
+		case "/search/movie":
+			if strings.EqualFold(q, "obsession") && r.URL.Query().Get("primary_release_year") == "2026" {
+				_ = json.NewEncoder(w).Encode(tmdbListResponse{
+					Results: []tmdbItem{
+						{
+							ID:               1339713,
+							Title:            "Obsession",
+							OriginalLanguage: "en",
+							ReleaseDate:      "2026-05-13",
+							Overview:         "Curry Barker horror thriller.",
+						},
+					},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(tmdbListResponse{})
+		case "/search/tv":
+			if strings.Contains(strings.ToLower(q), "ang probinsyano") {
+				_ = json.NewEncoder(w).Encode(tmdbListResponse{
+					Results: []tmdbItem{
+						{
+							ID:               66515,
+							Name:             "Brothers",
+							OriginalName:     "Ang Probinsyano",
+							OriginalLanguage: "tl",
+							OriginCountry:    []string{"PH"},
+							FirstAirDate:     "2015-09-28",
+						},
+					},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(tmdbListResponse{})
+		default:
+			_ = json.NewEncoder(w).Encode(tmdbListResponse{})
+		}
+	}))
+	defer srv.Close()
+
+	engine := NewCatalogEngine(nil, []string{"test-key"})
+	engine.baseURL = srv.URL
+
+	obsItems, err := engine.SearchWithOptions(context.Background(), "the obsession movie 2026", false)
+	if err != nil {
+		t.Fatalf("SearchWithOptions failed: %v", err)
+	}
+	if len(obsItems) != 1 || obsItems[0].ID != "tmdb-movie-1339713" || obsItems[0].Title != "Obsession" {
+		t.Fatalf("expected Obsession (2026) movie result, got %+v", obsItems)
+	}
+
+	apItems, err := engine.SearchWithOptions(context.Background(), "Ang Probinsyano", false)
+	if err != nil {
+		t.Fatalf("SearchWithOptions TV failed: %v", err)
+	}
+	if len(apItems) != 1 || apItems[0].ID != "tmdb-tv-66515" || apItems[0].Type != model.MediaTypeTV || apItems[0].Title != "Ang Probinsyano" {
+		t.Fatalf("expected Ang Probinsyano classified as TV with PH title, got %+v", apItems)
+	}
+}

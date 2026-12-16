@@ -31,10 +31,11 @@ void main() {
     expect(settings.seekDurationSeconds, 10);
     expect(settings.autoHideControlsSeconds, 3.5);
     expect(settings.autoPlayNextEpisode, true);
-    expect(settings.subtitleFontSize, 24.0);
+    expect(settings.subtitleFontSize, 30.0);
     expect(settings.subtitleTextColor, 0xFFFFFFFF);
     expect(settings.subtitleBackgroundOpacity, 0.5);
     expect(settings.defaultQuality, 'Auto');
+    expect(settings.showIntimateContent, false);
 
     await settings.setSeekDurationSeconds(15);
     expect(settings.seekDurationSeconds, 15);
@@ -42,8 +43,8 @@ void main() {
     await settings.setAutoHideControlsSeconds(5.0);
     expect(settings.autoHideControlsSeconds, 5.0);
 
-    await settings.setSubtitleFontSize(30.0);
-    expect(settings.subtitleFontSize, 30.0);
+    await settings.setSubtitleFontSize(34.0);
+    expect(settings.subtitleFontSize, 34.0);
 
     await settings.setSubtitleTextColor(0xFFFFD700);
     expect(settings.subtitleTextColor, 0xFFFFD700);
@@ -73,8 +74,8 @@ void main() {
   });
 
   test('AppUpdateService semver comparison handles v prefixes and builds', () {
-    expect(AppUpdateService.compareVersions('v1.1.63', AppUpdateService.currentVersion), greaterThan(0));
-    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+62', AppUpdateService.currentVersion), 0);
+    expect(AppUpdateService.compareVersions('v1.1.64', AppUpdateService.currentVersion), greaterThan(0));
+    expect(AppUpdateService.compareVersions('${AppUpdateService.currentVersion}+63', AppUpdateService.currentVersion), 0);
     expect(AppUpdateService.compareVersions('v1.1.60', AppUpdateService.currentVersion), lessThan(0));
   });
 

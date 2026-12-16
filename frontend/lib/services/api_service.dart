@@ -16,9 +16,15 @@ class ApiService {
   late Dio _dio;
   String _baseUrl = 'http://127.0.0.1:8080';
   String? _authToken;
+  bool _includeIntimateContent = false;
 
   String get baseUrl => _baseUrl;
   String? get authToken => _authToken;
+  bool get includeIntimateContent => _includeIntimateContent;
+
+  void setIncludeIntimateContent(bool value) {
+    _includeIntimateContent = value;
+  }
 
   ApiService._internal() {
     _baseUrl = 'http://127.0.0.1:8080';
@@ -152,7 +158,10 @@ class ApiService {
   // --- Media Catalog Endpoints (Scraper API) ---
   Future<List<MediaItem>> getTrending() async {
     try {
-      final res = await _dio.get('/api/v1/trending');
+      final res = await _dio.get(
+        '/api/v1/trending',
+        queryParameters: {'include_intimate': _includeIntimateContent ? '1' : '0'},
+      );
       final items = (res.data['items'] as List<dynamic>?) ?? [];
       return items.map((e) => MediaItem.fromJson(e)).toList();
     } catch (e) {
@@ -167,7 +176,11 @@ class ApiService {
     try {
       final res = await _dio.get(
         '/api/v1/discover',
-        queryParameters: {'category': category, 'page': page},
+        queryParameters: {
+          'category': category,
+          'page': page,
+          'include_intimate': _includeIntimateContent ? '1' : '0',
+        },
       );
       final items = (res.data['items'] as List<dynamic>?) ?? [];
       return items.map((e) => MediaItem.fromJson(e)).toList();
@@ -178,7 +191,13 @@ class ApiService {
 
   Future<List<MediaItem>> getRecommendations(String id) async {
     try {
-      final res = await _dio.get('/api/v1/recommendations', queryParameters: {'id': id});
+      final res = await _dio.get(
+        '/api/v1/recommendations',
+        queryParameters: {
+          'id': id,
+          'include_intimate': _includeIntimateContent ? '1' : '0',
+        },
+      );
       final items = (res.data['items'] as List<dynamic>?) ?? [];
       final list = items.map((e) => MediaItem.fromJson(e)).toList();
       if (list.isNotEmpty) return list;
@@ -190,7 +209,13 @@ class ApiService {
 
   Future<List<MediaItem>> search(String query) async {
     try {
-      final res = await _dio.get('/api/v1/search', queryParameters: {'q': query});
+      final res = await _dio.get(
+        '/api/v1/search',
+        queryParameters: {
+          'q': query,
+          'include_intimate': _includeIntimateContent ? '1' : '0',
+        },
+      );
       final items = (res.data['items'] as List<dynamic>?) ?? [];
       return items.map((e) => MediaItem.fromJson(e)).toList();
     } catch (e) {

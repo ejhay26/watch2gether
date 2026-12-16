@@ -8,6 +8,7 @@ import '../../models/media_item.dart';
 import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../../services/settings_service.dart';
+import '../../utils/audio_dsp.dart';
 import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
 import '../components/audio_equalizer_controls.dart';
@@ -15,6 +16,8 @@ import '../components/liquid_glass.dart';
 import '../components/subtitle_adjustment_controls.dart';
 
 enum PlayerSettingsTab { quality, audio, subs, servers, speed }
+
+enum _AudioSubpage { menu, tracks, volumeBoost, tone, surround, equalizer }
 
 enum ServerStateStatus { idle, loading, failed, active }
 
@@ -78,6 +81,7 @@ class PlayerSettingsModal extends StatefulWidget {
 
 class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
   late PlayerSettingsTab _activeTab;
+  _AudioSubpage _audioSubpage = _AudioSubpage.menu;
   bool _isSearchingOpenSubtitles = false;
   bool _isCustomizingAppearance = false;
   final TextEditingController _subSearchController = TextEditingController();
@@ -301,6 +305,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           HapticFeedback.selectionClick();
           setState(() {
             _activeTab = tab;
+            _audioSubpage = _AudioSubpage.menu;
             _isSearchingOpenSubtitles = false;
             _isCustomizingAppearance = false;
           });
@@ -350,22 +355,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       case PlayerSettingsTab.quality:
         return _buildQualityTab();
       case PlayerSettingsTab.audio:
-        return Theme(
-          data: AppTheme.darkTheme(),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildAudioTrackSelectorSection(),
-                const SizedBox(height: 14),
-                const Divider(color: Colors.white12, height: 1),
-                const SizedBox(height: 14),
-                const AudioEqualizerControls(compact: true),
-              ],
-            ),
-          ),
-        );
+        return _buildAudioTab(context);
       case PlayerSettingsTab.subs:
         if (_isSearchingOpenSubtitles) {
           return _buildOpenSubtitlesSearchView();
@@ -379,6 +369,247 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       case PlayerSettingsTab.speed:
         return _buildSpeedTab();
     }
+  }
+
+  String _toneSummary(SettingsService s) {
+    final active = <String>[];
+    if (s.bassGainDb.abs() >= 0.1) active.add('B ${s.bassGainDb >= 0 ? "+" : ""}${s.bassGainDb.toStringAsFixed(0)}');
+    if (s.midGainDb.abs() >= 0.1) active.add('M ${s.midGainDb >= 0 ? "+" : ""}${s.midGainDb.toStringAsFixed(0)}');
+    if (s.trebleGainDb.abs() >= 0.1) active.add('T ${s.trebleGainDb >= 0 ? "+" : ""}${s.trebleGainDb.toStringAsFixed(0)}');
+    return active.isEmpty ? 'Flat' : active.join(' • ');
+  }
+
+  Widget _buildAudioTab(BuildContext context) {
+    final settings = Provider.of<SettingsService>(context);
+    final bool isMenu = _audioSubpage == _AudioSubpage.menu;
+
+    return Theme(
+      data: AppTheme.darkTheme(),
+      child: ClipRect(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          switchInCurve: AppMotion.easeOut,
+          switchOutCurve: AppMotion.easeInOut,
+          transitionBuilder: (child, animation) {
+            final isMenuChild = child.key == const ValueKey<_AudioSubpage>(_AudioSubpage.menu);
+            final beginOffset = isMenuChild ? const Offset(-0.24, 0.0) : const Offset(1.0, 0.0);
+            return SlideTransition(
+              position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(animation),
+              child: FadeTransition(
+                opacity: Tween<double>(begin: 0.45, end: 1.0).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: isMenu
+              ? _buildAudioMenuList(settings)
+              : _buildAudioSubpageView(_audioSubpage),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAudioMenuList(SettingsService settings) {
+    final surroundLabel = AudioDsp.surroundModes
+        .firstWhere(
+          (m) => m.id == settings.surroundMode,
+          orElse: () => AudioDsp.surroundModes.first,
+        )
+        .label;
+
+    final items = <({
+      _AudioSubpage page,
+      IconData icon,
+      String title,
+      String value,
+    })>[
+      (
+        page: _AudioSubpage.tracks,
+        icon: Icons.audiotrack_rounded,
+        title: 'Audio Track & Language',
+        value: widget.currentAudioTrack.isNotEmpty ? widget.currentAudioTrack : 'Default',
+      ),
+      (
+        page: _AudioSubpage.volumeBoost,
+        icon: Icons.volume_up_rounded,
+        title: 'Volume Boost',
+        value: '${settings.volumeBoostPercent}%',
+      ),
+      (
+        page: _AudioSubpage.tone,
+        icon: Icons.tune_rounded,
+        title: 'Bass, Mid & Treble',
+        value: _toneSummary(settings),
+      ),
+      (
+        page: _AudioSubpage.surround,
+        icon: Icons.surround_sound_rounded,
+        title: 'Surround Virtualizer',
+        value: surroundLabel,
+      ),
+      (
+        page: _AudioSubpage.equalizer,
+        icon: Icons.graphic_eq_rounded,
+        title: 'Sound Equalizer',
+        value: settings.eqEnabled ? '${settings.eqBandCount}-Band • ${settings.eqPreset}' : 'Off',
+      ),
+    ];
+
+    return ListView(
+      key: const ValueKey<_AudioSubpage>(_AudioSubpage.menu),
+      padding: const EdgeInsets.all(14),
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+          ),
+          child: Column(
+            children: [
+              for (int i = 0; i < items.length; i++) ...[
+                InkWell(
+                  borderRadius: BorderRadius.vertical(
+                    top: i == 0 ? const Radius.circular(14) : Radius.zero,
+                    bottom: i == items.length - 1 ? const Radius.circular(14) : Radius.zero,
+                  ),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _audioSubpage = items[i].page);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: AppColors.accentBright.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(items[i].icon, color: AppColors.accentBright, size: 18),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            items[i].title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 118),
+                          child: Text(
+                            items[i].value,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.62),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 19),
+                      ],
+                    ),
+                  ),
+                ),
+                if (i < items.length - 1)
+                  Divider(color: Colors.white.withValues(alpha: 0.08), height: 1, indent: 58),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAudioSubpageView(_AudioSubpage subpage) {
+    final String subTitle = switch (subpage) {
+      _AudioSubpage.tracks => 'Audio Track & Language',
+      _AudioSubpage.volumeBoost => 'Volume Boost',
+      _AudioSubpage.tone => 'Bass, Mid & Treble',
+      _AudioSubpage.surround => 'Surround Virtualizer',
+      _AudioSubpage.equalizer => 'Sound Equalizer',
+      _AudioSubpage.menu => 'Audio',
+    };
+
+    final Widget content = switch (subpage) {
+      _AudioSubpage.tracks => _buildAudioTrackSelectorSection(),
+      _AudioSubpage.volumeBoost => const AudioEqualizerControls(compact: true, section: AudioDspSection.volumeBoost),
+      _AudioSubpage.tone => const AudioEqualizerControls(compact: true, section: AudioDspSection.tone),
+      _AudioSubpage.surround => const AudioEqualizerControls(compact: true, section: AudioDspSection.surround),
+      _AudioSubpage.equalizer => const AudioEqualizerControls(compact: true, section: AudioDspSection.equalizer),
+      _AudioSubpage.menu => const SizedBox.shrink(),
+    };
+
+    return Column(
+      key: ValueKey<_AudioSubpage>(subpage),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 14, 6),
+          child: Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _audioSubpage = _AudioSubpage.menu);
+                },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.chevron_left_rounded, color: AppColors.accentBright, size: 22),
+                      Text(
+                        'Audio',
+                        style: TextStyle(
+                          color: AppColors.accentBright,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  subTitle,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(14),
+            child: content,
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildAudioTrackSelectorSection() {
@@ -442,24 +673,27 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   width: isSelected ? 1.4 : 1.0,
                 ),
               ),
-              child: ListTile(
-                dense: true,
-                visualDensity: const VisualDensity(vertical: -2),
-                title: Text(
-                  track,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : Colors.white70,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    fontSize: 13,
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  dense: true,
+                  visualDensity: const VisualDensity(vertical: -2),
+                  title: Text(
+                    track,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : Colors.white70,
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontSize: 13,
+                    ),
                   ),
+                  trailing: isSelected
+                      ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18)
+                      : null,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onSelectAudioTrack(track);
+                  },
                 ),
-                trailing: isSelected
-                    ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18)
-                    : null,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onSelectAudioTrack(track);
-                },
               ),
             );
           }),
@@ -487,11 +721,12 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           )
         else
           ...sources.map((src) {
-            final isSelected = src.quality == widget.currentQuality;
+            final isSelected = src.quality == widget.currentQuality ||
+                (sources.length == 1 && widget.currentQuality.isNotEmpty);
             final lower = src.quality.toLowerCase();
-            final String? badge = lower.contains('480') || lower.contains('360')
+            final String? badge = lower.contains('480') || lower.contains('360') || lower.contains('low')
                 ? 'Data Saver'
-                : (lower.startsWith('auto') ? 'Adaptive' : null);
+                : (lower.startsWith('auto') ? 'Adaptive' : (lower.contains('2160') || lower.contains('4k') ? '4K' : null));
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
@@ -502,45 +737,48 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   width: isSelected ? 1.5 : 1,
                 ),
               ),
-              child: ListTile(
-                dense: true,
-                title: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        src.quality,
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : Colors.white70,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                    ),
-                    if (badge != null) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  dense: true,
+                  title: Row(
+                    children: [
+                      Flexible(
                         child: Text(
-                          badge,
-                          style: const TextStyle(
-                            color: AppColors.accentBright,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
+                          src.quality,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : Colors.white70,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            fontSize: 13.5,
                           ),
                         ),
                       ),
+                      if (badge != null) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            badge,
+                            style: const TextStyle(
+                              color: AppColors.accentBright,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
+                  trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18) : null,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onSelectQuality(src);
+                  },
                 ),
-                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18) : null,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onSelectQuality(src);
-                },
               ),
             );
           }),

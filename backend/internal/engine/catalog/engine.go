@@ -7,12 +7,20 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ejhay26/watch2gether/backend/internal/engine/video"
 	"github.com/ejhay26/watch2gether/backend/internal/model"
+)
+
+const (
+	// Vivamax & Vivamax Original Series TMDB production company IDs
+	tmdbExcludedIntimateCompanies = "149142|173083"
+	// TMDB keyword IDs: softcore, erotica, vintage erotica, softcore psychosexual
+	tmdbExcludedIntimateKeywords = "155477|325693|219371|390308"
 )
 
 type CatalogEngine struct {
@@ -68,8 +76,59 @@ type tmdbItem struct {
 	ReleaseDate      string   `json:"release_date"`
 	FirstAirDate     string   `json:"first_air_date"`
 	VoteAverage      float64  `json:"vote_average"`
+	Popularity       float64  `json:"popularity"`
+	VoteCount        int      `json:"vote_count"`
 	Overview         string   `json:"overview"`
 	Adult            bool     `json:"adult"`
+}
+
+var intimatePhraseMarkers = []string{
+	"vivamax",
+	"softcore",
+	"soft-core",
+	"erotica",
+	"erotic thriller",
+	"erotic drama",
+	"sexploitation",
+	"pornograph",
+	"steamy affair",
+	"sensual affair",
+	"sexual awakening",
+	"selina's gold",
+	"vmx ",
+}
+
+// IsIntimateContent flags sexually explicit / softcore / Vivamax productions so they
+// can be hidden by default without hiding standard 18+ horror, action, or thrillers.
+func IsIntimateContent(title, originalTitle, overview string, adult bool) bool {
+	if adult {
+		return true
+	}
+	combined := strings.ToLower(strings.TrimSpace(title + " " + originalTitle + " " + overview))
+	if combined == "" {
+		return false
+	}
+	for _, marker := range intimatePhraseMarkers {
+		if strings.Contains(combined, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// FilterIntimateItems removes flagged softcore/intimate titles unless includeIntimate is true.
+func FilterIntimateItems(items []model.MediaItem, includeIntimate bool) []model.MediaItem {
+	if includeIntimate || len(items) == 0 {
+		return items
+	}
+	out := make([]model.MediaItem, 0, len(items))
+	for _, it := range items {
+		if IsIntimateContent(it.Title, it.OriginalTitle, it.Overview, false) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 func isReadableLatinTitle(s string) bool {
@@ -308,6 +367,10 @@ type tmdbListResponse struct {
 }
 
 func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.MediaType, seen map[string]bool) []model.MediaItem {
+	return c.mapTMDBItemsFiltered(results, fallbackType, seen, true)
+}
+
+func (c *CatalogEngine) mapTMDBItemsFiltered(results []tmdbItem, fallbackType model.MediaType, seen map[string]bool, includeIntimate bool) []model.MediaItem {
 	var items []model.MediaItem
 	bannerBase := strings.Replace(c.imageBase, "/w500", "/w780", 1)
 	if seen == nil {
@@ -328,6 +391,9 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 		origLang := strings.ToLower(strings.TrimSpace(item.OriginalLanguage))
 		title := preferDisplayTitle(rawTitle, origTitle, origLang, item.OriginCountry)
 		if title == "" {
+			continue
+		}
+		if !includeIntimate && IsIntimateContent(title, origTitle, item.Overview, item.Adult) {
 			continue
 		}
 
@@ -399,10 +465,14 @@ func (c *CatalogEngine) mapTMDBItems(results []tmdbItem, fallbackType model.Medi
 }
 
 func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error) {
+	return c.GetTrendingWithOptions(ctx, false)
+}
+
+func (c *CatalogEngine) GetTrendingWithOptions(ctx context.Context, includeIntimate bool) ([]model.MediaItem, error) {
 	var items []model.MediaItem
 	seen := make(map[string]bool)
 
-	// 1. Fetch TMDB trending first so users see what is actually popular right now
+	// Fetch TMDB trending first so users see what is actually popular right now
 	endpoint := fmt.Sprintf("%s/trending/all/day?api_key=%s", c.baseURL, c.getKey())
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err == nil {
@@ -411,8 +481,10 @@ func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, err
 			defer resp.Body.Close()
 			var res tmdbListResponse
 			if err := json.NewDecoder(resp.Body).Decode(&res); err == nil {
-				items = append(items, c.mapTMDBItems(res.Results, model.MediaTypeMovie, seen)...)
+				items = append(items, c.mapTMDBItemsFiltered(res.Results, model.MediaTypeMovie, seen, includeIntimate)...)
 			}
+		} else if resp != nil {
+			resp.Body.Close()
 		}
 	}
 
@@ -420,12 +492,9 @@ func (c *CatalogEngine) GetTrending(ctx context.Context) ([]model.MediaItem, err
 	return items, nil
 }
 
-// GetDiscoverCategory fetches a paginated discover category for lazy infinite home scrolling.
-func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string, page int) ([]model.MediaItem, error) {
-	if page < 1 {
-		page = 1
-	}
-
+// BuildDiscoverPath builds the TMDB discover/trending endpoint path and fallback MediaType for a category.
+// Procedural categories use the prefix "dyn_<movie|tv>_<genreId|any>_<region|any>_<decade|any>_<pop|top>".
+func BuildDiscoverPath(category string, includeIntimate bool) (string, model.MediaType) {
 	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
 	recentMovieCutoff := now.AddDate(-1, -6, 0).Format("2006-01-02")
@@ -433,60 +502,185 @@ func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string
 	recentAnimeCutoff := now.AddDate(-3, 0, 0).Format("2006-01-02")
 	recentAirCutoff := now.AddDate(0, -8, 0).Format("2006-01-02")
 
+	cat := strings.ToLower(strings.TrimSpace(category))
 	path := ""
 	fallbackType := model.MediaTypeMovie
-	switch strings.ToLower(strings.TrimSpace(category)) {
-	case "popular_movies":
-		path = fmt.Sprintf("/discover/movie?primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentMovieCutoff, today)
-	case "top_rated_movies":
-		path = fmt.Sprintf("/discover/movie?primary_release_date.lte=%s&vote_count.gte=500&sort_by=vote_average.desc", today)
-	case "action_thrillers":
-		path = fmt.Sprintf("/discover/movie?with_genres=28,53&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
-	case "scifi_fantasy":
-		path = fmt.Sprintf("/discover/movie?with_genres=878,14&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
-	case "comedy_hits":
-		path = fmt.Sprintf("/discover/movie?with_genres=35&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
-	case "horror_nights":
-		path = fmt.Sprintf("/discover/movie?with_genres=27&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, today)
-	case "animation_picks":
-		path = fmt.Sprintf("/discover/movie?with_genres=16&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
-	case "family_favorites":
-		path = fmt.Sprintf("/discover/movie?with_genres=10751&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, today)
-	case "documentaries":
-		path = fmt.Sprintf("/discover/movie?with_genres=99&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=30&sort_by=popularity.desc", recentTVCutoff, today)
-	case "popular_tv":
-		path = fmt.Sprintf("/discover/tv?air_date.gte=%s&first_air_date.gte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=50&sort_by=popularity.desc", recentAirCutoff, recentTVCutoff)
-		fallbackType = model.MediaTypeTV
-	case "top_rated_tv":
-		path = fmt.Sprintf("/discover/tv?first_air_date.lte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=300&sort_by=vote_average.desc", today)
-		fallbackType = model.MediaTypeTV
-	case "drama_series":
-		path = fmt.Sprintf("/discover/tv?with_genres=18&first_air_date.gte=%s&air_date.gte=%s&without_genres=10762,10763,10764,10766,10767&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, recentAirCutoff)
-		fallbackType = model.MediaTypeTV
-	case "anime_series":
-		path = fmt.Sprintf("/discover/tv?with_genres=16&with_original_language=ja&without_genres=10762&first_air_date.gte=%s&air_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", recentAnimeCutoff, today)
-		fallbackType = model.MediaTypeTV
-	case "asian_dramas":
-		path = "/discover/tv?with_original_language=ko|zh|th|tl|id|ja&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=40&sort_by=popularity.desc"
-		fallbackType = model.MediaTypeTV
-	case "philippine_cinema":
-		path = "/discover/movie?with_origin_country=PH&include_adult=false&vote_count.gte=25&vote_average.gte=6.0&sort_by=popularity.desc"
-		fallbackType = model.MediaTypeMovie
-	case "philippine_series":
-		path = "/discover/tv?with_origin_country=PH&include_adult=false&without_genres=10763,10764,10767&vote_count.gte=5&sort_by=popularity.desc"
-		fallbackType = model.MediaTypeTV
-	case "korean_dramas":
-		path = "/discover/tv?with_original_language=ko&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=40&sort_by=popularity.desc"
-		fallbackType = model.MediaTypeTV
-	case "thai_chinese_asian":
-		path = "/discover/tv?with_original_language=th|zh|id&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=20&sort_by=popularity.desc"
-		fallbackType = model.MediaTypeTV
-	case "asian_movies":
-		path = "/discover/movie?with_original_language=ko|tl|th|zh|id|ja&include_adult=false&without_genres=16&primary_release_date.gte=2016-01-01&vote_count.gte=80&sort_by=popularity.desc"
-		fallbackType = model.MediaTypeMovie
-	default:
-		path = "/trending/all/week"
+
+	if strings.HasPrefix(cat, "dyn_") {
+		parts := strings.Split(cat, "_")
+		// Expected: dyn_<movie|tv>_<genre|any>_<region|any>_<decade|any>_<pop|top>
+		isTV := len(parts) > 1 && parts[1] == "tv"
+		genre := "any"
+		if len(parts) > 2 && parts[2] != "" {
+			genre = parts[2]
+		}
+		region := "any"
+		if len(parts) > 3 && parts[3] != "" {
+			region = strings.ToUpper(parts[3])
+		}
+		decade := "any"
+		if len(parts) > 4 && parts[4] != "" {
+			decade = parts[4]
+		}
+		sortMode := "pop"
+		if len(parts) > 5 && parts[5] == "top" {
+			sortMode = "top"
+		}
+
+		params := make([]string, 0, 6)
+		if isTV {
+			fallbackType = model.MediaTypeTV
+			params = append(params, "without_genres=10762,10763,10764,10767")
+		} else {
+			fallbackType = model.MediaTypeMovie
+		}
+		if genre != "any" && genre != "0" {
+			params = append(params, "with_genres="+genre)
+		}
+		if region != "ANY" && len(region) == 2 {
+			params = append(params, "with_origin_country="+region)
+		}
+		dateKey := "primary_release_date"
+		if isTV {
+			dateKey = "first_air_date"
+		}
+		switch decade {
+		case "2020s":
+			params = append(params, dateKey+".gte=2020-01-01", dateKey+".lte="+today)
+		case "2010s":
+			params = append(params, dateKey+".gte=2010-01-01", dateKey+".lte=2019-12-31")
+		case "2000s":
+			params = append(params, dateKey+".gte=2000-01-01", dateKey+".lte=2009-12-31")
+		case "1990s":
+			params = append(params, dateKey+".gte=1990-01-01", dateKey+".lte=1999-12-31")
+		default:
+			params = append(params, dateKey+".lte="+today)
+		}
+		if sortMode == "top" {
+			params = append(params, "vote_count.gte=120", "sort_by=vote_average.desc")
+		} else {
+			params = append(params, "vote_count.gte=25", "sort_by=popularity.desc")
+		}
+		if isTV {
+			path = "/discover/tv?" + strings.Join(params, "&")
+		} else {
+			path = "/discover/movie?" + strings.Join(params, "&")
+		}
+	} else {
+		switch cat {
+		case "now_playing_theaters":
+			path = "/movie/now_playing?language=en-US"
+		case "trending_week_movies":
+			path = "/trending/movie/week"
+		case "trending_week_tv":
+			path = "/trending/tv/week"
+			fallbackType = model.MediaTypeTV
+		case "popular_movies":
+			path = fmt.Sprintf("/discover/movie?primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentMovieCutoff, today)
+		case "top_rated_movies":
+			path = fmt.Sprintf("/discover/movie?primary_release_date.lte=%s&vote_count.gte=500&sort_by=vote_average.desc", today)
+		case "action_thrillers":
+			path = fmt.Sprintf("/discover/movie?with_genres=28,53&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
+		case "scifi_fantasy":
+			path = fmt.Sprintf("/discover/movie?with_genres=878,14&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
+		case "comedy_hits":
+			path = fmt.Sprintf("/discover/movie?with_genres=35&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
+		case "horror_nights":
+			path = fmt.Sprintf("/discover/movie?with_genres=27&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, today)
+		case "crime_mystery":
+			path = fmt.Sprintf("/discover/movie?with_genres=80,9648&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=70&sort_by=popularity.desc", recentTVCutoff, today)
+		case "romance_picks":
+			path = fmt.Sprintf("/discover/movie?with_genres=10749&primary_release_date.lte=%s&vote_count.gte=120&sort_by=popularity.desc", today)
+		case "adventure_epics":
+			path = fmt.Sprintf("/discover/movie?with_genres=12,14&primary_release_date.lte=%s&vote_count.gte=120&sort_by=popularity.desc", today)
+		case "war_history":
+			path = fmt.Sprintf("/discover/movie?with_genres=10752,36&primary_release_date.lte=%s&vote_count.gte=120&sort_by=vote_average.desc", today)
+		case "animation_picks":
+			path = fmt.Sprintf("/discover/movie?with_genres=16&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", recentTVCutoff, today)
+		case "anime_movies":
+			path = fmt.Sprintf("/discover/movie?with_genres=16&with_original_language=ja&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", today)
+		case "family_favorites":
+			path = fmt.Sprintf("/discover/movie?with_genres=10751&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, today)
+		case "documentaries":
+			path = fmt.Sprintf("/discover/movie?with_genres=99&primary_release_date.gte=%s&primary_release_date.lte=%s&vote_count.gte=30&sort_by=popularity.desc", recentTVCutoff, today)
+		case "classic_2000s":
+			path = "/discover/movie?primary_release_date.gte=2000-01-01&primary_release_date.lte=2009-12-31&vote_count.gte=500&sort_by=popularity.desc"
+		case "classic_90s":
+			path = "/discover/movie?primary_release_date.gte=1990-01-01&primary_release_date.lte=1999-12-31&vote_count.gte=500&sort_by=vote_average.desc"
+		case "indie_gems":
+			path = fmt.Sprintf("/discover/movie?primary_release_date.lte=%s&vote_count.gte=150&vote_count.lte=1200&vote_average.gte=7.3&sort_by=vote_average.desc", today)
+		case "popular_tv":
+			path = fmt.Sprintf("/discover/tv?air_date.gte=%s&first_air_date.gte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=50&sort_by=popularity.desc", recentAirCutoff, recentTVCutoff)
+			fallbackType = model.MediaTypeTV
+		case "top_rated_tv":
+			path = fmt.Sprintf("/discover/tv?first_air_date.lte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=300&sort_by=vote_average.desc", today)
+			fallbackType = model.MediaTypeTV
+		case "drama_series":
+			path = fmt.Sprintf("/discover/tv?with_genres=18&first_air_date.gte=%s&air_date.gte=%s&without_genres=10762,10763,10764,10766,10767&vote_count.gte=50&sort_by=popularity.desc", recentTVCutoff, recentAirCutoff)
+			fallbackType = model.MediaTypeTV
+		case "binge_thrillers_tv":
+			path = fmt.Sprintf("/discover/tv?with_genres=9648,80&first_air_date.gte=2018-01-01&without_genres=16,10762,10763,10764,10767&vote_count.gte=60&sort_by=popularity.desc")
+			fallbackType = model.MediaTypeTV
+		case "scifi_series_tv":
+			path = fmt.Sprintf("/discover/tv?with_genres=10765&first_air_date.gte=2016-01-01&without_genres=16,10762,10763,10764,10767&vote_count.gte=60&sort_by=popularity.desc")
+			fallbackType = model.MediaTypeTV
+		case "anime_series":
+			path = fmt.Sprintf("/discover/tv?with_genres=16&with_original_language=ja&without_genres=10762&first_air_date.gte=%s&air_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", recentAnimeCutoff, today)
+			fallbackType = model.MediaTypeTV
+		case "asian_dramas":
+			path = "/discover/tv?with_original_language=ko|zh|th|tl|id|ja&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=40&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeTV
+		case "philippine_cinema":
+			path = "/discover/movie?with_origin_country=PH&include_adult=false&vote_count.gte=25&vote_average.gte=6.0&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeMovie
+		case "philippine_series":
+			path = "/discover/tv?with_origin_country=PH&include_adult=false&without_genres=10763,10764,10767&vote_count.gte=5&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeTV
+		case "korean_dramas":
+			path = "/discover/tv?with_original_language=ko&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=40&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeTV
+		case "korean_movies":
+			path = "/discover/movie?with_original_language=ko&include_adult=false&without_genres=16&vote_count.gte=80&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeMovie
+		case "japanese_dramas":
+			path = "/discover/tv?with_original_language=ja&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=20&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeTV
+		case "thai_chinese_asian":
+			path = "/discover/tv?with_original_language=th|zh|id&include_adult=false&without_genres=16,10762,10763,10764,10767&first_air_date.gte=2018-01-01&vote_count.gte=20&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeTV
+		case "asian_movies":
+			path = "/discover/movie?with_original_language=ko|tl|th|zh|id|ja&include_adult=false&without_genres=16&primary_release_date.gte=2016-01-01&vote_count.gte=80&sort_by=popularity.desc"
+			fallbackType = model.MediaTypeMovie
+		default:
+			path = "/trending/all/week"
+		}
 	}
+
+	if !includeIntimate && strings.HasPrefix(path, "/discover/") {
+		if !strings.Contains(path, "include_adult=") {
+			path += "&include_adult=false"
+		}
+		if !strings.Contains(path, "without_companies=") {
+			path += "&without_companies=" + tmdbExcludedIntimateCompanies
+		}
+		if !strings.Contains(path, "without_keywords=") {
+			path += "&without_keywords=" + tmdbExcludedIntimateKeywords
+		}
+	}
+	return path, fallbackType
+}
+
+// GetDiscoverCategory fetches a paginated discover category for lazy infinite home scrolling.
+func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string, page int) ([]model.MediaItem, error) {
+	return c.GetDiscoverCategoryWithOptions(ctx, category, page, false)
+}
+
+func (c *CatalogEngine) GetDiscoverCategoryWithOptions(ctx context.Context, category string, page int, includeIntimate bool) ([]model.MediaItem, error) {
+	if page < 1 {
+		page = 1
+	}
+
+	path, fallbackType := BuildDiscoverPath(category, includeIntimate)
 
 	sep := "?"
 	if strings.Contains(path, "?") {
@@ -512,12 +706,40 @@ func (c *CatalogEngine) GetDiscoverCategory(ctx context.Context, category string
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return nil, err
 	}
-	items := c.mapTMDBItems(res.Results, fallbackType, nil)
+	items := c.mapTMDBItemsFiltered(res.Results, fallbackType, nil, includeIntimate)
 	c.enrichAgeRatings(ctx, items)
 	return items, nil
 }
 
+var (
+	reSearchYearTail  = regexp.MustCompile(`^(.*?)\s+(19\d\d|20\d\d)$`)
+	reSearchTypeNoise = regexp.MustCompile(`(?i)\b(?:movies?|films?|series|tv\s+shows?|shows?)\b`)
+	reLeadingArticle  = regexp.MustCompile(`(?i)^(?:the|a|an)\s+`)
+)
+
+func normalizeSearchQueryParts(cleanQ string) (searchTitle string, strippedTitle string, searchYear string) {
+	work := strings.TrimSpace(cleanQ)
+	if m := reSearchYearTail.FindStringSubmatch(work); len(m) == 3 {
+		work = strings.TrimSpace(m[1])
+		searchYear = strings.TrimSpace(m[2])
+	}
+	noNoise := strings.TrimSpace(strings.Join(strings.Fields(reSearchTypeNoise.ReplaceAllString(work, " ")), " "))
+	if noNoise != "" {
+		work = noNoise
+	}
+	searchTitle = work
+	stripped := strings.TrimSpace(reLeadingArticle.ReplaceAllString(searchTitle, ""))
+	if stripped != "" && !strings.EqualFold(stripped, searchTitle) {
+		strippedTitle = stripped
+	}
+	return searchTitle, strippedTitle, searchYear
+}
+
 func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.MediaItem, error) {
+	return c.SearchWithOptions(ctx, query, false)
+}
+
+func (c *CatalogEngine) SearchWithOptions(ctx context.Context, query string, includeIntimate bool) ([]model.MediaItem, error) {
 	var items []model.MediaItem
 	seen := make(map[string]bool)
 
@@ -526,8 +748,12 @@ func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.Media
 	fuzzyQ := model.CleanForFuzzyMatch(cleanQ)
 
 	// 1. Search verified archive films (only valid entries with poster)
-	for _, vf := range c.archiveProvider.GetAllFilms() {
+	if c.archiveProvider != nil {
+		for _, vf := range c.archiveProvider.GetAllFilms() {
 		if vf.Poster == "" {
+			continue
+		}
+		if !includeIntimate && IsIntimateContent(vf.Title, "", vf.Overview, false) {
 			continue
 		}
 		titleLower := strings.ToLower(vf.Title)
@@ -553,115 +779,109 @@ func (c *CatalogEngine) Search(ctx context.Context, query string) ([]model.Media
 				Overview:     vf.Overview,
 			})
 		}
-	}
-
-	// 2. Parse year queries like "Camp 2025" or "Rush Hour 1998"
-	reYear := regexp.MustCompile(`^(.*?)\s+(19\d\d|20\d\d)$`)
-	yearMatches := reYear.FindStringSubmatch(cleanQ)
-	var searchTitle string
-	var searchYear string
-	if len(yearMatches) == 3 {
-		searchTitle = strings.TrimSpace(yearMatches[1])
-		searchYear = strings.TrimSpace(yearMatches[2])
-	}
-
-	// 3. Generate query variants to handle dot-separated words (e.g. t.i.t.l.e.), symbols, acronyms
-	variants := model.GenerateSearchQueryVariants(cleanQ)
-	var endpoints []string
-
-	if searchYear != "" {
-		endpoints = append(endpoints,
-			fmt.Sprintf("%s/search/movie?api_key=%s&query=%s&primary_release_year=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle), searchYear),
-			fmt.Sprintf("%s/search/tv?api_key=%s&query=%s&first_air_date_year=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle), searchYear),
-			fmt.Sprintf("%s/search/multi?api_key=%s&query=%s", c.baseURL, c.getKey(), url.QueryEscape(cleanQ)),
-			fmt.Sprintf("%s/search/multi?api_key=%s&query=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle)),
-		)
-	} else {
-		for _, v := range variants {
-			endpoints = append(endpoints, fmt.Sprintf("%s/search/multi?api_key=%s&query=%s", c.baseURL, c.getKey(), url.QueryEscape(v)))
 		}
 	}
 
-	for _, endpoint := range endpoints {
-		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	// 2. Parse year & noise words cleanly (e.g. "the obsession 2026" or "the obsession movie 2026")
+	searchTitle, strippedTitle, searchYear := normalizeSearchQueryParts(cleanQ)
+	type searchEndpoint struct {
+		url          string
+		fallbackType model.MediaType
+	}
+	var endpoints []searchEndpoint
+	adultParam := "false"
+	if includeIntimate {
+		adultParam = "true"
+	}
+
+	if searchYear != "" {
+		endpoints = append(endpoints,
+			searchEndpoint{
+				url:          fmt.Sprintf("%s/search/movie?api_key=%s&query=%s&primary_release_year=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle), searchYear, adultParam),
+				fallbackType: model.MediaTypeMovie,
+			},
+			searchEndpoint{
+				url:          fmt.Sprintf("%s/search/tv?api_key=%s&query=%s&first_air_date_year=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle), searchYear, adultParam),
+				fallbackType: model.MediaTypeTV,
+			},
+			searchEndpoint{
+				url:          fmt.Sprintf("%s/search/multi?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle), adultParam),
+				fallbackType: model.MediaTypeMovie,
+			},
+		)
+		if strippedTitle != "" {
+			prevYear := ""
+			if yInt, err := strconv.Atoi(searchYear); err == nil && yInt > 1900 {
+				prevYear = strconv.Itoa(yInt - 1)
+			}
+			endpoints = append(endpoints,
+				searchEndpoint{
+					url:          fmt.Sprintf("%s/search/movie?api_key=%s&query=%s&primary_release_year=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(strippedTitle), searchYear, adultParam),
+					fallbackType: model.MediaTypeMovie,
+				},
+				searchEndpoint{
+					url:          fmt.Sprintf("%s/search/multi?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(strippedTitle), adultParam),
+					fallbackType: model.MediaTypeMovie,
+				},
+			)
+			if prevYear != "" {
+				endpoints = append(endpoints, searchEndpoint{
+					url:          fmt.Sprintf("%s/search/movie?api_key=%s&query=%s&primary_release_year=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(strippedTitle), prevYear, adultParam),
+					fallbackType: model.MediaTypeMovie,
+				})
+			}
+		}
+		endpoints = append(endpoints, searchEndpoint{
+			url:          fmt.Sprintf("%s/search/multi?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(cleanQ), adultParam),
+			fallbackType: model.MediaTypeMovie,
+		})
+	} else {
+		variants := model.GenerateSearchQueryVariants(searchTitle)
+		if len(variants) == 0 && cleanQ != "" {
+			variants = []string{cleanQ}
+		}
+		if strippedTitle != "" {
+			foundStripped := false
+			for _, v := range variants {
+				if strings.EqualFold(v, strippedTitle) {
+					foundStripped = true
+					break
+				}
+			}
+			if !foundStripped {
+				variants = append(variants, strippedTitle)
+			}
+		}
+		for _, v := range variants {
+			endpoints = append(endpoints, searchEndpoint{
+				url:          fmt.Sprintf("%s/search/multi?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(v), adultParam),
+				fallbackType: model.MediaTypeMovie,
+			})
+		}
+		// Dedicated /search/tv ensures TV series like "Ang Probinsyano" (localized "Brothers") are surfaced accurately
+		tvQ := searchTitle
+		if tvQ == "" {
+			tvQ = cleanQ
+		}
+		endpoints = append(endpoints, searchEndpoint{
+			url:          fmt.Sprintf("%s/search/tv?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(tvQ), adultParam),
+			fallbackType: model.MediaTypeTV,
+		})
+	}
+
+	for _, ep := range endpoints {
+		req, err := http.NewRequestWithContext(ctx, "GET", ep.url, nil)
 		if err != nil {
 			continue
 		}
 		resp, err := c.client.Do(req)
-		if err != nil || resp.StatusCode != http.StatusOK {
+		if err != nil {
 			continue
 		}
-
-		var res tmdbListResponse
-		if err := json.NewDecoder(resp.Body).Decode(&res); err == nil {
-			for _, item := range res.Results {
-				if item.MediaType != "" && item.MediaType != "movie" && item.MediaType != "tv" {
-					continue
-				}
-				rawTitle := item.Title
-				if rawTitle == "" {
-					rawTitle = item.Name
-				}
-				origTitle := item.OriginalTitle
-				if origTitle == "" {
-					origTitle = item.OriginalName
-				}
-				origLang := strings.ToLower(strings.TrimSpace(item.OriginalLanguage))
-				title := preferDisplayTitle(rawTitle, origTitle, origLang, item.OriginCountry)
-				if title == "" {
-					continue
-				}
-
-				mType := model.MediaTypeMovie
-				if item.MediaType == "tv" {
-					mType = model.MediaTypeTV
-				}
-
-				id := fmt.Sprintf("tmdb-%s-%d", mType, item.ID)
-				if seen[id] {
-					continue
-				}
-				seen[id] = true
-
-				poster := ""
-				if item.PosterPath != "" {
-					poster = c.imageBase + item.PosterPath
-				} else {
-					poster = "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=500&q=80"
-				}
-
-				banner := poster
-				if item.BackdropPath != "" {
-					banner = c.imageBase + item.BackdropPath
-				}
-
-				year := item.ReleaseDate
-				if year == "" {
-					year = item.FirstAirDate
-				}
-				if len(year) >= 4 {
-					year = year[:4]
-				}
-
-				rating := "7.5"
-				if item.VoteAverage > 0 {
-					rating = fmt.Sprintf("%.1f", item.VoteAverage)
-				}
-
-				items = append(items, model.MediaItem{
-					ID:               id,
-					Title:            title,
-					OriginalTitle:    origTitle,
-					OriginalLanguage: origLang,
-					Type:             mType,
-					Poster:           poster,
-					Banner:           banner,
-					Year:             year,
-					Rating:           rating,
-					RatingSource:     "TMDB",
-					Quality:          "1080p HD",
-					Overview:         item.Overview,
-				})
+		if resp.StatusCode == http.StatusOK {
+			var res tmdbListResponse
+			if err := json.NewDecoder(resp.Body).Decode(&res); err == nil {
+				items = append(items, c.mapTMDBItemsFiltered(res.Results, ep.fallbackType, seen, includeIntimate)...)
 			}
 		}
 		resp.Body.Close()
