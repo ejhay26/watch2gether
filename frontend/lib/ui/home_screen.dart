@@ -1293,11 +1293,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _joinActivePartyStream(RoomStateData room) async {
     final roomService = Provider.of<RoomService>(context, listen: false);
+    final roomServerId = room.serverId ?? '';
+    final roomServerName = room.serverName ?? '';
     StreamResult? streamRes;
-    Server? syncedSrv = room.serverId.isNotEmpty
+    Server? syncedSrv = roomServerId.isNotEmpty
         ? Server(
-            id: room.serverId,
-            name: room.serverName.isNotEmpty ? room.serverName : 'Synced Server',
+            id: roomServerId,
+            name: roomServerName.isNotEmpty ? roomServerName : 'Synced Server',
           )
         : null;
     if (room.streamUrl.isNotEmpty) {
@@ -1305,12 +1307,12 @@ class _HomeScreenState extends State<HomeScreen> {
         sources: [StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true)],
         subtitles: [],
         headers: room.headers ?? {},
-        provider: room.serverName.isNotEmpty ? room.serverName : null,
+        provider: roomServerName.isNotEmpty ? roomServerName : null,
       );
     } else if (room.mediaId.isNotEmpty) {
       try {
-        if (room.serverId.isNotEmpty) {
-          streamRes = await _api.getSources(room.serverId, title: room.title);
+        if (roomServerId.isNotEmpty) {
+          streamRes = await _api.getSources(roomServerId, title: room.title);
         }
         if (streamRes == null || streamRes.sources.isEmpty) {
           final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
@@ -1479,11 +1481,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final room = roomService.state;
     if (room != null && (room.streamUrl.isNotEmpty || room.mediaId.isNotEmpty) && mounted) {
+      final roomServerId = room.serverId ?? '';
+      final roomServerName = room.serverName ?? '';
       StreamResult? streamRes;
-      Server? syncedSrv = room.serverId.isNotEmpty
+      Server? syncedSrv = roomServerId.isNotEmpty
           ? Server(
-              id: room.serverId,
-              name: room.serverName.isNotEmpty ? room.serverName : 'Synced Server',
+              id: roomServerId,
+              name: roomServerName.isNotEmpty ? roomServerName : 'Synced Server',
             )
           : null;
       if (room.streamUrl.isNotEmpty) {
@@ -1491,12 +1495,12 @@ class _HomeScreenState extends State<HomeScreen> {
           sources: [StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true)],
           subtitles: [],
           headers: room.headers ?? {},
-          provider: room.serverName.isNotEmpty ? room.serverName : null,
+          provider: roomServerName.isNotEmpty ? roomServerName : null,
         );
       } else if (room.mediaId.isNotEmpty) {
         try {
-          if (room.serverId.isNotEmpty) {
-            streamRes = await _api.getSources(room.serverId, title: room.title);
+          if (roomServerId.isNotEmpty) {
+            streamRes = await _api.getSources(roomServerId, title: room.title);
           }
           if (streamRes == null || streamRes.sources.isEmpty) {
             final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;

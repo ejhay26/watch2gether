@@ -54,7 +54,7 @@ class P2PMeshService extends ChangeNotifier {
   Function(double position, int executeAtMs)? onPlayReceived;
   Function(double position)? onPauseReceived;
   Function(double position, int executeAtMs)? onSeekReceived;
-  Function(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers)? onMediaChanged;
+  Function(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers, {String? serverId, String? serverName, double? position})? onMediaChanged;
   Function(ChatMessage message)? onChatReceived;
   Function(Participant user)? onUserJoined;
   Function(String userId)? onUserLeft;
