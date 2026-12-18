@@ -439,41 +439,6 @@ func (m *Manager) GetTrendingWithOptions(includeIntimate bool) ([]MediaItem, err
 		}()
 	}
 
-		// 4. FlixHQ trending if configured
-	if m.flixhq != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			flixRes, err := m.flixhq.GetTrending()
-			if err == nil {
-				mu.Lock()
-				for _, it := range flixRes {
-					if !seen[it.ID] {
-						seen[it.ID] = true
-						tmdbItems = append(tmdbItems, it)
-					}
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-
-	// 5. Search Dailymotion AI Short Film Series when explicitly queried
-	qLow := strings.ToLower(query)
-	if m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil &&
-		(strings.Contains(qLow, "ai short") || strings.Contains(qLow, "micro drama") || strings.Contains(qLow, "ai series") || strings.Contains(qLow, "vertical drama")) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			dmRes, err := m.videoEngine.GetDailymotionProvider().Search(ctx, query, 12)
-			if err == nil {
-				for _, it := range dmRes {
-					addItem(it)
-				}
-			}
-		}()
-	}
-
 	doneCh := make(chan struct{})
 	go func() {
 		wg.Wait()
