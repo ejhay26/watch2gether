@@ -25,8 +25,8 @@ class RoomService extends ChangeNotifier {
   Function(double position, int executeAtMs)? onPlayReceived;
   Function(double position)? onPauseReceived;
   Function(double position, int executeAtMs)? onSeekReceived;
-  Function(String mediaId, String title, String streamUrl)? onMediaChangedReceived;
-  Function(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers)? onPartyPlayPrompt;
+  Function(String mediaId, String title, String streamUrl, {String? serverId, String? serverName, double? position})? onMediaChangedReceived;
+  Function(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers, {String? serverId, String? serverName})? onPartyPlayPrompt;
   String? localActiveMediaId;
 
   bool get isInParty => _isConnected && _currentRoomId != null;
@@ -98,7 +98,7 @@ class RoomService extends ChangeNotifier {
       }
     };
 
-    _online.onMediaChanged = (mediaId, title, streamUrl, episodeId, headers) {
+    _online.onMediaChanged = (mediaId, title, streamUrl, episodeId, headers, {String? serverId, String? serverName, double? position}) {
       if (_activeEngine == RoomEngineMode.onlineCloud) {
         if (_state != null) {
           _state = _state!.copyWith(
@@ -106,16 +106,33 @@ class RoomService extends ChangeNotifier {
             title: title,
             streamUrl: streamUrl,
             episodeId: episodeId,
+            serverId: serverId ?? _state!.serverId,
+            serverName: serverName ?? _state!.serverName,
             headers: headers,
-            playbackPosition: 0.0,
+            playbackPosition: position ?? 0.0,
             isPlaying: true,
             lastUpdated: DateTime.now(),
           );
           notifyListeners();
         }
-        onMediaChangedReceived?.call(mediaId, title, streamUrl);
+        onMediaChangedReceived?.call(
+          mediaId,
+          title,
+          streamUrl,
+          serverId: serverId,
+          serverName: serverName,
+          position: position,
+        );
         if (localActiveMediaId != mediaId) {
-          onPartyPlayPrompt?.call(mediaId, title, streamUrl, episodeId, headers);
+          onPartyPlayPrompt?.call(
+            mediaId,
+            title,
+            streamUrl,
+            episodeId,
+            headers,
+            serverId: serverId,
+            serverName: serverName,
+          );
         }
       }
     };
@@ -197,7 +214,7 @@ class RoomService extends ChangeNotifier {
       }
     };
 
-    _mesh.onMediaChanged = (mediaId, title, streamUrl, episodeId, headers) {
+    _mesh.onMediaChanged = (mediaId, title, streamUrl, episodeId, headers, {String? serverId, String? serverName, double? position}) {
       if (_activeEngine == RoomEngineMode.localLan) {
         if (_state != null) {
           _state = _state!.copyWith(
@@ -205,16 +222,33 @@ class RoomService extends ChangeNotifier {
             title: title,
             streamUrl: streamUrl,
             episodeId: episodeId,
+            serverId: serverId ?? _state!.serverId,
+            serverName: serverName ?? _state!.serverName,
             headers: headers,
-            playbackPosition: 0.0,
+            playbackPosition: position ?? 0.0,
             isPlaying: true,
             lastUpdated: DateTime.now(),
           );
           notifyListeners();
         }
-        onMediaChangedReceived?.call(mediaId, title, streamUrl);
+        onMediaChangedReceived?.call(
+          mediaId,
+          title,
+          streamUrl,
+          serverId: serverId,
+          serverName: serverName,
+          position: position,
+        );
         if (localActiveMediaId != mediaId) {
-          onPartyPlayPrompt?.call(mediaId, title, streamUrl, episodeId, headers);
+          onPartyPlayPrompt?.call(
+            mediaId,
+            title,
+            streamUrl,
+            episodeId,
+            headers,
+            serverId: serverId,
+            serverName: serverName,
+          );
         }
       }
     };
@@ -434,11 +468,32 @@ class RoomService extends ChangeNotifier {
     String streamUrl,
     String episodeId, {
     Map<String, String>? headers,
+    String? serverId,
+    String? serverName,
+    double? position,
   }) {
     if (_activeEngine == RoomEngineMode.onlineCloud) {
-      _online.sendChangeMedia(mediaId, title, streamUrl, episodeId, headers: headers);
+      _online.sendChangeMedia(
+        mediaId,
+        title,
+        streamUrl,
+        episodeId,
+        headers: headers,
+        serverId: serverId,
+        serverName: serverName,
+        position: position,
+      );
     } else {
-      _mesh.sendChangeMedia(mediaId, title, streamUrl, episodeId, headers: headers);
+      _mesh.sendChangeMedia(
+        mediaId,
+        title,
+        streamUrl,
+        episodeId,
+        headers: headers,
+        serverId: serverId,
+        serverName: serverName,
+        position: position,
+      );
     }
   }
 

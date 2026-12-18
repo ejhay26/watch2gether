@@ -33,6 +33,7 @@ type CastleProvider struct {
 
 type castleTMDBHint struct {
 	year             int
+	runtimeMinutes   int
 	releaseDate      time.Time
 	overview         string
 	originalLanguage string
@@ -403,9 +404,15 @@ func (p *CastleProvider) resolveTMDBHint(ctx context.Context, mediaID string) *c
 		OriginalLanguage string   `json:"original_language"`
 		OriginCountry    []string `json:"origin_country"`
 		Overview         string   `json:"overview"`
+		Runtime          int      `json:"runtime"`
+		EpisodeRunTime   []int    `json:"episode_run_time"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&payload) != nil {
 		return nil
+	}
+	rtMin := payload.Runtime
+	if rtMin <= 0 && len(payload.EpisodeRunTime) > 0 {
+		rtMin = payload.EpisodeRunTime[0]
 	}
 	dateStr := payload.ReleaseDate
 	if dateStr == "" {
@@ -423,6 +430,7 @@ func (p *CastleProvider) resolveTMDBHint(ctx context.Context, mediaID string) *c
 	}
 	hint := &castleTMDBHint{
 		year:             yr,
+		runtimeMinutes:   rtMin,
 		releaseDate:      relDate,
 		overview:         strings.TrimSpace(payload.Overview),
 		originalLanguage: strings.ToLower(strings.TrimSpace(payload.OriginalLanguage)),
@@ -653,6 +661,19 @@ func scoreCastleRowWithHint(row castleSearchRow, rawQuery string, hint *castleTM
 		sigQuery = queryTokens
 	}
 
+	rawNoYear := strings.TrimSpace(castleYearRegex.ReplaceAllString(rawQuery, ""))
+	hasColon := strings.Contains(rawNoYear, ":")
+	var subtitleTokens []string
+	if hasColon {
+		if colonIdx := strings.Index(rawNoYear, ":"); colonIdx >= 0 {
+			for _, st := range castleTokens(rawNoYear[colonIdx+1:]) {
+				if st != "the" && st != "a" && st != "an" && st != "of" && st != "in" && st != "and" && st != "movie" {
+					subtitleTokens = append(subtitleTokens, st)
+				}
+			}
+		}
+	}
+
 	rowSet := make(map[string]bool, len(rowTokens))
 	for _, t := range rowTokens {
 		rowSet[t] = true
@@ -660,6 +681,22 @@ func scoreCastleRowWithHint(row castleSearchRow, rawQuery string, hint *castleTM
 	querySet := make(map[string]bool, len(sigQuery))
 	for _, t := range sigQuery {
 		querySet[t] = true
+	}
+
+	// Enforce 100% token presence for 2-word titles (e.g. "Avengers Doomsday", "Ang Probinsyano")
+	// and require every colon-subtitle keyword (and >=75% overall tokens) when ':' is present.
+	if len(sigQuery) <= 2 {
+		for _, qt := range sigQuery {
+			if !rowSet[qt] {
+				return -1000
+			}
+		}
+	} else if hasColon {
+		for _, st := range subtitleTokens {
+			if !rowSet[st] {
+				return -1000
+			}
+		}
 	}
 
 	score := 0
@@ -676,6 +713,12 @@ func scoreCastleRowWithHint(row castleSearchRow, rawQuery string, hint *castleTM
 			score += 65
 		} else {
 			score -= 40
+		}
+	}
+	if len(sigQuery) >= 3 && hasColon {
+		minReq := int(float64(len(sigQuery))*0.75 + 0.9999)
+		if matched < minReq {
+			return -1000
 		}
 	}
 	if matched == len(sigQuery) {
@@ -1138,6 +1181,14 @@ func (p *CastleProvider) SearchAndResolve(ctx context.Context, mediaID, title st
 			if err := verifyPlayableStream(ctx, vData.VideoURL, headers, true); err != nil {
 				lastErr = fmt.Errorf("castle stream unreachable: %w", err)
 				continue
+			}
+			if hint != nil && hint.runtimeMinutes > 0 {
+				if durSec, dErr := ProbeStreamDurationSeconds(ctx, vData.VideoURL, headers, true); dErr == nil && durSec > 0 {
+					if !DurationMatchesExpected(durSec, hint.runtimeMinutes, isMovie) {
+						lastErr = fmt.Errorf("castle stream duration %ds mismatches TMDB %dm for %q", durSec, hint.runtimeMinutes, cand.row.Title)
+						continue
+					}
+				}
 			}
 			seenVideoURL[vData.VideoURL] = true
 

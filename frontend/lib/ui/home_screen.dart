@@ -69,6 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _selectedFilter = 0; // 0: All / Trending, 1: Anime & Animation, 2: Movies, 3: TV Series
   String _selectedGenre = "All";
   String _selectedYear = "All Years";
+  bool _usingBackendFilteredItems = false;
 
   static const List<({String category, String title})> _categoryCatalog = [
     (category: 'trending_week_movies', title: 'Trending Movies Worldwide'),
@@ -78,6 +79,10 @@ class _HomeScreenState extends State<HomeScreen> {
     (category: 'popular_tv', title: 'Popular Series Now'),
     (category: 'anime_series', title: 'Popular Anime Now'),
     (category: 'anime_movies', title: 'Anime Feature Films'),
+    (category: 'anime_dark_fantasy', title: 'Dark Fantasy Anime'),
+    (category: 'ai_short_series', title: 'AI Short Film Series'),
+    (category: 'zombie_survival', title: 'Zombie & Survival'),
+    (category: 'zombie_series', title: 'Zombie & Outbreak Series'),
     (category: 'asian_dramas', title: 'Asian Dramas & Series'),
     (category: 'philippine_cinema', title: 'Philippine Cinema'),
     (category: 'korean_dramas', title: 'Korean Dramas'),
@@ -87,18 +92,29 @@ class _HomeScreenState extends State<HomeScreen> {
     (category: 'japanese_dramas', title: 'Japanese Series'),
     (category: 'philippine_series', title: 'Philippine Series'),
     (category: 'action_thrillers', title: 'Action & Thrillers'),
+    (category: 'survival_thrillers', title: 'Survival Thrillers'),
+    (category: 'cyberpunk_dystopia', title: 'Cyberpunk & Dystopia'),
     (category: 'crime_mystery', title: 'Crime & Mystery'),
+    (category: 'heist_crime', title: 'Heist & Crime'),
+    (category: 'psychological_thrillers', title: 'Psychological Thrillers'),
     (category: 'scifi_fantasy', title: 'Sci-Fi & Fantasy'),
+    (category: 'space_opera', title: 'Space & Interstellar'),
+    (category: 'time_travel_scifi', title: 'Time Travel & Paradox'),
     (category: 'binge_thrillers_tv', title: 'Binge-Worthy Thrillers'),
     (category: 'scifi_series_tv', title: 'Sci-Fi & Fantasy Series'),
+    (category: 'martial_arts', title: 'Martial Arts & Combat'),
+    (category: 'supernatural_occult', title: 'Supernatural & Occult'),
+    (category: 'monster_creature', title: 'Monster & Creature Features'),
     (category: 'top_rated_movies', title: 'Critically Acclaimed Films'),
     (category: 'comedy_hits', title: 'Comedy Hits'),
+    (category: 'standup_specials', title: 'Comedy Specials'),
     (category: 'romance_picks', title: 'Romance Picks'),
     (category: 'adventure_epics', title: 'Adventure Epics'),
     (category: 'drama_series', title: 'Modern Drama Series'),
     (category: 'animation_picks', title: 'Animation Spotlight'),
     (category: 'horror_nights', title: 'Horror & Suspense'),
     (category: 'war_history', title: 'War & Historical'),
+    (category: 'sports_underdogs', title: 'Sports & Underdogs'),
     (category: 'top_rated_tv', title: 'Top Rated TV'),
     (category: 'classic_2000s', title: '2000s Classics'),
     (category: 'classic_90s', title: '90s Essentials'),
@@ -133,12 +149,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<MediaItem> get _filteredItems {
     return _items.where((it) {
-      // 1. Genre filter
-      if (_selectedGenre != "All") {
+      // 1. Genre filter (skip substring check when backend filtered results are loaded)
+      if (!_usingBackendFilteredItems && _selectedGenre != "All") {
         final query = _selectedGenre.toLowerCase();
         final title = it.title.toLowerCase();
         final overview = (it.overview ?? "").toLowerCase();
-        if (!title.contains(query) && !overview.contains(query)) {
+        final genres = (it.genres ?? const []).map((g) => g.toLowerCase());
+        if (!title.contains(query) &&
+            !overview.contains(query) &&
+            !genres.any((g) => g.contains(query))) {
           return false;
         }
       }
@@ -175,9 +194,17 @@ class _HomeScreenState extends State<HomeScreen> {
     _seedInitialDiscoveryShelves();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final roomService = Provider.of<RoomService>(context, listen: false);
-      roomService.onPartyPlayPrompt = (mediaId, title, streamUrl, episodeId, headers) {
+      roomService.onPartyPlayPrompt = (mediaId, title, streamUrl, episodeId, headers, {String? serverId, String? serverName}) {
         if (!mounted) return;
-        _showPartyPromptBanner(mediaId, title, streamUrl, episodeId, headers);
+        _showPartyPromptBanner(
+          mediaId,
+          title,
+          streamUrl,
+          episodeId,
+          headers,
+          serverId: serverId,
+          serverName: serverName,
+        );
       };
       _runAfterIntro(_handleStartupPrompts);
     });
@@ -546,44 +573,50 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _selectFilter(int index) async {
+  Future<void> _applyHomeFilters() async {
+    if (_selectedFilter == 0 && _selectedGenre == 'All' && _selectedYear == 'All Years') {
+      _usingBackendFilteredItems = false;
+      await _loadTrending();
+      return;
+    }
     setState(() {
-      _selectedFilter = index;
       _isLoading = true;
       _error = null;
     });
+    final typeParam = switch (_selectedFilter) {
+      1 => 'anime',
+      2 => 'movie',
+      3 => 'tv',
+      _ => 'all',
+    };
+    final genreParam = _selectedGenre == 'All' ? '' : _selectedGenre.toLowerCase();
+    final yearParam = _selectedYear == 'All Years' ? '' : _selectedYear;
     try {
-      if (index == 0) {
-        final items = await _api.getTrending();
-        setState(() {
-          _items = items;
-          _isLoading = false;
-        });
-      } else if (index == 1) {
-        final results = await _api.search('Anime');
+      final results = await _api.discoverFiltered(
+        type: typeParam,
+        genre: genreParam,
+        year: yearParam,
+      );
+      if (mounted) {
         setState(() {
           _items = results;
-          _isLoading = false;
-        });
-      } else if (index == 2) {
-        final items = await _api.getTrending();
-        setState(() {
-          _items = items.where((it) => it.type == 'movie').toList();
-          _isLoading = false;
-        });
-      } else if (index == 3) {
-        final items = await _api.getTrending();
-        setState(() {
-          _items = items.where((it) => it.type == 'tv' || it.id.startsWith('anime-')).toList();
+          _usingBackendFilteredItems = true;
           _isLoading = false;
         });
       }
-    } catch (e) {
-      setState(() {
-        _error = 'Failed to load content';
-        _isLoading = false;
-      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Failed to load filtered content';
+          _isLoading = false;
+        });
+      }
     }
+  }
+
+  Future<void> _selectFilter(int index) async {
+    setState(() => _selectedFilter = index);
+    await _applyHomeFilters();
   }
 
   Future<void> _loadTrending() async {
@@ -627,7 +660,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
 
-  void _showPartyPromptBanner(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers) {
+  void _showPartyPromptBanner(
+    String mediaId,
+    String title,
+    String streamUrl,
+    String episodeId,
+    Map<String, String>? headers, {
+    String? serverId,
+    String? serverName,
+  }) {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -659,10 +700,20 @@ class _HomeScreenState extends State<HomeScreen> {
           textColor: AppColors.accent,
           onPressed: () {
             final rs = Provider.of<RoomService>(context, listen: false);
+            final effectiveSrvId = (serverId != null && serverId.isNotEmpty)
+                ? serverId
+                : (rs.state?.serverId ?? '');
+            final effectiveSrvName = (serverName != null && serverName.isNotEmpty)
+                ? serverName
+                : (rs.state?.serverName ?? 'Synced Server');
+            final syncedSrv = effectiveSrvId.isNotEmpty
+                ? Server(id: effectiveSrvId, name: effectiveSrvName)
+                : null;
             final streamRes = StreamResult(
               sources: [StreamSource(url: streamUrl, quality: "1080p", isM3U8: true)],
               subtitles: [],
               headers: headers ?? {},
+              provider: effectiveSrvName,
             );
             Navigator.of(context).push(
               PlayerScreen.createRoute(
@@ -672,6 +723,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 episodeId: episodeId,
                 initialRoomCode: rs.currentRoomId,
                 streamResult: streamRes,
+                selectedServer: syncedSrv,
               ),
             );
           },
@@ -797,7 +849,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     !isLanMode
                         ? "Watch together with friends anywhere in the world on 4G/5G or Wi-Fi using short 6-character room codes. Encrypted end-to-end with AES-256."
-                        : "Direct peer-to-peer playback sync over your local Wi-Fi network without requiring internet. Encrypted with AES-256.",
+                        : "Direct group playback sync over your local Wi-Fi network without requiring internet. Encrypted with AES-256.",
                     style: TextStyle(color: palette.textSecondary, fontSize: 12.0, height: 1.35),
                   ),
                   const SizedBox(height: 14),
@@ -1024,7 +1076,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        "Peer-to-Peer Mesh Node",
+                        "Local Watch Group",
                         style: TextStyle(
                           color: palette.textPrimary,
                           fontWeight: FontWeight.bold,
@@ -1033,10 +1085,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       Text(
                         mode == MeshConnectionMode.directLanHost
-                            ? "Hosting Direct LAN Mesh Room"
+                            ? "Hosting Local Network Group"
                             : mode == MeshConnectionMode.directLanClient
-                                ? "Connected to LAN Peer Node"
-                                : "Local Sovereign Standalone Node",
+                                ? "Connected to Local Group"
+                                : "Ready for Local Network Groups",
                         style: TextStyle(
                           color: palette.textSecondary,
                           fontSize: 12,
@@ -1084,7 +1136,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Mesh Port", style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      Text("Group Sync Port", style: TextStyle(color: palette.textMuted, fontSize: 12)),
                       Text("$port", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
                     ],
                   ),
@@ -1092,7 +1144,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Node Peer ID", style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      Text("Your Group ID", style: TextStyle(color: palette.textMuted, fontSize: 12)),
                       Text(peerId, style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 12)),
                     ],
                   ),
@@ -1159,13 +1211,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
         if (mode == MeshConnectionMode.directLanHost) {
           dotColor = Colors.greenAccent;
-          label = isMobile ? "HOST" : "MESH HOST (:8888)";
+          label = isMobile ? "HOST" : "GROUP HOST (:8888)";
         } else if (mode == MeshConnectionMode.directLanClient) {
           dotColor = Colors.cyanAccent;
-          label = isMobile ? "PEER" : "MESH PEER";
+          label = isMobile ? "GUEST" : "GROUP GUEST";
         } else {
           dotColor = palette.textMuted;
-          label = isMobile ? "P2P" : "SOVEREIGN P2P";
+          label = isMobile ? "Groups" : "LOCAL GROUPS";
         }
 
         final badgeInner = Container(
@@ -1242,18 +1294,31 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _joinActivePartyStream(RoomStateData room) async {
     final roomService = Provider.of<RoomService>(context, listen: false);
     StreamResult? streamRes;
-    if (room.headers != null && room.headers!.isNotEmpty) {
+    Server? syncedSrv = room.serverId.isNotEmpty
+        ? Server(
+            id: room.serverId,
+            name: room.serverName.isNotEmpty ? room.serverName : 'Synced Server',
+          )
+        : null;
+    if (room.streamUrl.isNotEmpty) {
       streamRes = StreamResult(
         sources: [StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true)],
         subtitles: [],
-        headers: room.headers!,
+        headers: room.headers ?? {},
+        provider: room.serverName.isNotEmpty ? room.serverName : null,
       );
     } else if (room.mediaId.isNotEmpty) {
       try {
-        final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
-        final servers = await _api.getServers(srvId, title: room.title);
-        if (servers.isNotEmpty) {
-          streamRes = await _api.getSources(servers.first.id, title: room.title);
+        if (room.serverId.isNotEmpty) {
+          streamRes = await _api.getSources(room.serverId, title: room.title);
+        }
+        if (streamRes == null || streamRes.sources.isEmpty) {
+          final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
+          final servers = await _api.getServers(srvId, title: room.title);
+          if (servers.isNotEmpty) {
+            syncedSrv ??= servers.first;
+            streamRes = await _api.getSources(servers.first.id, title: room.title);
+          }
         }
       } catch (_) {}
     }
@@ -1262,11 +1327,14 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       PlayerScreen.createRoute(
         title: room.title,
-        streamUrl: (streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : room.streamUrl,
+        streamUrl: room.streamUrl.isNotEmpty
+            ? room.streamUrl
+            : ((streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : ''),
         mediaId: room.mediaId,
         episodeId: room.episodeId,
         initialRoomCode: roomService.currentRoomId,
         streamResult: streamRes,
+        selectedServer: syncedSrv,
       ),
     );
   }
@@ -1410,20 +1478,33 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final room = roomService.state;
-    if (room != null && room.streamUrl.isNotEmpty && mounted) {
+    if (room != null && (room.streamUrl.isNotEmpty || room.mediaId.isNotEmpty) && mounted) {
       StreamResult? streamRes;
-      if (room.headers != null && room.headers!.isNotEmpty) {
+      Server? syncedSrv = room.serverId.isNotEmpty
+          ? Server(
+              id: room.serverId,
+              name: room.serverName.isNotEmpty ? room.serverName : 'Synced Server',
+            )
+          : null;
+      if (room.streamUrl.isNotEmpty) {
         streamRes = StreamResult(
           sources: [StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true)],
           subtitles: [],
-          headers: room.headers!,
+          headers: room.headers ?? {},
+          provider: room.serverName.isNotEmpty ? room.serverName : null,
         );
       } else if (room.mediaId.isNotEmpty) {
         try {
-          final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
-          final servers = await _api.getServers(srvId, title: room.title);
-          if (servers.isNotEmpty) {
-            streamRes = await _api.getSources(servers.first.id, title: room.title);
+          if (room.serverId.isNotEmpty) {
+            streamRes = await _api.getSources(room.serverId, title: room.title);
+          }
+          if (streamRes == null || streamRes.sources.isEmpty) {
+            final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
+            final servers = await _api.getServers(srvId, title: room.title);
+            if (servers.isNotEmpty) {
+              syncedSrv ??= servers.first;
+              streamRes = await _api.getSources(servers.first.id, title: room.title);
+            }
           }
         } catch (_) {}
       }
@@ -1432,11 +1513,14 @@ class _HomeScreenState extends State<HomeScreen> {
       Navigator.of(context).push(
         PlayerScreen.createRoute(
           title: room.title,
-          streamUrl: (streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : room.streamUrl,
+          streamUrl: room.streamUrl.isNotEmpty
+              ? room.streamUrl
+              : ((streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : ''),
           mediaId: room.mediaId,
           episodeId: room.episodeId,
           initialRoomCode: code,
           streamResult: streamRes,
+          selectedServer: syncedSrv,
         ),
       );
     } else if (mounted) {
@@ -1662,6 +1746,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, setSheetState) {
           final palette = AppColors.of(context);
           return SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
             padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1677,6 +1762,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           _selectedFilter = 0;
                           _selectedGenre = "All";
                           _selectedYear = "All Years";
+                          _usingBackendFilteredItems = false;
                         });
                         setSheetState(() {});
                         _loadTrending();
@@ -1696,22 +1782,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     _buildSheetFilterChip(0, "All", _selectedFilter == 0, () {
                       setState(() => _selectedFilter = 0);
                       setSheetState(() {});
-                      _selectFilter(0);
+                      _applyHomeFilters();
                     }),
                     _buildSheetFilterChip(1, "Anime & Animation", _selectedFilter == 1, () {
                       setState(() => _selectedFilter = 1);
                       setSheetState(() {});
-                      _selectFilter(1);
+                      _applyHomeFilters();
                     }),
                     _buildSheetFilterChip(2, "Movies", _selectedFilter == 2, () {
                       setState(() => _selectedFilter = 2);
                       setSheetState(() {});
-                      _selectFilter(2);
+                      _applyHomeFilters();
                     }),
                     _buildSheetFilterChip(3, "TV Series", _selectedFilter == 3, () {
                       setState(() => _selectedFilter = 3);
                       setSheetState(() {});
-                      _selectFilter(3);
+                      _applyHomeFilters();
                     }),
                   ],
                 ),
@@ -1726,11 +1812,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     return _buildSheetFilterChip(0, g, sel, () {
                       setState(() => _selectedGenre = g);
                       setSheetState(() {});
-                      if (g != "All") {
-                        _api.search(g).then((res) {
-                          if (mounted) setState(() => _items = res);
-                        });
-                      }
+                      _applyHomeFilters();
                     });
                   }).toList(),
                 ),
@@ -1745,6 +1827,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     return _buildSheetFilterChip(0, y, sel, () {
                       setState(() => _selectedYear = y);
                       setSheetState(() {});
+                      _applyHomeFilters();
                     });
                   }).toList(),
                 ),
@@ -2149,11 +2232,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: () {
                           final val = !isSel || g == "All";
                           setState(() => _selectedGenre = val ? g : "All");
-                          if (val && g != "All") {
-                            _api.search(g).then((res) {
-                              if (mounted) setState(() => _items = res);
-                            });
-                          }
+                          _applyHomeFilters();
                         },
                         child: _wrapFrostedSurface(
                           radius: 18,
@@ -2173,7 +2252,10 @@ class _HomeScreenState extends State<HomeScreen> {
               value: _selectedYear,
               items: _years,
               labelOf: (y) => y,
-              onChanged: (val) => setState(() => _selectedYear = val),
+              onChanged: (val) {
+                setState(() => _selectedYear = val);
+                _applyHomeFilters();
+              },
             ),
           ],
         ),
@@ -2390,6 +2472,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         _selectedFilter = 0;
                                         _selectedGenre = "All";
                                         _selectedYear = "All Years";
+                                        _usingBackendFilteredItems = false;
                                       });
                                       _loadTrending();
                                     },
@@ -2797,16 +2880,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            if (item.year != null && item.year!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                item.year!,
-                style: const TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 10,
-                ),
+            const SizedBox(height: 4),
+            Text(
+              (item.year != null && item.year!.trim().isNotEmpty) ? item.year!.trim() : 'TBA',
+              style: const TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 10,
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -2974,11 +3055,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      if (item.year != null && item.year!.isNotEmpty)
-                        Text(
-                          item.year!,
-                          style: TextStyle(color: palette.textMuted, fontSize: 11),
-                        ),
+                      Text(
+                        (item.year != null && item.year!.trim().isNotEmpty) ? item.year!.trim() : 'TBA',
+                        style: TextStyle(color: palette.textMuted, fontSize: 11),
+                      ),
                       if (item.duration != null && item.duration!.isNotEmpty) ...[
                         const SizedBox(width: 6),
                         Text(
@@ -3225,10 +3305,11 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                                           ],
                                         ),
                                       ),
-                                    if (year.isNotEmpty) ...[
-                                      const SizedBox(width: 8),
-                                      Text(year, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                                    ],
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      year.trim().isNotEmpty ? year.trim() : 'TBA',
+                                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                    ),
                                     const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

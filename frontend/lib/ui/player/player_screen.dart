@@ -14,12 +14,14 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../constants/theme.dart';
+import '../../models/download_model.dart';
 import '../../models/media_item.dart' hide SubtitleTrack;
 import '../../models/media_item.dart' as models show SubtitleTrack;
 import '../../services/api_service.dart';
 import '../../services/audio_fx_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/detached_player_service.dart';
+import '../../services/download_service.dart';
 import '../../services/local_store_service.dart';
 import '../../services/room_service.dart';
 import '../../services/playback_service.dart';
@@ -33,6 +35,7 @@ import 'episodes_drawer.dart';
 import 'mobile_gestures.dart';
 import 'player_settings_modal.dart';
 import 'room_chat_drawer.dart';
+import '../components/ambient_video_backdrop.dart';
 import '../components/app_skeleton.dart';
 import '../components/app_toast.dart';
 import '../components/floating_mini_player.dart';
@@ -63,6 +66,8 @@ class PlayerScreen extends StatefulWidget {
   final bool isPartySynced;
   final String? initialAudioTrack;
   final String? initialServerId;
+  final Server? selectedServer;
+  final bool launchedViaAuto;
   final String? originalLanguage;
   final bool startInFullscreen;
   final bool animateFromMiniPlayer;
@@ -84,6 +89,8 @@ class PlayerScreen extends StatefulWidget {
     this.isPartySynced = true,
     this.initialAudioTrack,
     this.initialServerId,
+    this.selectedServer,
+    this.launchedViaAuto = false,
     this.originalLanguage,
     this.startInFullscreen = false,
     this.animateFromMiniPlayer = false,
@@ -107,6 +114,8 @@ class PlayerScreen extends StatefulWidget {
     bool isPartySynced = true,
     String? initialAudioTrack,
     String? initialServerId,
+    Server? selectedServer,
+    bool launchedViaAuto = false,
     String? originalLanguage,
     bool startInFullscreen = false,
     bool animateFromMiniPlayer = false,
@@ -132,6 +141,8 @@ class PlayerScreen extends StatefulWidget {
         isPartySynced: isPartySynced,
         initialAudioTrack: initialAudioTrack,
         initialServerId: initialServerId,
+        selectedServer: selectedServer,
+        launchedViaAuto: launchedViaAuto,
         originalLanguage: originalLanguage,
         startInFullscreen: startInFullscreen,
         animateFromMiniPlayer: animateFromMiniPlayer,
@@ -172,6 +183,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isSwitchingSource = false;
   bool _userPickedAudioTrack = false;
   bool _failoverDispatchedForLoad = false;
+  bool _isApplyingRemoteMediaChange = false;
   int _serverLoadToken = 0;
   Duration _lastKnownPlaybackPosition = Duration.zero;
   bool _wasInAndroidPip = false;
@@ -223,6 +235,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   final Map<String, ServerStateStatus> _serverStatuses = {};
   final Set<String> _favoriteServers = {};
   Server? _currentServer;
+  bool _isAutoServerMode = false;
+  final TextEditingController _episodeGridSearchCtrl = TextEditingController();
+  String _episodeGridQuery = '';
   final Map<String, AudioTrack> _nativeAudioTrackMap = {};
   final Map<String, Server> _serverAudioTrackMap = {};
   final Map<String, SubtitleTrack> _nativeSubtitleTrackMap = {};
@@ -327,6 +342,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     _currentRoomCode = widget.initialRoomCode;
     _currentStreamResult = widget.streamResult;
     _isPartySynced = widget.isPartySynced;
+    _isAutoServerMode = widget.launchedViaAuto;
+    _currentServer = widget.selectedServer;
+    if (_currentServer != null) {
+      _serverStatuses[_currentServer!.id] = ServerStateStatus.active;
+    }
     if (_currentStreamResult != null && _currentStreamResult!.sources.isNotEmpty) {
       final matchedSource = _currentStreamResult!.sources.firstWhere(
         (s) => s.url == _currentStreamUrl,
@@ -364,6 +384,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _settingsService!.addListener(_onSettingsChanged);
     _playbackService!.addListener(_onPlaybackPipChanged);
+    _playbackService!.registerPipVideoController(_controller);
     _playbackService!.onPipPlayPauseRequested = _togglePlayPause;
     _syncAutoPip();
     _playbackService!.syncAndroidPipPlaybackState(_player.state.playing);
@@ -686,6 +707,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     return _currentQuality;
   }
 
+  String get _activeSourceLabel {
+    final resolved = (_currentStreamResult?.provider ?? _currentServer?.name ?? '').trim();
+    if (_isAutoServerMode) {
+      return resolved.isNotEmpty ? 'Auto • $resolved' : 'Auto';
+    }
+    return resolved.isNotEmpty ? resolved : 'Default';
+  }
+
   Future<void> _openMedia(
     String url, {
     Map<String, String>? headers,
@@ -726,13 +755,16 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     if (!mounted) return;
     final roomService = Provider.of<RoomService>(context, listen: false);
-    if (roomService.isInParty && roomService.isHost) {
+    if (!_isApplyingRemoteMediaChange && roomService.isInParty && roomService.isHost) {
       roomService.sendChangeMedia(
         widget.mediaId,
         _currentTitle,
         url,
         _currentEpisodeId ?? widget.episodeId ?? '',
         headers: headers,
+        serverId: _currentServer?.id ?? widget.initialServerId,
+        serverName: _currentStreamResult?.provider ?? _currentServer?.name,
+        position: (start?.inMilliseconds ?? _player.state.position.inMilliseconds) / 1000.0,
       );
     }
   }
@@ -1022,7 +1054,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       initialTab: tab,
       isBottomSheet: isBottomSheet,
       isDrawer: isDrawer,
-      onSelectServer: onSelectServer ?? (srv) => _loadServerAndStream(srv),
+      isAutoServerMode: _isAutoServerMode,
+      activeAutoProvider: _currentStreamResult?.provider ?? _currentServer?.name,
+      onSelectServer: onSelectServer ?? (srv) => _loadServerAndStream(srv, isManualSwitch: true),
       onSelectQuality: _switchSource,
       onSelectSubtitle: _switchSubtitle,
       onSelectAudioTrack: _switchAudioTrack,
@@ -1242,12 +1276,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
-  Future<void> _loadServerAndStream(Server srv, {bool isAutoFailover = false}) async {
+  Future<void> _loadServerAndStream(Server srv, {bool isAutoFailover = false, bool isManualSwitch = false}) async {
     _bufferingWatchdog?.cancel();
     final loadToken = ++_serverLoadToken;
     _failoverDispatchedForLoad = false;
     _userPickedAudioTrack = false;
     setState(() {
+      if (isManualSwitch) {
+        _isAutoServerMode = false;
+      }
       _currentServer = srv;
       _serverStatuses[srv.id] = ServerStateStatus.loading;
     });
@@ -1276,6 +1313,23 @@ class _PlayerScreenState extends State<PlayerScreen>
         await _openMediaPreservingSession(src.url, headers: res.headers);
         if (!mounted || loadToken != _serverLoadToken) return;
         _autoSelectLanguageAudio(srv);
+
+        // Sync explicit server choice across party (even when initiated by non-host synced member)
+        if (isManualSwitch && mounted) {
+          final roomService = Provider.of<RoomService>(context, listen: false);
+          if (roomService.isInParty && _isPartySynced && !roomService.isHost) {
+            roomService.sendChangeMedia(
+              widget.mediaId,
+              _currentTitle,
+              src.url,
+              _currentEpisodeId ?? widget.episodeId ?? '',
+              headers: res.headers,
+              serverId: srv.id,
+              serverName: res.provider ?? srv.name,
+              position: _lastKnownPlaybackPosition.inMilliseconds / 1000.0,
+            );
+          }
+        }
 
         AppToast.show(
           context,
@@ -1847,16 +1901,26 @@ class _PlayerScreenState extends State<PlayerScreen>
         _currentStreamUrl,
         _currentEpisodeId ?? widget.episodeId ?? '',
         headers: widget.streamResult?.headers,
+        serverId: _currentServer?.id ?? widget.initialServerId,
+        serverName: _currentStreamResult?.provider ?? _currentServer?.name,
+        position: _player.state.position.inMilliseconds / 1000.0,
       );
     }
 
     // Handlers for incoming sync events (respecting _isPartySynced)
     roomService.onRoomStateReceived = (roomState) {
       if (!mounted || !_isPartySynced) return;
+      if (roomState.serverId != null && roomState.serverId!.isNotEmpty && _currentServer?.id != roomState.serverId) {
+        final matched = _availableServers.where((s) => s.id == roomState.serverId).toList();
+        _currentServer = matched.isNotEmpty
+            ? matched.first
+            : Server(id: roomState.serverId!, name: roomState.serverName ?? 'Synced Server');
+      }
       if (roomState.streamUrl.isNotEmpty && roomState.streamUrl != _currentStreamUrl) {
         setState(() {
           _currentTitle = roomState.title;
           _currentStreamUrl = roomState.streamUrl;
+          _isAutoServerMode = false;
         });
         _player.stop();
         _player.open(Media(roomState.streamUrl, httpHeaders: roomState.headers));
@@ -1901,22 +1965,69 @@ class _PlayerScreenState extends State<PlayerScreen>
       _player.seek(Duration(milliseconds: (position * 1000).toInt()));
     };
 
-    roomService.onMediaChangedReceived = (mediaId, title, streamUrl) {
-      if (!mounted) return;
+    roomService.onMediaChangedReceived = (
+      mediaId,
+      title,
+      streamUrl, {
+      String? serverId,
+      String? serverName,
+      double? position,
+    }) async {
+      if (!mounted || !_isPartySynced) return;
+      final bool isSameMediaServerSwitch = mediaId == _currentMediaId;
+      Server? nextSrv;
+      if (serverId != null && serverId.isNotEmpty) {
+        final matched = _availableServers.where((s) => s.id == serverId).toList();
+        nextSrv = matched.isNotEmpty
+            ? matched.first
+            : Server(id: serverId, name: (serverName != null && serverName.isNotEmpty) ? serverName : 'Synced Server');
+      }
       setState(() {
         _currentTitle = title;
         _currentStreamUrl = streamUrl;
+        _isAutoServerMode = false;
+        if (nextSrv != null) {
+          _currentServer = nextSrv;
+          _serverStatuses[nextSrv.id] = ServerStateStatus.active;
+        }
       });
       roomService.localActiveMediaId = mediaId;
       final headers = roomService.state?.headers;
-      _player.stop();
-      _player.open(Media(streamUrl, httpHeaders: headers));
-      _player.play();
-      AppToast.show(
-        context,
-        'Now playing with party: $title',
-        type: ToastType.info,
-      );
+      _isApplyingRemoteMediaChange = true;
+      try {
+        if (isSameMediaServerSwitch) {
+          if (position != null && position > 0) {
+            _lastKnownPlaybackPosition = Duration(milliseconds: (position * 1000).round());
+          }
+          await _openMediaPreservingSession(streamUrl, headers: headers);
+          if (mounted) {
+            AppToast.show(
+              context,
+              'Party switched source: ${serverName ?? nextSrv?.name ?? 'Synced Server'}',
+              type: ToastType.info,
+            );
+          }
+        } else {
+          await _player.stop();
+          await _player.open(
+            Media(
+              streamUrl,
+              httpHeaders: headers,
+              start: (position != null && position > 0) ? Duration(milliseconds: (position * 1000).round()) : null,
+            ),
+          );
+          await _player.play();
+          if (mounted) {
+            AppToast.show(
+              context,
+              'Now playing with party: $title',
+              type: ToastType.info,
+            );
+          }
+        }
+      } finally {
+        _isApplyingRemoteMediaChange = false;
+      }
     };
 
     // Continuous Sync Drift Guard: Checks every 4 seconds to correct drift > 2.5s
@@ -2952,6 +3063,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _minimizeController.dispose();
     _settingsDrawerController.dispose();
     _detachMorphController.dispose();
+    _episodeGridSearchCtrl.dispose();
     _bufferingWatchdog?.cancel();
     _hideControlsTimer?.cancel();
     _historyTimer?.cancel();
@@ -2971,6 +3083,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     roomService.onMediaChangedReceived = null;
 
     if (!_disposedForPiP) {
+      _playbackService?.unregisterPipVideoController(_controller);
       _playbackService?.syncAndroidAutoPip(false);
       AudioFxService.instance.release();
       _player.stop();
@@ -3337,14 +3450,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                     builder: (context, snapshotPos) {
                       final position = snapshotPos.data ?? Duration.zero;
                       final volSvc = _tryVolumeService(context, listen: true);
+                      final boostPct = _settingsService?.volumeBoostPercent ?? 100;
                       final double volume = (!kIsWeb && Platform.isAndroid && volSvc != null)
                           ? volSvc.volume
-                          : _baseVolume.clamp(0.0, 1.0);
+                          : (_baseVolume < 0.999 ? _baseVolume.clamp(0.0, 1.0) : (boostPct / 100.0).clamp(1.0, 2.5));
 
                       return DesktopHUD(
                         isVisible: _controlsVisible,
                         title: _currentTitle,
-                        subtitle: _currentSubtitle,
+                        subtitle: _currentSubtitle != null && _currentSubtitle!.isNotEmpty
+                            ? '$_currentSubtitle • $_activeSourceLabel'
+                            : (_isFullscreen ? _activeSourceLabel : null),
                         isPlaying: isPlaying,
                         isBuffering: _isBuffering,
                         position: position,
@@ -3375,11 +3491,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onSeek: _seek,
                         onVolumeChange: (val) {
                           final volSvc = _volumeService ?? _tryVolumeService(context);
-                          if (volSvc != null) {
-                            volSvc.setVolume(val, showHud: true);
-                          } else {
+                          if (!kIsWeb && Platform.isAndroid && volSvc != null) {
+                            volSvc.setVolume(val.clamp(0.0, 1.0), showHud: true);
+                          } else if (val <= 1.0) {
                             _baseVolume = val.clamp(0.0, 1.0);
+                            _settingsService?.setVolumeBoostPercent(100);
                             _syncPlayerEffectiveVolume();
+                          } else {
+                            _baseVolume = 1.0;
+                            _settingsService?.setVolumeBoostPercent((val * 100).round().clamp(100, 250));
+                            _applyAudioDsp();
                           }
                           _onUserInteraction();
                         },
@@ -3701,6 +3822,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         _currentStreamUrl = picked.url;
         _currentQuality = picked.quality;
         _currentStreamResult = streamRes;
+        _currentServer = srv;
+        _isAutoServerMode = true;
         _isPartySynced = playForParty;
       });
 
@@ -3714,6 +3837,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           picked.url,
           item.id,
           headers: streamRes.headers,
+          serverId: srv.id,
+          serverName: streamRes.provider ?? srv.name,
         );
       }
     } catch (e) {
@@ -3949,266 +4074,587 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  DownloadService? _tryDownloadService(BuildContext ctx, {bool listen = true}) {
+    try {
+      return Provider.of<DownloadService>(ctx, listen: listen);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<Episode> get _filteredEpisodeGridList {
+    final qRaw = _episodeGridQuery.trim().toLowerCase();
+    if (qRaw.isEmpty) return _episodes;
+    final qNum = qRaw.replaceAll(RegExp(r'[^0-9]'), '');
+    return _episodes.where((ep) {
+      final numStr = ep.number.toString();
+      if (qNum.isNotEmpty && numStr == qNum) return true;
+      if (qNum.isNotEmpty && numStr.contains(qNum) && (qRaw == numStr || qRaw.startsWith('ep') || qRaw.startsWith('e$qNum'))) {
+        return true;
+      }
+      return ep.title.toLowerCase().contains(qRaw) ||
+          (ep.overview?.toLowerCase().contains(qRaw) ?? false) ||
+          'ep $numStr'.contains(qRaw);
+    }).toList();
+  }
+
+  Widget _buildEpisodeGridSearchBar({EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 6)}) {
+    if (_episodes.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: padding,
+      child: TextField(
+        controller: _episodeGridSearchCtrl,
+        onChanged: (v) => setState(() => _episodeGridQuery = v),
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: InputDecoration(
+          hintText: 'Search episode number or title...',
+          hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
+          prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 17),
+          suffixIcon: _episodeGridQuery.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 16),
+                  onPressed: () {
+                    _episodeGridSearchCtrl.clear();
+                    setState(() => _episodeGridQuery = '');
+                  },
+                )
+              : null,
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white.withValues(alpha: 0.06),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.surfaceBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.surfaceBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: AppColors.accentBright),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openInPlayerDownloadSheet() async {
+    final dlSvc = _tryDownloadService(context, listen: false);
+    if (dlSvc == null || kIsWeb || _isOffline) return;
+
+    final item = _details ??
+        MediaItem(
+          id: _currentMediaId,
+          title: _currentTitle,
+          type: _isSeries ? 'tv' : 'movie',
+          poster: _effectivePoster,
+        );
+    final Episode? activeEp = _isSeries && _episodes.isNotEmpty
+        ? _episodes.firstWhere(
+            (e) => e.id == _currentEpisodeId,
+            orElse: () => _episodes.first,
+          )
+        : null;
+
+    final defaultPref = _settingsService?.defaultQuality ?? 'Best';
+    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? 'Best' : defaultPref;
+
+    final autoOpt = Server(id: '__auto__', name: 'Auto (Best)', badge: 'Best');
+    final serverChoices = <Server>[
+      autoOpt,
+      ..._availableServers.where((s) => !s.id.contains('-srv-dub-')).take(5),
+    ];
+    Server selectedDlServer = (_currentServer != null)
+        ? serverChoices.firstWhere(
+            (s) => s.id == _currentServer!.id,
+            orElse: () => _currentServer!,
+          )
+        : autoOpt;
+    if (!serverChoices.any((s) => s.id == selectedDlServer.id)) {
+      serverChoices.insert(1, selectedDlServer);
+    }
+
+    final chosen = await showAppGlassSheet<({String quality, String? serverId, String serverName})>(
+      context: context,
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final palette = AppColors.of(ctx);
+          const options = [
+            (key: 'Best', desc: 'Highest available bitrate'),
+            (key: '1080p', desc: 'Full HD (1080p)'),
+            (key: '720p', desc: 'HD balanced size (720p)'),
+            (key: '480p', desc: 'Data saver (480p SD)'),
+            (key: '360p', desc: 'Smallest & fastest (360p)'),
+          ];
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                activeEp != null ? 'Download E${activeEp.number} • $_currentTitle' : 'Download "$_currentTitle"',
+                style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Source: ${selectedDlServer.id == _currentServer?.id ? '${selectedDlServer.name} (Currently Playing)' : selectedDlServer.name}',
+                style: TextStyle(color: palette.accentBright, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: serverChoices.map((srv) {
+                    final sel = srv.id == selectedDlServer.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        onTap: () => setSheetState(() => selectedDlServer = srv),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: sel
+                                ? AppColors.accent.withValues(alpha: palette.isDark ? 0.52 : 0.85)
+                                : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            border: Border.all(
+                              color: sel ? AppColors.accentBright : palette.surfaceBorder,
+                            ),
+                          ),
+                          child: Text(
+                            srv.name,
+                            style: TextStyle(
+                              color: sel ? Colors.white : palette.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...options.map((opt) {
+                final sel = selectedQuality.toLowerCase() == opt.key.toLowerCase();
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: sel
+                        ? AppColors.accent.withValues(alpha: 0.28)
+                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: sel ? AppColors.accentBright : palette.glassBorder),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    title: Text(
+                      opt.key,
+                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5),
+                    ),
+                    subtitle: Text(
+                      opt.desc,
+                      style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                    ),
+                    trailing: sel ? const Icon(Icons.check_circle_rounded, color: AppColors.accentBright, size: 19) : null,
+                    onTap: () => setSheetState(() => selectedQuality = opt.key),
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.download_rounded, size: 19),
+                label: Text(
+                  'Start Download ($selectedQuality)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                ),
+                onPressed: () => Navigator.of(ctx).pop((
+                  quality: selectedQuality,
+                  serverId: selectedDlServer.id == '__auto__' ? null : selectedDlServer.id,
+                  serverName: selectedDlServer.name,
+                )),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (chosen == null || !mounted) return;
+    final usePreResolved = chosen.serverId != null && chosen.serverId == _currentServer?.id;
+    if (activeEp != null) {
+      await dlSvc.enqueueEpisodeDownload(
+        item: item,
+        episode: activeEp,
+        quality: chosen.quality,
+        serverId: chosen.serverId,
+      );
+      if (mounted) {
+        AppToast.show(context, 'Downloading E${activeEp.number} (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
+      }
+    } else {
+      await dlSvc.enqueueMovieDownload(
+        item: item,
+        quality: chosen.quality,
+        serverId: chosen.serverId,
+        preResolvedStream: usePreResolved ? _currentStreamResult : null,
+      );
+      if (mounted) {
+        AppToast.show(context, 'Downloading "$_currentTitle" (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
+      }
+    }
+  }
+
   // --- Layout: YouTube-Style Windowed Desktop ---
   Widget _buildYouTubeDesktopLayout(
     RoomService roomService,
     bool isRoomActive, {
     Widget? videoSlot,
   }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: Container(
-                    color: Colors.black,
-                    child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _currentTitle,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (_currentSubtitle != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          _currentSubtitle!,
-                          style: TextStyle(
-                            color: AppColors.accentBright.withOpacity(0.95),
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.accent.withOpacity(0.28),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _isOffline ? 'Offline Ready' : _effectiveQualityDisplay,
-                              style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const Spacer(),
-                          if (!isRoomActive && !_isOffline)
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.accent.withOpacity(0.28),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                side: const BorderSide(color: AppColors.accentMid),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                              ),
-                              icon: const Icon(Icons.group_add_rounded, size: 18),
-                              label: const Text('Watch Party'),
-                              onPressed: _createRoomOnDemand,
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+    final settings = Provider.of<SettingsService>(context);
+    final ambientOn = settings.ambientMode && !_isFullscreen;
+    final filteredEps = _filteredEpisodeGridList;
 
-                // TV Series Seasons & Episodes Grid
-                if (_isSeries) ...[
-                  const Divider(color: Colors.white10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    child: Row(
-                      children: [
-                        const Text(
-                          'Seasons & Episodes',
-                          style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(width: 16),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceElevated,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<int>(
-                              value: _selectedSeason,
-                              dropdownColor: AppColors.surfaceElevated,
-                              icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                              items: _availableSeasons.map((s) {
-                                return DropdownMenuItem<int>(
-                                  value: s,
-                                  child: Text('Season $s'),
-                                );
-                              }).toList(),
-                              onChanged: (val) {
-                                if (val != null && val != _selectedSeason) {
-                                  setState(() => _selectedSeason = val);
-                                  _loadSeriesData();
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: _loadingEpisodes
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 12),
-                            child: EpisodeGridSkeleton(crossAxisCount: 6, count: 12),
-                          )
-                        : _episodes.isEmpty
-                            ? const Padding(padding: EdgeInsets.all(16), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
-                            : GridView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 6,
-                                  childAspectRatio: 1.4,
-                                  crossAxisSpacing: 8,
-                                  mainAxisSpacing: 8,
-                                ),
-                                itemCount: _episodes.length,
-                                itemBuilder: (ctx, idx) {
-                                  final ep = _episodes[idx];
-                                  final isPlaying = ep.id == _currentEpisodeId || (_currentEpisodeId == null && idx == 0);
-                                  return InkWell(
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () => _selectEpisode(ep),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: isPlaying ? AppColors.accent : AppColors.surfaceElevated,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: isPlaying ? AppColors.accent : Colors.white12,
-                                        ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        'EP ${ep.number}',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: isPlaying ? FontWeight.bold : FontWeight.normal,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
-              ],
-            ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 360,
+          height: 560,
+          child: AmbientVideoBackdrop(
+            imageUrl: _effectivePoster,
+            enabled: ambientOn,
+            isPlaying: _player.state.playing,
           ),
         ),
-
-        // Right Sidebar: Tabs for Recommended & Chat
-        Container(
-          width: 360,
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
-          ),
-          child: Column(
-            children: [
-              Container(
-                height: 48,
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
-                ),
-                child: Row(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => setState(() => _selectedRightTab = 1),
-                        child: Container(
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                color: _selectedRightTab == 1 ? AppColors.accent : Colors.transparent,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          child: Text(
-                            'Recommended',
-                            style: TextStyle(
-                              color: _selectedRightTab == 1 ? AppColors.accentBright : Colors.white70,
-                              fontSize: 13,
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Container(
+                        color: Colors.black,
+                        child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _currentTitle,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                        ),
+                          if (_currentSubtitle != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              _currentSubtitle!,
+                              style: TextStyle(
+                                color: AppColors.accentBright.withOpacity(0.95),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: AppColors.accent.withOpacity(0.28),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  _isOffline ? 'Offline Ready' : _effectiveQualityDisplay,
+                                  style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              if (!_isOffline)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.white12),
+                                  ),
+                                  child: Text(
+                                    _activeSourceLabel,
+                                    style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              if (!_isOffline && !kIsWeb)
+                                Builder(
+                                  builder: (ctx) {
+                                    final dlSvc = _tryDownloadService(ctx);
+                                    if (dlSvc == null) return const SizedBox.shrink();
+                                    final task = dlSvc.findTask(_currentMediaId, episodeId: _currentEpisodeId);
+                                    final isDone = task?.status == DownloadStatus.completed && task?.localVideoPath != null;
+                                    final isActive = task?.isActive ?? false;
+                                    return OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: isDone ? Colors.greenAccent : Colors.white,
+                                        backgroundColor: isDone
+                                            ? Colors.greenAccent.withValues(alpha: 0.14)
+                                            : Colors.white.withValues(alpha: 0.06),
+                                        side: BorderSide(
+                                          color: isDone ? Colors.greenAccent.withValues(alpha: 0.5) : AppColors.surfaceBorder,
+                                        ),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                      ),
+                                      icon: isActive
+                                          ? const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright),
+                                            )
+                                          : Icon(isDone ? Icons.offline_pin_rounded : Icons.download_rounded, size: 17),
+                                      label: Text(
+                                        isDone ? 'Downloaded' : (isActive ? '${((task?.progress ?? 0) * 100).round()}%' : 'Download'),
+                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                      ),
+                                      onPressed: isDone || isActive ? null : _openInPlayerDownloadSheet,
+                                    );
+                                  },
+                                ),
+                              if (!isRoomActive && !_isOffline)
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.accent.withOpacity(0.28),
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    side: const BorderSide(color: AppColors.accentMid),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                  ),
+                                  icon: const Icon(Icons.group_add_rounded, size: 18),
+                                  label: const Text('Watch Party'),
+                                  onPressed: _createRoomOnDemand,
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    if (isRoomActive)
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => setState(() => _selectedRightTab = 2),
-                          child: Container(
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: _selectedRightTab == 2 ? AppColors.accent : Colors.transparent,
-                                  width: 2,
+
+                    // TV Series Seasons & Episodes Grid
+                    if (_isSeries) ...[
+                      const Divider(color: Colors.white10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        child: Row(
+                          children: [
+                            const Text(
+                              'Seasons & Episodes',
+                              style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(width: 16),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<int>(
+                                  value: _selectedSeason,
+                                  dropdownColor: AppColors.surfaceElevated,
+                                  icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                  items: _availableSeasons.map((s) {
+                                    return DropdownMenuItem<int>(
+                                      value: s,
+                                      child: Text('Season $s'),
+                                    );
+                                  }).toList(),
+                                  onChanged: (val) {
+                                    if (val != null && val != _selectedSeason) {
+                                      setState(() => _selectedSeason = val);
+                                      _loadSeriesData();
+                                    }
+                                  },
                                 ),
                               ),
                             ),
-                            child: Text(
-                              'Chat',
-                              style: TextStyle(
-                                color: _selectedRightTab == 2 ? AppColors.accentBright : Colors.white70,
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
+                          ],
+                        ),
+                      ),
+                      _buildEpisodeGridSearchBar(padding: const EdgeInsets.fromLTRB(20, 0, 20, 10)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: _loadingEpisodes
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 12),
+                                child: EpisodeGridSkeleton(crossAxisCount: 6, count: 12),
+                              )
+                            : _episodes.isEmpty
+                                ? const Padding(padding: EdgeInsets.all(16), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
+                                : filteredEps.isEmpty
+                                    ? Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Text('No episodes match "$_episodeGridQuery".', style: const TextStyle(color: AppColors.textSecondary)),
+                                      )
+                                    : GridView.builder(
+                                        shrinkWrap: true,
+                                        physics: const NeverScrollableScrollPhysics(),
+                                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: 6,
+                                          childAspectRatio: 1.4,
+                                          crossAxisSpacing: 8,
+                                          mainAxisSpacing: 8,
+                                        ),
+                                        itemCount: filteredEps.length,
+                                        itemBuilder: (ctx, idx) {
+                                          final ep = filteredEps[idx];
+                                          final isPlaying = ep.id == _currentEpisodeId ||
+                                              (_currentEpisodeId == null && idx == 0 && _episodeGridQuery.isEmpty);
+                                          return InkWell(
+                                            borderRadius: BorderRadius.circular(8),
+                                            onTap: () => _selectEpisode(ep),
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                color: isPlaying ? AppColors.accent : AppColors.surfaceElevated,
+                                                borderRadius: BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: isPlaying ? AppColors.accent : Colors.white12,
+                                                ),
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Text(
+                                                'EP ${ep.number}',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: isPlaying ? FontWeight.bold : FontWeight.normal,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
+            // Right Sidebar: Tabs for Recommended & Chat
+            Container(
+              width: 360,
+              decoration: const BoxDecoration(
+                color: AppColors.surface,
+                border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() => _selectedRightTab = 1),
+                            child: Container(
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: _selectedRightTab == 1 ? AppColors.accent : Colors.transparent,
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                'Recommended',
+                                style: TextStyle(
+                                  color: _selectedRightTab == 1 ? AppColors.accentBright : Colors.white70,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
+                        if (isRoomActive)
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => setState(() => _selectedRightTab = 2),
+                              child: Container(
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: _selectedRightTab == 2 ? AppColors.accent : Colors.transparent,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Chat',
+                                  style: TextStyle(
+                                    color: _selectedRightTab == 2 ? AppColors.accentBright : Colors.white70,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
 
-              // Sidebar Body
-              Expanded(
-                child: _selectedRightTab == 2 && isRoomActive
-                    ? RoomChatDrawer(
-                        roomService: roomService,
-                        onClose: () => setState(() => _selectedRightTab = 1),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: _recommended.length,
-                        itemBuilder: (context, i) => _buildRecommendedItemCard(_recommended[i]),
-                      ),
+                  // Sidebar Body
+                  Expanded(
+                    child: _selectedRightTab == 2 && isRoomActive
+                        ? RoomChatDrawer(
+                            roomService: roomService,
+                            onClose: () => setState(() => _selectedRightTab = 1),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            itemCount: _recommended.length,
+                            itemBuilder: (context, i) => _buildRecommendedItemCard(_recommended[i]),
+                          ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );
@@ -4220,193 +4666,304 @@ class _PlayerScreenState extends State<PlayerScreen>
     bool isRoomActive, {
     Widget? videoSlot,
   }) {
-    return SafeArea(
-      bottom: false,
-      child: Column(
+    final settings = Provider.of<SettingsService>(context);
+    final ambientOn = settings.ambientMode && !_isFullscreen;
+    final filteredEps = _filteredEpisodeGridList;
+
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        // Top 16:9 Video Player (Sticky)
-        AspectRatio(
-          aspectRatio: 16 / 9,
-          child: Container(
-            color: Colors.black,
-            child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 460,
+          child: AmbientVideoBackdrop(
+            imageUrl: _effectivePoster,
+            enabled: ambientOn,
+            isPlaying: _player.state.playing,
           ),
         ),
-
-        // Scrollable Bottom Body
-        Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _currentTitle,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (_currentSubtitle != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          _currentSubtitle!,
-                          style: const TextStyle(color: AppColors.accentBright, fontSize: 13),
-                        ),
-                      ],
-                    ],
-                  ),
+        SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              // Top 16:9 Video Player (Sticky)
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Container(
+                  color: Colors.black,
+                  child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
                 ),
+              ),
 
-                // Live Chat Bar on Mobile if Room is Active
-                if (isRoomActive)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => _openMobileChatSheet(roomService),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceElevated,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.surfaceBorder),
-                        ),
-                        child: Row(
+              // Scrollable Bottom Body
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.accentBright, size: 16),
-                            const SizedBox(width: 8),
                             Text(
-                              'Watch Party Chat (${roomService.state?.recentChat.length ?? 0})',
-                              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                              _currentTitle,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                            const Spacer(),
-                            const Text('Open', style: TextStyle(color: AppColors.accentBright, fontSize: 12, fontWeight: FontWeight.bold)),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.accentBright, size: 12),
+                            if (_currentSubtitle != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _currentSubtitle!,
+                                style: const TextStyle(color: AppColors.accentBright, fontSize: 13),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accent.withValues(alpha: 0.25),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    _isOffline ? 'Offline Ready' : _effectiveQualityDisplay,
+                                    style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                                if (!_isOffline)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: Colors.white12),
+                                    ),
+                                    child: Text(
+                                      _activeSourceLabel,
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                if (!_isOffline && !kIsWeb)
+                                  Builder(
+                                    builder: (ctx) {
+                                      final dlSvc = _tryDownloadService(ctx);
+                                      if (dlSvc == null) return const SizedBox.shrink();
+                                      final task = dlSvc.findTask(_currentMediaId, episodeId: _currentEpisodeId);
+                                      final isDone = task?.status == DownloadStatus.completed && task?.localVideoPath != null;
+                                      final isActive = task?.isActive ?? false;
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(18),
+                                        onTap: isDone || isActive ? null : _openInPlayerDownloadSheet,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                          decoration: BoxDecoration(
+                                            color: isDone
+                                                ? Colors.greenAccent.withValues(alpha: 0.14)
+                                                : Colors.white.withValues(alpha: 0.08),
+                                            borderRadius: BorderRadius.circular(18),
+                                            border: Border.all(
+                                              color: isDone ? Colors.greenAccent.withValues(alpha: 0.5) : AppColors.surfaceBorder,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (isActive)
+                                                const SizedBox(
+                                                  width: 12,
+                                                  height: 12,
+                                                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright),
+                                                )
+                                              else
+                                                Icon(
+                                                  isDone ? Icons.offline_pin_rounded : Icons.download_rounded,
+                                                  color: isDone ? Colors.greenAccent : Colors.white,
+                                                  size: 15,
+                                                ),
+                                              const SizedBox(width: 5),
+                                              Text(
+                                                isDone ? 'Saved' : (isActive ? '${((task?.progress ?? 0) * 100).round()}%' : 'Download'),
+                                                style: TextStyle(
+                                                  color: isDone ? Colors.greenAccent : Colors.white,
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
 
-                // Seasons & Episodes Grid (Inline below player - NO modal)
-                if (_isSeries) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Episodes',
-                          style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                        if (_availableSeasons.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.white12),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<int>(
-                                value: _selectedSeason,
-                                dropdownColor: AppColors.surfaceElevated,
-                                icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                                items: _availableSeasons.map((s) {
-                                  return DropdownMenuItem<int>(
-                                    value: s,
-                                    child: Text('Season $s'),
-                                  );
-                                }).toList(),
-                                onChanged: (val) {
-                                  if (val != null && val != _selectedSeason) {
-                                    setState(() => _selectedSeason = val);
-                                    _loadSeriesData();
-                                  }
-                                },
+                      // Live Chat Bar on Mobile if Room is Active
+                      if (isRoomActive)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _openMobileChatSheet(roomService),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.surfaceBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.accentBright, size: 16),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Watch Party Chat (${roomService.state?.recentChat.length ?? 0})',
+                                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                                  ),
+                                  const Spacer(),
+                                  const Text('Open', style: TextStyle(color: AppColors.accentBright, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.accentBright, size: 12),
+                                ],
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: _loadingEpisodes
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8),
-                            child: EpisodeGridSkeleton(crossAxisCount: 5, count: 10),
-                          )
-                        : _episodes.isEmpty
-                            ? const Padding(padding: EdgeInsets.all(12), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
-                            : GridView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 5,
-                                  childAspectRatio: 1.3,
-                                  crossAxisSpacing: 8,
-                                  mainAxisSpacing: 8,
-                                ),
-                                itemCount: _episodes.length,
-                                itemBuilder: (ctx, idx) {
-                                  final ep = _episodes[idx];
-                                  final isPlaying = ep.id == _currentEpisodeId || (_currentEpisodeId == null && idx == 0);
-                                  return InkWell(
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () => _selectEpisode(ep),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: isPlaying ? AppColors.accent : AppColors.surfaceElevated,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: isPlaying ? AppColors.accent : Colors.white12,
-                                        ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        'EP ${ep.number}',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
-                                          fontSize: 12.5,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                  ),
-                ],
+                        ),
 
-                const SizedBox(height: 16),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(
-                    'Recommended',
-                    style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                      // Seasons & Episodes Grid (Inline below player - NO modal)
+                      if (_isSeries) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Episodes',
+                                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              if (_availableSeasons.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceElevated,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: Colors.white12),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<int>(
+                                      value: _selectedSeason,
+                                      dropdownColor: AppColors.surfaceElevated,
+                                      icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                      items: _availableSeasons.map((s) {
+                                        return DropdownMenuItem<int>(
+                                          value: s,
+                                          child: Text('Season $s'),
+                                        );
+                                      }).toList(),
+                                      onChanged: (val) {
+                                        if (val != null && val != _selectedSeason) {
+                                          setState(() => _selectedSeason = val);
+                                          _loadSeriesData();
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        _buildEpisodeGridSearchBar(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: _loadingEpisodes
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 8),
+                                  child: EpisodeGridSkeleton(crossAxisCount: 5, count: 10),
+                                )
+                              : _episodes.isEmpty
+                                  ? const Padding(padding: EdgeInsets.all(12), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
+                                  : filteredEps.isEmpty
+                                      ? Padding(
+                                          padding: const EdgeInsets.all(12),
+                                          child: Text('No episodes match "$_episodeGridQuery".', style: const TextStyle(color: AppColors.textSecondary)),
+                                        )
+                                      : GridView.builder(
+                                          shrinkWrap: true,
+                                          physics: const NeverScrollableScrollPhysics(),
+                                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                            crossAxisCount: 5,
+                                            childAspectRatio: 1.3,
+                                            crossAxisSpacing: 8,
+                                            mainAxisSpacing: 8,
+                                          ),
+                                          itemCount: filteredEps.length,
+                                          itemBuilder: (ctx, idx) {
+                                            final ep = filteredEps[idx];
+                                            final isPlaying = ep.id == _currentEpisodeId ||
+                                                (_currentEpisodeId == null && idx == 0 && _episodeGridQuery.isEmpty);
+                                            return InkWell(
+                                              borderRadius: BorderRadius.circular(8),
+                                              onTap: () => _selectEpisode(ep),
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  color: isPlaying ? AppColors.accent : AppColors.surfaceElevated,
+                                                  borderRadius: BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: isPlaying ? AppColors.accent : Colors.white12,
+                                                  ),
+                                                ),
+                                                alignment: Alignment.center,
+                                                child: Text(
+                                                  'EP ${ep.number}',
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
+                                                    fontSize: 12.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 16),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        child: Text(
+                          'Recommended',
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      ListView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _recommended.length,
+                        itemBuilder: (context, i) => _buildRecommendedItemCard(_recommended[i]),
+                      ),
+                    ],
                   ),
                 ),
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _recommended.length,
-                  itemBuilder: (context, i) => _buildRecommendedItemCard(_recommended[i]),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ],
-    ),
     );
   }
 
@@ -4417,6 +4974,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     final isRoomActive = roomService.isConnected || (_currentRoomCode != null && _currentRoomCode!.isNotEmpty);
 
     if (!kIsWeb && Platform.isAndroid && playbackService.isInAndroidPip) {
+      if (playbackService.effectivePipController == _controller) {
+        return const Scaffold(
+          backgroundColor: Colors.black,
+          body: SizedBox.shrink(),
+        );
+      }
       return Scaffold(
         backgroundColor: Colors.black,
         body: _buildVideoPlayerWithHUD(roomService, isRoomActive, isAndroidPip: true),

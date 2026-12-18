@@ -103,10 +103,19 @@ func (h *MediaHandler) GetDiscover(c *fiber.Ctx) error {
 	if err != nil || page < 1 {
 		page = 1
 	}
+	mediaType := strings.TrimSpace(c.Query("type"))
+	genre := strings.TrimSpace(c.Query("genre"))
+	year := strings.TrimSpace(c.Query("year"))
+	sortBy := strings.TrimSpace(c.Query("sort"))
 	includeIntimate := parseIncludeIntimate(c)
 
 	if mgr, ok := h.scraper.(*scraper.Manager); ok {
-		items, err := mgr.GetDiscoverCategoryWithOptions(category, page, includeIntimate)
+		var items []scraper.MediaItem
+		if strings.EqualFold(category, "filtered") || mediaType != "" || genre != "" || year != "" || sortBy != "" {
+			items, err = mgr.DiscoverFiltered(mediaType, genre, year, sortBy, page, includeIntimate)
+		} else {
+			items, err = mgr.GetDiscoverCategoryWithOptions(category, page, includeIntimate)
+		}
 		if err != nil {
 			return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
 				"error":    err.Error(),
@@ -141,12 +150,20 @@ func (h *MediaHandler) Search(c *fiber.Ctx) error {
 			"error": "Query parameter 'q' is required",
 		})
 	}
+	mediaType := strings.TrimSpace(c.Query("type"))
+	genre := strings.TrimSpace(c.Query("genre"))
+	year := strings.TrimSpace(c.Query("year"))
+	sortBy := strings.TrimSpace(c.Query("sort"))
 	includeIntimate := parseIncludeIntimate(c)
 
 	var items []scraper.MediaItem
 	var err error
 	if mgr, ok := h.scraper.(*scraper.Manager); ok {
-		items, err = mgr.SearchWithOptions(query, includeIntimate)
+		if mediaType != "" || genre != "" || year != "" || sortBy != "" {
+			items, err = mgr.SearchFiltered(query, mediaType, genre, year, sortBy, includeIntimate)
+		} else {
+			items, err = mgr.SearchWithOptions(query, includeIntimate)
+		}
 	} else {
 		items, err = h.scraper.Search(query)
 	}

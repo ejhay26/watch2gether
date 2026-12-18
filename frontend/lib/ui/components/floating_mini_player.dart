@@ -85,7 +85,7 @@ class FloatingMiniPlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!playbackService.isFloating || playbackService.controller == null) {
+    if (!playbackService.isFloating || playbackService.controller == null || playbackService.isInAndroidPip) {
       return const SizedBox.shrink();
     }
 

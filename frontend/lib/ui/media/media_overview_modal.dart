@@ -17,6 +17,7 @@ import '../components/app_toast.dart';
 import '../components/app_skeleton.dart';
 import '../components/liquid_glass.dart';
 import '../components/glass_dropdown.dart';
+import '../components/rubbery_modal_wrapper.dart';
 import '../player/player_screen.dart';
 
 class MediaOverviewModal extends StatefulWidget {
@@ -87,6 +88,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
   );
 
   final _api = ApiService();
+  final TextEditingController _episodeSearchController = TextEditingController();
+  String _episodeSearchQuery = '';
   MediaItem? _details;
   int _selectedSeason = 1;
   List<Episode> _episodes = [];
@@ -102,6 +105,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     super.initState();
     _loadDetails();
     _loadServers(widget.item.id);
+  }
+
+  @override
+  void dispose() {
+    _episodeSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadServers(String episodeId) async {
@@ -212,8 +221,15 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     if (dlSvc == null || kIsWeb) return;
     final defaultPref = _trySettingsService(context)?.defaultQuality ?? 'Best';
     String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? 'Best' : defaultPref;
+    final downloadServers = <Server>[
+      _autoServer,
+      ..._servers.where((s) => !s.id.contains('-srv-dub-')).take(5),
+    ];
+    Server selectedDlServer = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
+        ? downloadServers.firstWhere((s) => s.id == _selectedServer!.id, orElse: () => _autoServer)
+        : _autoServer;
 
-    final chosen = await showAppGlassSheet<String>(
+    final chosen = await showAppGlassSheet<({String quality, String? serverId, String serverName})>(
       context: context,
       isScrollControlled: true,
       grabber: true,
@@ -239,6 +255,47 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Source: ${selectedDlServer.id == _autoServer.id ? 'Auto (Best match)' : selectedDlServer.name}',
+                style: TextStyle(color: palette.accentBright, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: downloadServers.map((srv) {
+                    final sel = srv.id == selectedDlServer.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                        onTap: () => setSheetState(() => selectedDlServer = srv),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: sel
+                                ? AppColors.accent.withValues(alpha: palette.isDark ? 0.52 : 0.85)
+                                : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            border: Border.all(
+                              color: sel ? AppColors.accentBright : palette.surfaceBorder,
+                            ),
+                          ),
+                          child: Text(
+                            srv.id == _autoServer.id ? 'Auto (Best)' : srv.name,
+                            style: TextStyle(
+                              color: sel ? Colors.white : palette.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
               ),
               const SizedBox(height: 12),
               ...options.map((opt) {
@@ -280,7 +337,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                   'Start Download ($selectedQuality)',
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),
-                onPressed: () => Navigator.of(ctx).pop(selectedQuality),
+                onPressed: () => Navigator.of(ctx).pop((
+                  quality: selectedQuality,
+                  serverId: selectedDlServer.id == _autoServer.id ? null : selectedDlServer.id,
+                  serverName: selectedDlServer.name,
+                )),
               ),
             ],
           );
@@ -289,28 +350,26 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     );
 
     if (chosen == null || !mounted) return;
-    final srvId = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
-        ? _selectedServer!.id
-        : null;
+    final srvId = chosen.serverId;
 
     if (episode != null) {
       await dlSvc.enqueueEpisodeDownload(
         item: widget.item,
         episode: episode,
-        quality: chosen,
+        quality: chosen.quality,
         serverId: srvId,
       );
       if (mounted) {
-        AppToast.show(context, 'Downloading E${episode.number} ($chosen)', type: ToastType.success);
+        AppToast.show(context, 'Downloading E${episode.number} (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
       }
     } else {
       await dlSvc.enqueueMovieDownload(
         item: widget.item,
-        quality: chosen,
+        quality: chosen.quality,
         serverId: srvId,
       );
       if (mounted) {
-        AppToast.show(context, 'Downloading "${widget.item.title}" ($chosen)', type: ToastType.success);
+        AppToast.show(context, 'Downloading "${widget.item.title}" (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
       }
     }
   }
@@ -321,6 +380,13 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
     final defaultPref = _trySettingsService(context)?.defaultQuality ?? 'Best';
     String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? '720p' : defaultPref;
+    final downloadServers = <Server>[
+      _autoServer,
+      ..._servers.where((s) => !s.id.contains('-srv-dub-')).take(5),
+    ];
+    Server selectedDlServer = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
+        ? downloadServers.firstWhere((s) => s.id == _selectedServer!.id, orElse: () => _autoServer)
+        : _autoServer;
     final selectedIds = <String>{
       for (final ep in _episodes)
         if (dlSvc.findCompleted(widget.item.id, episodeId: ep.id) == null) ep.id,
@@ -353,7 +419,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
                           ),
                           Text(
-                            '${selectedIds.length} of $allCount episodes selected',
+                            '${selectedIds.length} of $allCount episodes • Source: ${selectedDlServer.id == _autoServer.id ? 'Auto' : selectedDlServer.name}',
                             style: TextStyle(color: palette.textSecondary, fontSize: 12),
                           ),
                         ],
@@ -376,7 +442,43 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: downloadServers.map((srv) {
+                      final sel = srv.id == selectedDlServer.id;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => setSheetState(() => selectedDlServer = srv),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: sel
+                                  ? AppColors.accent.withValues(alpha: palette.isDark ? 0.52 : 0.85)
+                                  : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: sel ? AppColors.accentBright : palette.glassBorder,
+                              ),
+                            ),
+                            child: Text(
+                              srv.id == _autoServer.id ? 'Auto (Best)' : srv.name,
+                              style: TextStyle(
+                                color: sel ? Colors.white : palette.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -474,9 +576,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       ? null
                       : () async {
                           final picks = _episodes.where((e) => selectedIds.contains(e.id)).toList();
-                          final srvId = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
-                              ? _selectedServer!.id
-                              : null;
+                          final srvId = selectedDlServer.id == _autoServer.id ? null : selectedDlServer.id;
                           final queued = await dlSvc.enqueueBatchSeasonDownload(
                             item: widget.item,
                             episodes: picks,
@@ -504,7 +604,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
   }
 
   int _scoreStreamResult(StreamResult res, int serverIndex) {
-    int score = (16 - serverIndex * 2).clamp(0, 16);
+    int score = (28 - serverIndex * 5).clamp(0, 28);
     final top = res.sources.first;
     final q = top.quality.toLowerCase();
     if (q.contains('2160') || q.contains('4k')) {
@@ -540,7 +640,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
     final completer = Completer<({Server? server, StreamResult? result, String? error})>();
     Timer? graceTimer;
+    Timer? primaryWaitTimer;
     int pending = candidates.length;
+    bool primarySettled = false;
     Server? bestServer;
     StreamResult? bestResult;
     int bestScore = -1;
@@ -548,6 +650,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
     void finish() {
       graceTimer?.cancel();
+      primaryWaitTimer?.cancel();
       if (!completer.isCompleted) {
         completer.complete((
           server: bestServer,
@@ -559,11 +662,22 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       }
     }
 
+    // Hold secondary mirrors up to 2.2s so domain-preferred server #0 (HiAnime / MovieBox / Castle) settles first.
+    primaryWaitTimer = Timer(const Duration(milliseconds: 2200), () {
+      primarySettled = true;
+      if (bestResult != null && bestScore >= 58) {
+        finish();
+      }
+    });
+
     for (int i = 0; i < candidates.length; i++) {
       final srv = candidates[i];
       final idx = i;
       _api.getSourcesDetailed(srv.id, title: title).then((detailed) {
         pending--;
+        if (idx == 0) {
+          primarySettled = true;
+        }
         final res = detailed.result;
         if (res != null && res.sources.isNotEmpty) {
           final sc = _scoreStreamResult(res, idx);
@@ -572,22 +686,27 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             bestServer = srv;
             bestResult = res;
           }
-          if (sc >= 58) {
+          if (sc >= 58 && (idx == 0 || primarySettled)) {
             finish();
             return;
           }
-          graceTimer ??= Timer(const Duration(milliseconds: 700), finish);
+          graceTimer ??= Timer(Duration(milliseconds: primarySettled ? 650 : 2250), finish);
         } else if (detailed.error != null && detailed.error!.isNotEmpty) {
           errors.add('${srv.name}: ${detailed.error}');
         }
 
-        if (pending <= 0) {
+        if (pending <= 0 || (primarySettled && bestResult != null && bestScore >= 58)) {
           finish();
         }
       }).catchError((e) {
         pending--;
+        if (idx == 0) {
+          primarySettled = true;
+        }
         errors.add('${srv.name}: $e');
-        if (pending <= 0) finish();
+        if (pending <= 0 || (primarySettled && bestResult != null && bestScore >= 58)) {
+          finish();
+        }
       });
     }
 
@@ -807,6 +926,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               streamUrl,
               epId,
               headers: streamRes.headers,
+              serverId: srvId,
+              serverName: streamRes.provider ?? activeServer?.name,
             );
           } else {
             roomCode = null;
@@ -821,6 +942,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             streamUrl,
             epId,
             headers: streamRes.headers,
+            serverId: srvId,
+            serverName: streamRes.provider ?? activeServer?.name,
           );
         }
       } else if (createRoom) {
@@ -848,6 +971,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           streamResult: streamRes,
           isPartySynced: isPartySynced,
           initialServerId: srvId,
+          selectedServer: activeServer,
+          launchedViaAuto: isAutoMode,
           initialAudioTrack: _selectedServer != null && _selectedServer!.id.contains('-dub-')
               ? _selectedServer!.name
               : (_isAnime ? '[SUB] Japanese Audio' : 'Original Audio (English)'),
@@ -911,19 +1036,29 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       ),
     ];
 
-    if (media.year != null && media.year!.isNotEmpty) {
-      segments.add(_heroPill(
-        Text(
-          media.year!,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            shadows: _heroTextShadows,
-          ),
-        ),
-      ));
+    String? yearText = media.year?.trim();
+    if (yearText == null || yearText.isEmpty) {
+      final rel = media.releaseDate?.trim() ?? '';
+      if (rel.length >= 4) {
+        yearText = rel.substring(0, 4);
+      } else {
+        yearText = widget.item.year?.trim();
+      }
     }
+    if (yearText == null || yearText.isEmpty) {
+      yearText = 'TBA';
+    }
+    segments.add(_heroPill(
+      Text(
+        yearText,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          shadows: _heroTextShadows,
+        ),
+      ),
+    ));
     if (!_isSeries && media.duration != null && media.duration!.isNotEmpty) {
       segments.add(_heroPill(
         Text(
@@ -986,6 +1121,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final cardRadius = isMobile ? 26.0 : 22.0;
 
     final innerContent = SingleChildScrollView(
+      physics: const ClampingScrollPhysics(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -1375,6 +1511,20 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 final synopsisBody = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (media.tagline != null && media.tagline!.trim().isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          '"${media.tagline!.trim()}"',
+                          style: TextStyle(
+                            color: palette.accentBright,
+                            fontSize: 12.5,
+                            fontStyle: FontStyle.italic,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                     Text(
                       media.overview ?? 'No description available for this title.',
                       style: TextStyle(
@@ -1406,6 +1556,192 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         }).toList(),
                       ),
                     ],
+                    Builder(
+                      builder: (_) {
+                        final metaEntries = <({String label, String value})>[
+                          if (media.director != null && media.director!.trim().isNotEmpty)
+                            (label: _isSeries ? 'Creator' : 'Director', value: media.director!.trim()),
+                          if (media.releaseDate != null && media.releaseDate!.trim().isNotEmpty)
+                            (label: 'Release Date', value: media.releaseDate!.trim()),
+                          if (media.status != null && media.status!.trim().isNotEmpty)
+                            (label: 'Status', value: media.status!.trim()),
+                          if (media.studio != null && media.studio!.trim().isNotEmpty)
+                            (label: _isSeries ? 'Network' : 'Studio', value: media.studio!.trim()),
+                          if (media.countries != null && media.countries!.isNotEmpty)
+                            (label: 'Country', value: media.countries!.take(2).join(', ')),
+                          if (media.spokenLanguages != null && media.spokenLanguages!.isNotEmpty)
+                            (label: 'Audio Languages', value: media.spokenLanguages!.take(3).join(', ')),
+                          if (_isSeries && media.totalEpisodes != null && media.totalEpisodes! > 0)
+                            (label: 'Total Episodes', value: '${media.totalEpisodes} eps'),
+                          if (media.voteCount != null && media.voteCount! > 0)
+                            (label: 'Votes', value: '${media.voteCount} ratings'),
+                        ];
+                        if (metaEntries.isEmpty) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.045),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isLiquidGlass ? palette.glassBorder : palette.surfaceBorder,
+                              ),
+                            ),
+                            child: Wrap(
+                              spacing: 18,
+                              runSpacing: 10,
+                              children: metaEntries.map((entry) {
+                                return ConstrainedBox(
+                                  constraints: BoxConstraints(minWidth: isMobile ? 125 : 165, maxWidth: 240),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        entry.label.toUpperCase(),
+                                        style: TextStyle(
+                                          color: palette.textMuted,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        entry.value,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    Builder(
+                      builder: (_) {
+                        final castList = (media.castMembers != null && media.castMembers!.isNotEmpty)
+                            ? media.castMembers!
+                            : (media.cast ?? const <String>[])
+                                .map((n) => CastMember(name: n))
+                                .toList();
+                        if (castList.isEmpty) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Cast',
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 106,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: castList.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                                  itemBuilder: (ctx, idx) {
+                                    final member = castList[idx];
+                                    final initials = member.name.trim().isNotEmpty
+                                        ? member.name
+                                            .trim()
+                                            .split(RegExp(r'\s+'))
+                                            .where((p) => p.isNotEmpty)
+                                            .take(2)
+                                            .map((p) => p[0].toUpperCase())
+                                            .join()
+                                        : '?';
+                                    return SizedBox(
+                                      width: 72,
+                                      child: Column(
+                                        children: [
+                                          Container(
+                                            width: 54,
+                                            height: 54,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: AppColors.accent.withValues(alpha: 0.22),
+                                              border: Border.all(
+                                                color: isLiquidGlass ? palette.glassBorder : palette.surfaceBorder,
+                                              ),
+                                            ),
+                                            clipBehavior: Clip.antiAlias,
+                                            child: member.profile.isNotEmpty
+                                                ? Image.network(
+                                                    member.profile,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (_, __, ___) => Center(
+                                                      child: Text(
+                                                        initials,
+                                                        style: TextStyle(
+                                                          color: palette.textPrimary,
+                                                          fontWeight: FontWeight.bold,
+                                                          fontSize: 14,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  )
+                                                : Center(
+                                                    child: Text(
+                                                      initials,
+                                                      style: TextStyle(
+                                                        color: palette.textPrimary,
+                                                        fontWeight: FontWeight.bold,
+                                                        fontSize: 14,
+                                                      ),
+                                                    ),
+                                                  ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            member.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              color: palette.textPrimary,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          if (member.character.isNotEmpty)
+                                            Text(
+                                              member.character,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: palette.textMuted,
+                                                fontSize: 10,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 );
                 if (!isLiquidGlass) return synopsisBody;
@@ -1496,6 +1832,47 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       ),
                     ),
 
+                    // Episode search bar (number or title)
+                    if (_episodes.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(contentPadding, 0, contentPadding, 10),
+                        child: TextField(
+                          controller: _episodeSearchController,
+                          onChanged: (v) => setState(() => _episodeSearchQuery = v),
+                          style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: 'Search episode number or title...',
+                            hintStyle: TextStyle(color: palette.textMuted, fontSize: 12.5),
+                            prefixIcon: Icon(Icons.search_rounded, color: palette.textMuted, size: 18),
+                            suffixIcon: _episodeSearchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: Icon(Icons.close_rounded, color: palette.textMuted, size: 17),
+                                    onPressed: () {
+                                      _episodeSearchController.clear();
+                                      setState(() => _episodeSearchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            isDense: true,
+                            filled: true,
+                            fillColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: palette.surfaceBorder),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: palette.surfaceBorder),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: const BorderSide(color: AppColors.accentBright),
+                            ),
+                          ),
+                        ),
+                      ),
+
                     // Episodes Grid / List
                     Padding(
                       padding: EdgeInsets.fromLTRB(contentPadding, 0, contentPadding, 20),
@@ -1509,15 +1886,37 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                   padding: const EdgeInsets.all(20),
                                   child: Text('No episodes found for this season.', style: TextStyle(color: palette.textSecondary)),
                                 )
-                              : ListView.separated(
-                                  shrinkWrap: true,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  itemCount: _episodes.length,
-                                  separatorBuilder: (_, __) => isLiquidGlass
-                                      ? const SizedBox(height: 8)
-                                      : Divider(color: palette.surfaceBorder, height: 12),
-                                  itemBuilder: (ctx, idx) {
-                                    final ep = _episodes[idx];
+                              : Builder(
+                                  builder: (_) {
+                                    final qRaw = _episodeSearchQuery.trim().toLowerCase();
+                                    final qNum = qRaw.replaceAll(RegExp(r'[^0-9]'), '');
+                                    final visibleEpisodes = qRaw.isEmpty
+                                        ? _episodes
+                                        : _episodes.where((ep) {
+                                            final numStr = ep.number.toString();
+                                            if (qNum.isNotEmpty && numStr == qNum) return true;
+                                            if (qNum.isNotEmpty && numStr.contains(qNum) && (qRaw == numStr || qRaw.startsWith('ep') || qRaw.startsWith('e$qNum'))) {
+                                              return true;
+                                            }
+                                            return ep.title.toLowerCase().contains(qRaw) ||
+                                                (ep.overview?.toLowerCase().contains(qRaw) ?? false) ||
+                                                'ep $numStr'.contains(qRaw);
+                                          }).toList();
+                                    if (visibleEpisodes.isEmpty) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 16),
+                                        child: Text('No episodes match "$_episodeSearchQuery".', style: TextStyle(color: palette.textSecondary, fontSize: 13)),
+                                      );
+                                    }
+                                    return ListView.separated(
+                                      shrinkWrap: true,
+                                      physics: const NeverScrollableScrollPhysics(),
+                                      itemCount: visibleEpisodes.length,
+                                      separatorBuilder: (_, __) => isLiquidGlass
+                                          ? const SizedBox(height: 8)
+                                          : Divider(color: palette.surfaceBorder, height: 12),
+                                      itemBuilder: (ctx, idx) {
+                                        final ep = visibleEpisodes[idx];
                                     final epRow = InkWell(
                                       borderRadius: BorderRadius.circular(14),
                                       onTap: () => _playMedia(episode: ep, createRoom: false),
@@ -1630,6 +2029,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                       child: epRow,
                                     );
                                   },
+                                );
+                                  },
                                 ),
                     ),
                   ],
@@ -1709,7 +2110,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         padding: insets,
         child: Material(
           type: MaterialType.transparency,
-          child: modalShell,
+          child: RubberyPullModal(
+            onPullDismiss: () => Navigator.of(context).pop(),
+            child: modalShell,
+          ),
         ),
       ),
     );

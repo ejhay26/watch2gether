@@ -107,6 +107,11 @@ func (p *VixSrcProvider) ResolveStream(ctx context.Context, mediaID, title strin
 	}
 
 resolved:
+	if mediaType == "movie" {
+		if durSec, dErr := ProbeStreamDurationSeconds(ctx, playlistURL, headers, true); dErr == nil && durSec > 0 && durSec < 1200 {
+			return nil, fmt.Errorf("vixsrc stream appears to be a short clip/teaser (%ds)", durSec)
+		}
+	}
 	quality := "720p HD (Multi-Audio HLS)"
 	if canFHD {
 		quality = "1080p HD (Multi-Audio HLS)"
@@ -120,7 +125,8 @@ resolved:
 				IsM3U8:  true,
 			},
 		},
-		Headers: headers,
+		Headers:  headers,
+		Provider: "VixSrc HD",
 	}, nil
 }
 

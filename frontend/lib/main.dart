@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:variable_blur/variable_blur.dart';
@@ -185,12 +186,37 @@ class Watch2GetherApp extends StatelessWidget {
           builder: (context, child) {
             final appChild = child ?? const SizedBox.shrink();
             final useMobileVolumeHud = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+            final playback = context.watch<PlaybackService>();
+            final pipCtrl = (!kIsWeb && Platform.isAndroid && playback.isInAndroidPip)
+                ? playback.effectivePipController
+                : null;
+            final layeredApp = pipCtrl == null
+                ? appChild
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      appChild,
+                      // Always sits above modals, preview dialogs, and sheets when entering Android PiP
+                      Positioned.fill(
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: Center(
+                            child: Video(
+                              controller: pipCtrl,
+                              controls: NoVideoControls,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
             return ThemeSwitchingArea(
               child: AnnotatedRegion<SystemUiOverlayStyle>(
                 value: overlayStyle,
                 child: useMobileVolumeHud
-                    ? VolumeHudOverlay(child: appChild)
-                    : appChild,
+                    ? VolumeHudOverlay(child: layeredApp)
+                    : layeredApp,
               ),
             );
           },

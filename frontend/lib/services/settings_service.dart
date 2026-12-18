@@ -39,6 +39,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keySurroundMode = 'settings_audio_surround_mode';
   static const String _keySurroundStrength = 'settings_audio_surround_strength';
   static const String _keyShowIntimateContent = 'settings_show_intimate_content';
+  static const String _keyAmbientMode = 'settings_ambient_mode';
 
   static const double defaultLiquidGlassBlur = 2.2;
   static const double defaultLiquidGlassDepth = 1.26;
@@ -76,6 +77,7 @@ class SettingsService extends ChangeNotifier {
   String _surroundMode = 'off';
   double _surroundStrength = 0.5;
   bool _showIntimateContent = false;
+  bool _ambientMode = true;
   bool _isLoaded = false;
 
   UiSurfaceStyle get surfaceStyle => _surfaceStyle;
@@ -112,6 +114,7 @@ class SettingsService extends ChangeNotifier {
   String get surroundMode => _surroundMode;
   double get surroundStrength => _surroundStrength;
   bool get showIntimateContent => _showIntimateContent;
+  bool get ambientMode => _ambientMode;
   bool get isLoaded => _isLoaded;
 
   @override
@@ -189,6 +192,7 @@ class SettingsService extends ChangeNotifier {
       _surroundMode = prefs.getString(_keySurroundMode) ?? 'off';
       _surroundStrength = (prefs.getDouble(_keySurroundStrength) ?? 0.5).clamp(0.0, 1.0);
       _showIntimateContent = prefs.getBool(_keyShowIntimateContent) ?? false;
+      _ambientMode = prefs.getBool(_keyAmbientMode) ?? true;
       ApiService().setIncludeIntimateContent(_showIntimateContent);
       _isLoaded = true;
       notifyListeners();
@@ -226,6 +230,7 @@ class SettingsService extends ChangeNotifier {
         _surroundMode = remote.surroundMode;
         _surroundStrength = remote.surroundStrength;
         _showIntimateContent = remote.showIntimateContent;
+        _ambientMode = remote.ambientMode;
         ApiService().setIncludeIntimateContent(_showIntimateContent);
 
         // Cache locally
@@ -608,6 +613,14 @@ class SettingsService extends ChangeNotifier {
     _pushToRemote();
   }
 
+  Future<void> setAmbientMode(bool value) async {
+    if (_ambientMode == value) return;
+    _ambientMode = value;
+    notifyListeners();
+    await _persistLocally(_keyAmbientMode, value);
+    _pushToRemote();
+  }
+
   Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -670,6 +683,7 @@ class SettingsService extends ChangeNotifier {
       surroundMode: _surroundMode,
       surroundStrength: _surroundStrength,
       showIntimateContent: _showIntimateContent,
+      ambientMode: _ambientMode,
     );
     ApiService().saveUserSettings(model);
   }

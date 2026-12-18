@@ -651,6 +651,37 @@ func BuildDiscoverPath(category string, includeIntimate bool) (string, model.Med
 		case "asian_movies":
 			path = "/discover/movie?with_original_language=ko|tl|th|zh|id|ja&include_adult=false&without_genres=16&primary_release_date.gte=2016-01-01&vote_count.gte=80&sort_by=popularity.desc"
 			fallbackType = model.MediaTypeMovie
+		case "zombie_survival":
+			path = fmt.Sprintf("/discover/movie?with_keywords=12377&primary_release_date.lte=%s&vote_count.gte=30&sort_by=popularity.desc", today)
+		case "zombie_series":
+			path = fmt.Sprintf("/discover/tv?with_keywords=12377&first_air_date.lte=%s&vote_count.gte=15&sort_by=popularity.desc", today)
+			fallbackType = model.MediaTypeTV
+		case "cyberpunk_dystopia":
+			path = fmt.Sprintf("/discover/movie?with_genres=878&with_keywords=12190|4565&primary_release_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", today)
+		case "heist_crime":
+			path = fmt.Sprintf("/discover/movie?with_genres=80,53&with_keywords=10051|642&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", today)
+		case "psychological_thrillers":
+			path = fmt.Sprintf("/discover/movie?with_genres=53,9648&with_keywords=12565|9715&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", today)
+		case "monster_kaiju":
+			path = fmt.Sprintf("/discover/movie?with_genres=28,878&with_keywords=11100|1299&primary_release_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", today)
+		case "martial_arts_action":
+			path = fmt.Sprintf("/discover/movie?with_genres=28&with_keywords=779&primary_release_date.lte=%s&vote_count.gte=40&sort_by=popularity.desc", today)
+		case "space_odysseys":
+			path = fmt.Sprintf("/discover/movie?with_genres=878,12&with_keywords=9882&primary_release_date.lte=%s&vote_count.gte=80&sort_by=popularity.desc", today)
+		case "true_crime_docs":
+			path = fmt.Sprintf("/discover/tv?with_genres=99,80&first_air_date.lte=%s&vote_count.gte=20&sort_by=popularity.desc", today)
+			fallbackType = model.MediaTypeTV
+		case "mind_bending_scifi":
+			path = fmt.Sprintf("/discover/movie?with_genres=878,9648&primary_release_date.lte=%s&vote_count.gte=200&vote_average.gte=7.2&sort_by=vote_average.desc", today)
+		case "survival_thrillers":
+			path = fmt.Sprintf("/discover/movie?with_genres=53,12&with_keywords=10349&primary_release_date.lte=%s&vote_count.gte=50&sort_by=popularity.desc", today)
+		case "dark_fantasy":
+			path = fmt.Sprintf("/discover/movie?with_genres=14,27&primary_release_date.lte=%s&vote_count.gte=60&sort_by=popularity.desc", today)
+		case "high_stakes_mystery":
+			path = fmt.Sprintf("/discover/tv?with_genres=9648&first_air_date.lte=%s&without_genres=10762,10763,10764,10767&vote_count.gte=50&sort_by=vote_average.desc", today)
+			fallbackType = model.MediaTypeTV
+		case "period_epics":
+			path = fmt.Sprintf("/discover/movie?with_genres=36,18&primary_release_date.lte=%s&vote_count.gte=120&sort_by=popularity.desc", today)
 		default:
 			path = "/trending/all/week"
 		}
@@ -709,6 +740,235 @@ func (c *CatalogEngine) GetDiscoverCategoryWithOptions(ctx context.Context, cate
 	items := c.mapTMDBItemsFiltered(res.Results, fallbackType, nil, includeIntimate)
 	c.enrichAgeRatings(ctx, items)
 	return items, nil
+}
+
+func tmdbGenreIDForSlug(slug string, isTV bool) (genreID string, keywordID string) {
+	switch strings.ToLower(strings.TrimSpace(slug)) {
+	case "", "all":
+		return "", ""
+	case "zombie", "zombies":
+		return "", "12377"
+	case "survival":
+		return "", "10349|12377"
+	case "action":
+		if isTV {
+			return "10759", ""
+		}
+		return "28", ""
+	case "adventure":
+		if isTV {
+			return "10759", ""
+		}
+		return "12", ""
+	case "animation", "anime":
+		return "16", ""
+	case "comedy":
+		return "35", ""
+	case "crime":
+		return "80", ""
+	case "documentary":
+		return "99", ""
+	case "drama":
+		return "18", ""
+	case "family":
+		return "10751", ""
+	case "fantasy":
+		if isTV {
+			return "10765", ""
+		}
+		return "14", ""
+	case "history":
+		return "36", ""
+	case "horror":
+		if isTV {
+			return "9648,10765", ""
+		}
+		return "27", ""
+	case "mystery":
+		return "9648", ""
+	case "romance":
+		return "10749", ""
+	case "sci-fi", "scifi", "sci_fi":
+		if isTV {
+			return "10765", ""
+		}
+		return "878", ""
+	case "thriller":
+		if isTV {
+			return "80,9648", ""
+		}
+		return "53", ""
+	case "war":
+		if isTV {
+			return "10768", ""
+		}
+		return "10752", ""
+	default:
+		return "", ""
+	}
+}
+
+func appendYearFilterParams(params []string, yearFilter, dateKey, today string) []string {
+	yf := strings.ToLower(strings.TrimSpace(yearFilter))
+	if yf == "" || yf == "all" || yf == "all years" {
+		return append(params, dateKey+".lte="+today)
+	}
+	if len(yf) == 4 {
+		if yInt, err := strconv.Atoi(yf); err == nil && yInt >= 1900 && yInt <= 2100 {
+			end := yf + "-12-31"
+			if yf == today[:4] {
+				end = today
+			}
+			return append(params, dateKey+".gte="+yf+"-01-01", dateKey+".lte="+end)
+		}
+	}
+	switch yf {
+	case "2020-2022":
+		return append(params, dateKey+".gte=2020-01-01", dateKey+".lte=2022-12-31")
+	case "2020s":
+		return append(params, dateKey+".gte=2020-01-01", dateKey+".lte="+today)
+	case "2010s":
+		return append(params, dateKey+".gte=2010-01-01", dateKey+".lte=2019-12-31")
+	case "2000s":
+		return append(params, dateKey+".gte=2000-01-01", dateKey+".lte=2009-12-31")
+	case "1990s":
+		return append(params, dateKey+".gte=1990-01-01", dateKey+".lte=1999-12-31")
+	default:
+		return append(params, dateKey+".lte="+today)
+	}
+}
+
+// DiscoverWithFilters queries TMDB /discover with combined type, genre (including zombie/survival), year, and sort filters.
+func (c *CatalogEngine) DiscoverWithFilters(
+	ctx context.Context,
+	mediaType string,
+	genre string,
+	year string,
+	sortBy string,
+	page int,
+	includeIntimate bool,
+) ([]model.MediaItem, error) {
+	if page < 1 {
+		page = 1
+	}
+	mt := strings.ToLower(strings.TrimSpace(mediaType))
+	sb := strings.ToLower(strings.TrimSpace(sortBy))
+	today := time.Now().UTC().Format("2006-01-02")
+
+	fetchOne := func(isTV bool) ([]model.MediaItem, error) {
+		var params []string
+		dateKey := "primary_release_date"
+		fallback := model.MediaTypeMovie
+		baseEndpoint := "/discover/movie"
+		if isTV {
+			dateKey = "first_air_date"
+			fallback = model.MediaTypeTV
+			baseEndpoint = "/discover/tv"
+			params = append(params, "without_genres=10762,10763,10764,10767")
+		}
+		if gID, kwID := tmdbGenreIDForSlug(genre, isTV); gID != "" {
+			params = append(params, "with_genres="+gID)
+		} else if kwID != "" {
+			params = append(params, "with_keywords="+kwID)
+		}
+		if mt == "anime" {
+			if !strings.Contains(strings.Join(params, "&"), "with_genres=") {
+				params = append(params, "with_genres=16")
+			}
+			params = append(params, "with_original_language=ja")
+		} else if mt == "asian" {
+			params = append(params, "with_original_language=ko|tl|th|zh|id|ja")
+		}
+
+		params = appendYearFilterParams(params, year, dateKey, today)
+
+		switch sb {
+		case "top_rated", "top":
+			params = append(params, "vote_count.gte=120", "sort_by=vote_average.desc")
+		case "newest", "latest":
+			params = append(params, "vote_count.gte=8", "sort_by="+dateKey+".desc")
+		default:
+			params = append(params, "vote_count.gte=15", "sort_by=popularity.desc")
+		}
+
+		if !includeIntimate {
+			params = append(params, "include_adult=false", "without_companies="+tmdbExcludedIntimateCompanies)
+			if !strings.Contains(strings.Join(params, "&"), "without_keywords=") {
+				params = append(params, "without_keywords="+tmdbExcludedIntimateKeywords)
+			}
+		}
+
+		endpoint := fmt.Sprintf("%s%s?%s&api_key=%s&page=%d", c.baseURL, baseEndpoint, strings.Join(params, "&"), c.getKey(), page)
+		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("tmdb filtered discover HTTP %d", resp.StatusCode)
+		}
+		var res tmdbListResponse
+		if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+			return nil, err
+		}
+		return c.mapTMDBItemsFiltered(res.Results, fallback, nil, includeIntimate), nil
+	}
+
+	if mt == "tv" || mt == "tv_shows" || mt == "series" {
+		items, err := fetchOne(true)
+		if err == nil {
+			c.enrichAgeRatings(ctx, items)
+		}
+		return items, err
+	}
+	if mt == "movie" || mt == "movies" {
+		items, err := fetchOne(false)
+		if err == nil {
+			c.enrichAgeRatings(ctx, items)
+		}
+		return items, err
+	}
+
+	// Combined movies + series (for "all", "anime", "asian")
+	var movies, shows []model.MediaItem
+	var mErr, tErr error
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		movies, mErr = fetchOne(false)
+	}()
+	go func() {
+		defer wg.Done()
+		shows, tErr = fetchOne(true)
+	}()
+	wg.Wait()
+
+	if mErr != nil && tErr != nil {
+		return nil, mErr
+	}
+	var merged []model.MediaItem
+	seen := make(map[string]bool)
+	maxLen := len(movies)
+	if len(shows) > maxLen {
+		maxLen = len(shows)
+	}
+	for i := 0; i < maxLen; i++ {
+		if i < len(movies) && !seen[movies[i].ID] {
+			seen[movies[i].ID] = true
+			merged = append(merged, movies[i])
+		}
+		if i < len(shows) && !seen[shows[i].ID] {
+			seen[shows[i].ID] = true
+			merged = append(merged, shows[i])
+		}
+	}
+	c.enrichAgeRatings(ctx, merged)
+	return merged, nil
 }
 
 var (
@@ -855,6 +1115,20 @@ func (c *CatalogEngine) SearchWithOptions(ctx context.Context, query string, inc
 		for _, v := range variants {
 			endpoints = append(endpoints, searchEndpoint{
 				url:          fmt.Sprintf("%s/search/multi?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(v), adultParam),
+				fallbackType: model.MediaTypeMovie,
+			})
+		}
+		// Dedicated /search/movie for core title & article-stripped title ensures new movies like
+		// "Obsession" (2026) are never pushed past page 1 when searching "The Obsession".
+		if searchTitle != "" {
+			endpoints = append(endpoints, searchEndpoint{
+				url:          fmt.Sprintf("%s/search/movie?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(searchTitle), adultParam),
+				fallbackType: model.MediaTypeMovie,
+			})
+		}
+		if strippedTitle != "" {
+			endpoints = append(endpoints, searchEndpoint{
+				url:          fmt.Sprintf("%s/search/movie?api_key=%s&query=%s&include_adult=%s", c.baseURL, c.getKey(), url.QueryEscape(strippedTitle), adultParam),
 				fallbackType: model.MediaTypeMovie,
 			})
 		}
@@ -1005,7 +1279,7 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 	mType := parts[1]
 	tmdbID := parts[2]
 
-	endpoint := fmt.Sprintf("%s/%s/%s?api_key=%s", c.baseURL, mType, tmdbID, c.getKey())
+	endpoint := fmt.Sprintf("%s/%s/%s?api_key=%s&append_to_response=credits", c.baseURL, mType, tmdbID, c.getKey())
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -1024,17 +1298,49 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 		OriginalName     string   `json:"original_name"`
 		OriginalLanguage string   `json:"original_language"`
 		OriginCountry    []string `json:"origin_country"`
+		Tagline          string   `json:"tagline"`
+		Status           string   `json:"status"`
 		Overview         string   `json:"overview"`
 		PosterPath       string   `json:"poster_path"`
 		BackdropPath     string   `json:"backdrop_path"`
 		ReleaseDate      string   `json:"release_date"`
 		FirstAirDate     string   `json:"first_air_date"`
 		VoteAverage      float64  `json:"vote_average"`
+		VoteCount        int      `json:"vote_count"`
 		Runtime          int      `json:"runtime"`
+		EpisodeRunTime   []int    `json:"episode_run_time"`
 		NumberOfSeasons  int      `json:"number_of_seasons"`
+		NumberOfEpisodes int      `json:"number_of_episodes"`
 		Genres           []struct {
 			Name string `json:"name"`
 		} `json:"genres"`
+		ProductionCompanies []struct {
+			Name string `json:"name"`
+		} `json:"production_companies"`
+		Networks []struct {
+			Name string `json:"name"`
+		} `json:"networks"`
+		ProductionCountries []struct {
+			Name string `json:"name"`
+		} `json:"production_countries"`
+		SpokenLanguages []struct {
+			EnglishName string `json:"english_name"`
+			Name        string `json:"name"`
+		} `json:"spoken_languages"`
+		CreatedBy []struct {
+			Name string `json:"name"`
+		} `json:"created_by"`
+		Credits struct {
+			Cast []struct {
+				Name        string `json:"name"`
+				Character   string `json:"character"`
+				ProfilePath string `json:"profile_path"`
+			} `json:"cast"`
+			Crew []struct {
+				Name string `json:"name"`
+				Job  string `json:"job"`
+			} `json:"crew"`
+		} `json:"credits"`
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&detailsRaw); err != nil {
@@ -1057,10 +1363,11 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 		genres = append(genres, g.Name)
 	}
 
-	year := detailsRaw.ReleaseDate
-	if year == "" {
-		year = detailsRaw.FirstAirDate
+	fullReleaseDate := detailsRaw.ReleaseDate
+	if fullReleaseDate == "" {
+		fullReleaseDate = detailsRaw.FirstAirDate
 	}
+	year := fullReleaseDate
 	if len(year) >= 4 {
 		year = year[:4]
 	}
@@ -1083,6 +1390,8 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 		} else {
 			duration = "1h 45m"
 		}
+	} else if len(detailsRaw.EpisodeRunTime) > 0 && detailsRaw.EpisodeRunTime[0] > 0 {
+		duration = fmt.Sprintf("%dm / ep", detailsRaw.EpisodeRunTime[0])
 	}
 
 	poster := ""
@@ -1104,6 +1413,86 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 
 	ageRating := c.fetchAgeRating(ctx, mType, tmdbID)
 
+	var castNames []string
+	var castMembers []model.CastMember
+	profileBase := strings.Replace(c.imageBase, "/w500", "/w185", 1)
+	for i, cm := range detailsRaw.Credits.Cast {
+		if i >= 12 {
+			break
+		}
+		name := strings.TrimSpace(cm.Name)
+		if name == "" {
+			continue
+		}
+		if len(castNames) < 10 {
+			castNames = append(castNames, name)
+		}
+		profileURL := ""
+		if cm.ProfilePath != "" {
+			profileURL = profileBase + cm.ProfilePath
+		}
+		castMembers = append(castMembers, model.CastMember{
+			Name:      name,
+			Character: strings.TrimSpace(cm.Character),
+			Profile:   profileURL,
+		})
+	}
+
+	var directors []string
+	seenDir := make(map[string]bool)
+	if mType == "tv" {
+		for _, cb := range detailsRaw.CreatedBy {
+			n := strings.TrimSpace(cb.Name)
+			if n != "" && !seenDir[n] {
+				seenDir[n] = true
+				directors = append(directors, n)
+			}
+		}
+	}
+	if len(directors) == 0 {
+		for _, cr := range detailsRaw.Credits.Crew {
+			if strings.EqualFold(cr.Job, "Director") {
+				n := strings.TrimSpace(cr.Name)
+				if n != "" && !seenDir[n] {
+					seenDir[n] = true
+					directors = append(directors, n)
+					if len(directors) >= 2 {
+						break
+					}
+				}
+			}
+		}
+	}
+
+	studio := ""
+	if mType == "tv" && len(detailsRaw.Networks) > 0 {
+		studio = strings.TrimSpace(detailsRaw.Networks[0].Name)
+	}
+	if studio == "" && len(detailsRaw.ProductionCompanies) > 0 {
+		studio = strings.TrimSpace(detailsRaw.ProductionCompanies[0].Name)
+	}
+
+	var countries []string
+	for _, pc := range detailsRaw.ProductionCountries {
+		if n := strings.TrimSpace(pc.Name); n != "" {
+			countries = append(countries, n)
+		}
+	}
+	if len(countries) == 0 {
+		countries = append(countries, detailsRaw.OriginCountry...)
+	}
+
+	var spokenLangs []string
+	for _, sl := range detailsRaw.SpokenLanguages {
+		lbl := strings.TrimSpace(sl.EnglishName)
+		if lbl == "" {
+			lbl = strings.TrimSpace(sl.Name)
+		}
+		if lbl != "" {
+			spokenLangs = append(spokenLangs, lbl)
+		}
+	}
+
 	return &model.MediaDetails{
 		MediaItem: model.MediaItem{
 			ID:               id,
@@ -1111,18 +1500,29 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 			OriginalTitle:    origTitle,
 			OriginalLanguage: origLang,
 			Type:             model.MediaType(mType),
-			Poster:       poster,
-			Banner:       banner,
-			Year:         year,
-			Rating:       rating,
-			RatingSource: "TMDB",
-			Quality:      "1080p HD",
-			AgeRating:    ageRating,
-			Duration:     duration,
-			Overview:     detailsRaw.Overview,
+			Poster:           poster,
+			Banner:           banner,
+			Year:             year,
+			Rating:           rating,
+			RatingSource:     "TMDB",
+			Quality:          "1080p HD",
+			AgeRating:        ageRating,
+			Duration:         duration,
+			Overview:         detailsRaw.Overview,
 		},
-		Genres:  genres,
-		Seasons: seasons,
+		Genres:          genres,
+		Cast:            castNames,
+		CastMembers:     castMembers,
+		Tagline:         strings.TrimSpace(detailsRaw.Tagline),
+		Director:        strings.Join(directors, ", "),
+		Status:          strings.TrimSpace(detailsRaw.Status),
+		ReleaseDate:     fullReleaseDate,
+		Studio:          studio,
+		Countries:       countries,
+		SpokenLanguages: spokenLangs,
+		VoteCount:       detailsRaw.VoteCount,
+		Seasons:         seasons,
+		TotalEpisodes:   detailsRaw.NumberOfEpisodes,
 	}, nil
 }
 

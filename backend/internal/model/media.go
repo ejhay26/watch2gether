@@ -24,12 +24,27 @@ type MediaItem struct {
 	Overview     string    `json:"overview,omitempty"`
 }
 
+type CastMember struct {
+	Name      string `json:"name"`
+	Character string `json:"character,omitempty"`
+	Profile   string `json:"profile,omitempty"`
+}
+
 type MediaDetails struct {
 	MediaItem
-	Genres        []string `json:"genres,omitempty"`
-	Cast          []string `json:"cast,omitempty"`
-	Seasons       []int    `json:"seasons,omitempty"`
-	TotalEpisodes int      `json:"total_episodes,omitempty"`
+	Genres          []string     `json:"genres,omitempty"`
+	Cast            []string     `json:"cast,omitempty"`
+	CastMembers     []CastMember `json:"cast_members,omitempty"`
+	Tagline         string       `json:"tagline,omitempty"`
+	Director        string       `json:"director,omitempty"`
+	Status          string       `json:"status,omitempty"`
+	ReleaseDate     string       `json:"release_date,omitempty"`
+	Studio          string       `json:"studio,omitempty"`
+	Countries       []string     `json:"countries,omitempty"`
+	SpokenLanguages []string     `json:"spoken_languages,omitempty"`
+	VoteCount       int          `json:"vote_count,omitempty"`
+	Seasons         []int        `json:"seasons,omitempty"`
+	TotalEpisodes   int          `json:"total_episodes,omitempty"`
 }
 
 type Episode struct {
@@ -64,4 +79,5 @@ type StreamResult struct {
 	Sources   []Source          `json:"sources"`
 	Subtitles []Subtitle        `json:"subtitles"`
 	Headers   map[string]string `json:"headers,omitempty"`
+	Provider  string            `json:"provider,omitempty"`
 }

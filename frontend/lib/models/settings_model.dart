@@ -56,6 +56,7 @@ class UserSettingsModel {
   final String surroundMode;
   final double surroundStrength;
   final bool showIntimateContent;
+  final bool ambientMode;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -90,6 +91,7 @@ class UserSettingsModel {
     this.surroundMode = 'off',
     this.surroundStrength = 0.5,
     this.showIntimateContent = false,
+    this.ambientMode = true,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -137,6 +139,7 @@ class UserSettingsModel {
       surroundMode: (json['surround_mode'] as String?) ?? 'off',
       surroundStrength: ((json['surround_strength'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0),
       showIntimateContent: json['show_intimate_content'] as bool? ?? false,
+      ambientMode: json['ambient_mode'] as bool? ?? true,
     );
   }
 
@@ -174,6 +177,7 @@ class UserSettingsModel {
       'surround_mode': surroundMode,
       'surround_strength': surroundStrength,
       'show_intimate_content': showIntimateContent,
+      'ambient_mode': ambientMode,
     };
   }
 
@@ -210,6 +214,7 @@ class UserSettingsModel {
     String? surroundMode,
     double? surroundStrength,
     bool? showIntimateContent,
+    bool? ambientMode,
   }) {
     final nextStyle = surfaceStyle ??
         (liquidGlass != null
@@ -249,6 +254,7 @@ class UserSettingsModel {
       surroundMode: surroundMode ?? this.surroundMode,
       surroundStrength: (surroundStrength ?? this.surroundStrength).clamp(0.0, 1.0),
       showIntimateContent: showIntimateContent ?? this.showIntimateContent,
+      ambientMode: ambientMode ?? this.ambientMode,
     );
   }
 }

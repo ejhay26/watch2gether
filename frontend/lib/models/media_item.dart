@@ -1,3 +1,29 @@
+class CastMember {
+  final String name;
+  final String character;
+  final String profile;
+
+  const CastMember({
+    required this.name,
+    this.character = '',
+    this.profile = '',
+  });
+
+  factory CastMember.fromJson(Map<String, dynamic> json) {
+    return CastMember(
+      name: (json['name'] ?? '').toString(),
+      character: (json['character'] ?? '').toString(),
+      profile: (json['profile'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'character': character,
+        'profile': profile,
+      };
+}
+
 class MediaItem {
   final String id;
   final String title;
@@ -14,6 +40,17 @@ class MediaItem {
   final String? duration;
   final String? overview;
   final List<String>? genres;
+  final List<String>? cast;
+  final List<CastMember>? castMembers;
+  final String? tagline;
+  final String? director;
+  final String? status;
+  final String? releaseDate;
+  final String? studio;
+  final List<String>? countries;
+  final List<String>? spokenLanguages;
+  final int? voteCount;
+  final int? totalEpisodes;
   final List<int>? seasons;
 
   MediaItem({
@@ -32,6 +69,17 @@ class MediaItem {
     this.duration,
     this.overview,
     this.genres,
+    this.cast,
+    this.castMembers,
+    this.tagline,
+    this.director,
+    this.status,
+    this.releaseDate,
+    this.studio,
+    this.countries,
+    this.spokenLanguages,
+    this.voteCount,
+    this.totalEpisodes,
     this.seasons,
   });
 
@@ -52,6 +100,20 @@ class MediaItem {
       duration: json['duration'],
       overview: json['overview'],
       genres: (json['genres'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      cast: (json['cast'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      castMembers: (json['cast_members'] as List<dynamic>?)
+          ?.whereType<Map<String, dynamic>>()
+          .map(CastMember.fromJson)
+          .toList(),
+      tagline: json['tagline']?.toString(),
+      director: json['director']?.toString(),
+      status: json['status']?.toString(),
+      releaseDate: (json['release_date'] ?? json['releaseDate'])?.toString(),
+      studio: json['studio']?.toString(),
+      countries: (json['countries'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      spokenLanguages: (json['spoken_languages'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      voteCount: (json['vote_count'] as num?)?.toInt(),
+      totalEpisodes: (json['total_episodes'] as num?)?.toInt(),
       seasons: (json['seasons'] as List<dynamic>?)?.map((e) => (e as num).toInt()).toList(),
     );
   }
@@ -72,6 +134,17 @@ class MediaItem {
         'duration': duration,
         'overview': overview,
         'genres': genres,
+        if (cast != null) 'cast': cast,
+        if (castMembers != null) 'cast_members': castMembers!.map((e) => e.toJson()).toList(),
+        if (tagline != null) 'tagline': tagline,
+        if (director != null) 'director': director,
+        if (status != null) 'status': status,
+        if (releaseDate != null) 'release_date': releaseDate,
+        if (studio != null) 'studio': studio,
+        if (countries != null) 'countries': countries,
+        if (spokenLanguages != null) 'spoken_languages': spokenLanguages,
+        if (voteCount != null) 'vote_count': voteCount,
+        if (totalEpisodes != null) 'total_episodes': totalEpisodes,
         'seasons': seasons,
       };
 }
@@ -166,11 +239,13 @@ class StreamResult {
   final List<StreamSource> sources;
   final List<SubtitleTrack> subtitles;
   final Map<String, String> headers;
+  final String? provider;
 
   StreamResult({
     required this.sources,
     required this.subtitles,
     required this.headers,
+    this.provider,
   });
 
   factory StreamResult.fromJson(Map<String, dynamic> json) {
@@ -182,6 +257,7 @@ class StreamResult {
       sources: rawSources.map((e) => StreamSource.fromJson(e)).toList(),
       subtitles: rawSubs.map((e) => SubtitleTrack.fromJson(e)).toList(),
       headers: rawHeaders.map((k, v) => MapEntry(k, v.toString())),
+      provider: json['provider']?.toString(),
     );
   }
 }

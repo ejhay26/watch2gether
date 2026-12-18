@@ -29,11 +29,27 @@ class ActivePartyCard extends StatelessWidget {
     }
 
     StreamResult? streamRes;
+    Server? matchedServer;
     try {
       final srvId = state.episodeId.isNotEmpty ? state.episodeId : state.mediaId;
-      if (srvId.isNotEmpty) {
+      final preferredServerId = state.serverId;
+      if (preferredServerId != null && preferredServerId.isNotEmpty) {
+        matchedServer = Server(
+          id: preferredServerId,
+          name: (state.serverName != null && state.serverName!.isNotEmpty) ? state.serverName! : 'Synced Server',
+        );
+        streamRes = await ApiService().getSources(preferredServerId, title: state.title);
+      } else if (state.streamUrl.isNotEmpty) {
+        streamRes = StreamResult(
+          sources: [StreamSource(url: state.streamUrl, quality: 'Synced Stream', isM3U8: state.streamUrl.toLowerCase().contains('.m3u8'))],
+          subtitles: const [],
+          headers: state.headers ?? const {},
+          provider: state.serverName,
+        );
+      } else if (srvId.isNotEmpty) {
         final servers = await ApiService().getServers(srvId, title: state.title);
         if (servers.isNotEmpty) {
+          matchedServer = servers.first;
           streamRes = await ApiService().getSources(servers.first.id, title: state.title);
         }
       }
@@ -50,6 +66,7 @@ class ActivePartyCard extends StatelessWidget {
         mediaId: state.mediaId,
         episodeId: state.episodeId,
         initialRoomCode: roomService.currentRoomId,
+        selectedServer: matchedServer,
         streamResult: streamRes,
       ),
     );
@@ -188,7 +205,7 @@ class ActivePartyCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              'WORLDWIDE MESH',
+                              'WORLDWIDE GROUP',
                               style: TextStyle(
                                 color: AppColors.textSecondary,
                                 fontSize: 9.5,

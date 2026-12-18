@@ -995,40 +995,99 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                 },
                               ),
 
-                              // Desktop volume control beside seek buttons (no top-bar icon on desktop)
+                              // Desktop volume control beside seek buttons (unified 0%..250% with 100% magnetic snap & danger color)
                               if (!isMobilePlatform) ...[
-                                IconButton(
-                                  icon: Icon(
-                                    isMuted || volume == 0
-                                        ? Icons.volume_off_rounded
-                                        : (volume < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                                  tooltip: isMuted ? 'Unmute' : 'Mute',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: onToggleMute,
+                                Builder(
+                                  builder: (_) {
+                                    final double rawVol = isMuted ? 0.0 : volume.clamp(0.0, 2.5);
+                                    final int pct = (rawVol * 100).round();
+                                    final Color volColor = rawVol > 1.50
+                                        ? const Color(0xFFFF3B30)
+                                        : (rawVol > 1.005 ? const Color(0xFFFFB020) : AppColors.accentBright);
+                                    final Color iconColor = rawVol > 1.005 ? volColor : Colors.white;
+                                    final double sliderW = showVolSlider ? (availW > 740 ? 124.0 : 94.0) : 0.0;
+
+                                    return Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          icon: Icon(
+                                            isMuted || rawVol == 0
+                                                ? Icons.volume_off_rounded
+                                                : (rawVol < 0.45 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
+                                            color: iconColor,
+                                            size: 20,
+                                          ),
+                                          tooltip: isMuted ? 'Unmute' : 'Mute ($pct%)',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: onToggleMute,
+                                        ),
+                                        if (showVolSlider) ...[
+                                          SizedBox(
+                                            width: sliderW,
+                                            height: 28,
+                                            child: Stack(
+                                              alignment: Alignment.center,
+                                              children: [
+                                                // Subtle 100% snap marker notch along track
+                                                Positioned(
+                                                  left: ((sliderW - 18) * (1.0 / 2.5)) + 9,
+                                                  child: IgnorePointer(
+                                                    child: Container(
+                                                      width: 2,
+                                                      height: 10,
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.white.withValues(alpha: 0.6),
+                                                        borderRadius: BorderRadius.circular(1),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                SliderTheme(
+                                                  data: SliderThemeData(
+                                                    trackHeight: 3.5,
+                                                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                                                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                                                    activeTrackColor: volColor,
+                                                    inactiveTrackColor: Colors.white.withValues(alpha: 0.24),
+                                                    thumbColor: rawVol > 1.005 ? volColor : Colors.white,
+                                                    overlayColor: volColor.withValues(alpha: 0.26),
+                                                    trackShape: const RoundedRectSliderTrackShape(),
+                                                  ),
+                                                  child: Slider(
+                                                    min: 0.0,
+                                                    max: 2.5,
+                                                    value: rawVol,
+                                                    onChanged: (v) {
+                                                      // Magnetically snap to 100% (1.00) so users don't accidentally hit 101%
+                                                      final snapped = (v - 1.0).abs() <= 0.06
+                                                          ? 1.0
+                                                          : ((v * 100).round() / 100.0);
+                                                      onVolumeChange(snapped.clamp(0.0, 2.5));
+                                                    },
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          SizedBox(
+                                            width: 38,
+                                            child: Text(
+                                              '$pct%',
+                                              style: TextStyle(
+                                                color: rawVol > 1.005 ? volColor : Colors.white.withValues(alpha: 0.85),
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                fontFeatures: const [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    );
+                                  },
                                 ),
-                                if (showVolSlider)
-                                  SizedBox(
-                                    width: volSliderWidth,
-                                    child: SliderTheme(
-                                      data: SliderThemeData(
-                                        trackHeight: 3.5,
-                                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
-                                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-                                        activeTrackColor: AppColors.accentBright,
-                                        inactiveTrackColor: Colors.white.withValues(alpha: 0.24),
-                                        thumbColor: Colors.white,
-                                        overlayColor: AppColors.accentGlow,
-                                        trackShape: const RoundedRectSliderTrackShape(),
-                                      ),
-                                      child: Slider(
-                                        value: isMuted ? 0.0 : volume.clamp(0.0, 1.0),
-                                        onChanged: onVolumeChange,
-                                      ),
-                                    ),
-                                  ),
                               ],
 
                               const Spacer(),

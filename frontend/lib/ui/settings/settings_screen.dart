@@ -135,13 +135,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (ctx) => buildAppAlertDialog(
         context: ctx,
-        title: Text('Edit Peer Display Name', style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Text('Edit Group Display Name', style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'This name is visible to peers in Watch Parties and Mesh Groups.',
+              'This name is visible to members in Watch Parties and Groups.',
               style: TextStyle(color: palette.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 14),
@@ -357,7 +357,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final topPad = mq.padding.top;
     final isMobile = screenWidth < 650 || (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
 
-    final peerId = localStore.peerId.isNotEmpty ? localStore.peerId : (auth.userId ?? 'P2P-LOCAL');
+    final peerId = localStore.peerId.isNotEmpty ? localStore.peerId : (auth.userId ?? 'GRP-LOCAL');
     final username = localStore.username.isNotEmpty ? localStore.username : (auth.username ?? 'Viewer');
 
     final headerRow = SafeArea(
@@ -395,7 +395,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       Text(
-                        'Decentralized Peer-to-Peer & Local Preferences',
+                        'Watch Groups & Local Preferences',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -511,7 +511,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       borderRadius: BorderRadius.circular(6),
                                       onTap: () {
                                         Clipboard.setData(ClipboardData(text: peerId));
-                                        AppToast.show(context, 'Peer ID copied to clipboard');
+                                        AppToast.show(context, 'Group ID copied to clipboard');
                                       },
                                       child: Padding(
                                         padding: const EdgeInsets.all(3),
@@ -564,8 +564,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 22),
 
-                // 2. Section: Mesh Network & P2P Topology
-                _buildSectionHeader('Mesh Network & Companion Node'),
+                // 2. Section: Watch Groups & Local Sync
+                _buildSectionHeader('Watch Groups & Local Sync'),
                 const SizedBox(height: 10),
                 AppleGroupedContainer(
                   borderRadius: 18,
@@ -630,7 +630,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         title: Text('Direct LAN Host IP', style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold)),
                         subtitle: Text(
                           mesh.localIpAddress != null
-                              ? '${mesh.localIpAddress}:${localStore.meshDirectPort} (Mesh Code: ${P2PMeshService.encodeIpToCode(mesh.localIpAddress!)})'
+                              ? '${mesh.localIpAddress}:${localStore.meshDirectPort} (Group Code: ${P2PMeshService.encodeIpToCode(mesh.localIpAddress!)})'
                               : 'Detecting local Wi-Fi interface...',
                           style: TextStyle(color: palette.textSecondary, fontSize: 12),
                         ),
@@ -641,7 +641,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             final ip = await mesh.detectLocalIp();
                             if (!mounted) return;
                             if (ip != null) {
-                              AppToast.show(context, 'Local IP: $ip (Mesh Code: ${P2PMeshService.encodeIpToCode(ip)})');
+                              AppToast.show(context, 'Local IP: $ip (Group Code: ${P2PMeshService.encodeIpToCode(ip)})');
                             }
                           },
                         ),
@@ -735,7 +735,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(g.groupName, style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5)),
-                                      Text('Code: ${g.groupId} • ${g.peers.length} linked peer(s)', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
+                                      Text('Code: ${g.groupId} • ${g.peers.length} member(s)', style: TextStyle(color: palette.textSecondary, fontSize: 11)),
                                     ],
                                   ),
                                 ),

@@ -6,6 +6,7 @@ import 'package:variable_blur/variable_blur.dart';
 import '../../constants/theme.dart';
 import '../../models/settings_model.dart';
 import '../../services/settings_service.dart';
+import 'rubbery_modal_wrapper.dart';
 
 /// Resolves the active [UiSurfaceStyle] (Solid / Frosted / Liquid Glass),
 /// honoring explicit widget overrides first and falling back safely when
@@ -418,15 +419,12 @@ class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegio
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      palette.background,
-                      palette.background.withValues(alpha: 0.92),
-                      palette.background.withValues(alpha: 0.0),
-                    ],
-                    stops: const [0.0, 0.65, 1.0],
+                  color: palette.background,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: palette.surfaceBorder.withValues(alpha: 0.78),
+                      width: 0.8,
+                    ),
                   ),
                 ),
               ),
@@ -495,32 +493,35 @@ class FadedBlurAppBarBackground extends StatelessWidget {
     final useBlur = styleMode != UiSurfaceStyle.solid;
     final palette = AppColors.of(context);
 
+    if (!useBlur) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.background,
+          border: Border(
+            bottom: BorderSide(
+              color: palette.surfaceBorder.withValues(alpha: 0.78),
+              width: 0.8,
+            ),
+          ),
+        ),
+      );
+    }
+
     final scrimGradient = Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: useBlur
-              ? [
-                  palette.background.withValues(alpha: 0.78),
-                  palette.background.withValues(alpha: 0.56),
-                  palette.background.withValues(alpha: 0.22),
-                  palette.background.withValues(alpha: 0.0),
-                ]
-              : [
-                  palette.background,
-                  palette.background.withValues(alpha: 0.90),
-                  palette.background.withValues(alpha: 0.45),
-                  palette.background.withValues(alpha: 0.0),
-                ],
+          colors: [
+            palette.background.withValues(alpha: 0.78),
+            palette.background.withValues(alpha: 0.56),
+            palette.background.withValues(alpha: 0.22),
+            palette.background.withValues(alpha: 0.0),
+          ],
           stops: const [0.0, 0.52, 0.82, 1.0],
         ),
       ),
     );
-
-    if (!useBlur) {
-      return scrimGradient;
-    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -922,49 +923,52 @@ Future<T?> showAppGlassSheet<T>({
       shape: const RoundedRectangleBorder(borderRadius: topRadius),
       builder: (ctx) {
         final ctxPalette = AppColors.of(ctx);
-        return ClipRRect(
-          borderRadius: topRadius,
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
-            child: Container(
-              decoration: BoxDecoration(
-                color: ctxPalette.isDark
-                    ? const Color(0xBD150A1B)
-                    : const Color(0xD4FDF7FC),
-                borderRadius: topRadius,
-                border: Border(
-                  top: BorderSide(
-                    color: ctxPalette.isDark
-                        ? Colors.white.withValues(alpha: 0.18)
-                        : Colors.white.withValues(alpha: 0.88),
-                    width: 0.9,
+        return RubberyPullModal(
+          onPullDismiss: isDismissible ? () => Navigator.of(ctx).maybePop() : null,
+          child: ClipRRect(
+            borderRadius: topRadius,
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: ctxPalette.isDark
+                      ? const Color(0xBD150A1B)
+                      : const Color(0xD4FDF7FC),
+                  borderRadius: topRadius,
+                  border: Border(
+                    top: BorderSide(
+                      color: ctxPalette.isDark
+                          ? Colors.white.withValues(alpha: 0.18)
+                          : Colors.white.withValues(alpha: 0.88),
+                      width: 0.9,
+                    ),
                   ),
                 ),
-              ),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (grabber) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: ctxPalette.textMuted.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(2),
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (grabber) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: ctxPalette.textMuted.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ],
+                      if (header != null) header,
+                      Flexible(
+                        child: Padding(
+                          padding: padding,
+                          child: builder(ctx),
                         ),
                       ),
                     ],
-                    if (header != null) header,
-                    Flexible(
-                      child: Padding(
-                        padding: padding,
-                        child: builder(ctx),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -976,7 +980,8 @@ Future<T?> showAppGlassSheet<T>({
 
   return showModalBottomSheet<T>(
     context: context,
-    backgroundColor: palette.surfaceElevated,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
     barrierColor: barrierColor,
     isScrollControlled: isScrollControlled,
     isDismissible: isDismissible,
@@ -984,30 +989,39 @@ Future<T?> showAppGlassSheet<T>({
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (ctx) => SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (grabber) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: palette.textMuted.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(2),
+    builder: (ctx) => RubberyPullModal(
+      onPullDismiss: isDismissible ? () => Navigator.of(ctx).maybePop() : null,
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.surfaceElevated,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (grabber) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: palette.textMuted.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+              if (header != null) header,
+              Flexible(
+                child: Padding(
+                  padding: padding,
+                  child: builder(ctx),
+                ),
               ),
-            ),
-          ],
-          if (header != null) header,
-          Flexible(
-            child: Padding(
-              padding: padding,
-              child: builder(ctx),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     ),
   );

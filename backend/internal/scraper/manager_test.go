@@ -155,4 +155,14 @@ func TestRankSearchResults_Obsession2026AndAngProbinsyano(t *testing.T) {
 	if len(apRanked) != 2 || apRanked[0].ID != "tmdb-tv-66515" {
 		t.Fatalf("expected Ang Probinsyano (tmdb-tv-66515) ranked #1 via OriginalTitle, got %+v", apRanked)
 	}
+
+	// Without typing year: searching "The Obsession" should surface Obsession (2026, 8.1) at top via rating+recency
+	noYearObs := rankSearchResults("The Obsession", []MediaItem{
+		{ID: "tmdb-tv-1", Title: "The Obsession", Year: "2015", Rating: "5.2", Poster: "p"},
+		{ID: "tmdb-tv-2", Title: "The Obsession", Year: "2022", Rating: "6.4", Poster: "p"},
+		{ID: "tmdb-movie-1339713", Title: "Obsession", Year: "2026", Rating: "8.1", Poster: "p"},
+	})
+	if len(noYearObs) != 3 || noYearObs[0].ID != "tmdb-movie-1339713" {
+		t.Fatalf("expected Obsession (2026) top for 'The Obsession', got %+v", noYearObs)
+	}
 }

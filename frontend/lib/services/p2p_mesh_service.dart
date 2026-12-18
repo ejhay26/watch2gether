@@ -328,6 +328,9 @@ class P2PMeshService extends ChangeNotifier {
         final title = msg['title'] ?? '';
         final streamUrl = msg['stream_url'] ?? '';
         final episodeId = msg['episode_id'] ?? '';
+        final serverId = msg['server_id']?.toString();
+        final serverName = msg['server_name']?.toString();
+        final pos = (msg['playback_position'] as num?)?.toDouble() ?? 0.0;
         final rawHeaders = msg['headers'] as Map<String, dynamic>?;
         final headers = rawHeaders?.map((k, v) => MapEntry(k, v.toString()));
 
@@ -337,14 +340,25 @@ class P2PMeshService extends ChangeNotifier {
             title: title,
             streamUrl: streamUrl,
             episodeId: episodeId,
+            serverId: serverId ?? _state!.serverId,
+            serverName: serverName ?? _state!.serverName,
             headers: headers,
-            playbackPosition: 0.0,
+            playbackPosition: pos,
             isPlaying: true,
             lastUpdated: DateTime.now(),
           );
           onRoomStateChanged?.call(_state!);
         }
-        onMediaChanged?.call(mediaId, title, streamUrl, episodeId, headers);
+        onMediaChanged?.call(
+          mediaId,
+          title,
+          streamUrl,
+          episodeId,
+          headers,
+          serverId: serverId,
+          serverName: serverName,
+          position: pos,
+        );
         break;
 
       case 'CHAT':
@@ -596,6 +610,9 @@ class P2PMeshService extends ChangeNotifier {
         final title = jsonMap['title'] ?? '';
         final streamUrl = jsonMap['stream_url'] ?? '';
         final episodeId = jsonMap['episode_id'] ?? '';
+        final serverId = jsonMap['server_id']?.toString();
+        final serverName = jsonMap['server_name']?.toString();
+        final pos = (jsonMap['playback_position'] as num?)?.toDouble() ?? 0.0;
         final rawHeaders = jsonMap['headers'] as Map<String, dynamic>?;
         final headers = rawHeaders?.map((k, v) => MapEntry(k, v.toString()));
 
@@ -605,14 +622,25 @@ class P2PMeshService extends ChangeNotifier {
             title: title,
             streamUrl: streamUrl,
             episodeId: episodeId,
+            serverId: serverId ?? _state!.serverId,
+            serverName: serverName ?? _state!.serverName,
             headers: headers,
-            playbackPosition: 0.0,
+            playbackPosition: pos,
             isPlaying: true,
             lastUpdated: DateTime.now(),
           );
           notifyListeners();
         }
-        onMediaChanged?.call(mediaId, title, streamUrl, episodeId, headers);
+        onMediaChanged?.call(
+          mediaId,
+          title,
+          streamUrl,
+          episodeId,
+          headers,
+          serverId: serverId,
+          serverName: serverName,
+          position: pos,
+        );
         break;
 
       case 'CHAT':
@@ -706,15 +734,21 @@ class P2PMeshService extends ChangeNotifier {
     String streamUrl,
     String episodeId, {
     Map<String, String>? headers,
+    String? serverId,
+    String? serverName,
+    double? position,
   }) {
+    final nextPos = position ?? 0.0;
     if (_state != null) {
       _state = _state!.copyWith(
         mediaId: mediaId,
         title: title,
         streamUrl: streamUrl,
         episodeId: episodeId,
+        serverId: serverId ?? _state!.serverId,
+        serverName: serverName ?? _state!.serverName,
         headers: headers,
-        playbackPosition: 0.0,
+        playbackPosition: nextPos,
         isPlaying: true,
         lastUpdated: DateTime.now(),
       );
@@ -728,8 +762,10 @@ class P2PMeshService extends ChangeNotifier {
       'title': title,
       'stream_url': streamUrl,
       'episode_id': episodeId,
+      if (serverId != null) 'server_id': serverId,
+      if (serverName != null) 'server_name': serverName,
       'headers': headers,
-      'playback_position': 0.0,
+      'playback_position': nextPos,
       'is_playing': true,
     };
     _dispatchOutgoing(msg);
@@ -807,6 +843,8 @@ class P2PMeshService extends ChangeNotifier {
       'title': s.title,
       'stream_url': s.streamUrl,
       'episode_id': s.episodeId,
+      if (s.serverId != null) 'server_id': s.serverId,
+      if (s.serverName != null) 'server_name': s.serverName,
       'headers': s.headers,
       'playback_position': s.playbackPosition,
       'is_playing': s.isPlaying,

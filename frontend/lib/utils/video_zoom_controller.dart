@@ -34,6 +34,7 @@ class VideoZoomController {
   double get scale => _scale;
   Offset get pan => _pan;
   bool get isZoomed => _scale > 1.015;
+  bool get isPanLockedAt15x => _scale > 1.405 && _scale < 1.595;
   double? get activeLockedSnap => _lockedSnap;
 
   /// Computes the scale needed to fill [viewportSize] without black bars for [videoAspect].
@@ -190,7 +191,7 @@ class VideoZoomController {
   }
 
   Offset updatePan(Offset delta, Size viewportSize) {
-    if (!isZoomed) {
+    if (!isZoomed || isPanLockedAt15x) {
       _pan = Offset.zero;
       return _pan;
     }
@@ -200,7 +201,7 @@ class VideoZoomController {
   }
 
   void _clampPan(Size viewportSize) {
-    if (!isZoomed || viewportSize.width <= 0 || viewportSize.height <= 0) {
+    if (!isZoomed || isPanLockedAt15x || viewportSize.width <= 0 || viewportSize.height <= 0) {
       _pan = Offset.zero;
       return;
     }

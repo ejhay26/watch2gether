@@ -5,7 +5,7 @@ import '../../models/settings_model.dart';
 import '../components/app_skeleton.dart';
 import '../components/liquid_glass.dart';
 
-class EpisodesDrawer extends StatelessWidget {
+class EpisodesDrawer extends StatefulWidget {
   final List<Episode> episodes;
   final String? currentEpisodeId;
   final int selectedSeason;
@@ -28,8 +28,35 @@ class EpisodesDrawer extends StatelessWidget {
   });
 
   @override
+  State<EpisodesDrawer> createState() => _EpisodesDrawerState();
+}
+
+class _EpisodesDrawerState extends State<EpisodesDrawer> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final useLiquidGlass = resolveAppSurfaceStyle(context) == UiSurfaceStyle.liquidGlass;
+    final qRaw = _query.trim().toLowerCase();
+    final qNum = qRaw.replaceAll(RegExp(r'[^0-9]'), '');
+    final visibleEpisodes = qRaw.isEmpty
+        ? widget.episodes
+        : widget.episodes.where((ep) {
+            final numStr = ep.number.toString();
+            if (qNum.isNotEmpty && numStr == qNum) return true;
+            if (qNum.isNotEmpty && numStr.contains(qNum) && (qRaw == numStr || qRaw.startsWith('ep') || qRaw.startsWith('e$qNum'))) {
+              return true;
+            }
+            return ep.title.toLowerCase().contains(qRaw) || 'ep $numStr'.contains(qRaw);
+          }).toList();
+
     final content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -55,7 +82,7 @@ class EpisodesDrawer extends StatelessWidget {
                   ),
                 ),
                 // Season Selector Dropdown
-                if (availableSeasons.length > 1)
+                if (widget.availableSeasons.length > 1)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     margin: const EdgeInsets.only(right: 6),
@@ -66,60 +93,107 @@ class EpisodesDrawer extends StatelessWidget {
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<int>(
-                        value: selectedSeason,
+                        value: widget.selectedSeason,
                         dropdownColor: AppColors.surfaceElevated,
                         isDense: true,
                         icon: const Icon(Icons.arrow_drop_down, color: Colors.white70, size: 20),
                         style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                        items: availableSeasons.map((s) {
+                        items: widget.availableSeasons.map((s) {
                           return DropdownMenuItem<int>(
                             value: s,
                             child: Text('Season $s'),
                           );
                         }).toList(),
                         onChanged: (val) {
-                          if (val != null) onSelectSeason(val);
+                          if (val != null) widget.onSelectSeason(val);
                         },
                       ),
                     ),
                   ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
-                  onPressed: onClose,
+                  onPressed: widget.onClose,
                   tooltip: 'Close',
                 ),
               ],
             ),
           ),
 
+          if (widget.episodes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v),
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Search episode...',
+                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
+                  prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 17),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 16),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                  isDense: true,
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.06),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.surfaceBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.surfaceBorder),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.accentBright),
+                  ),
+                ),
+              ),
+            ),
+
           // Episodes List
           Expanded(
-            child: isLoading
+            child: widget.isLoading
                 ? const SingleChildScrollView(
                     padding: EdgeInsets.all(12),
                     child: EpisodeListSkeleton(count: 6, forceDark: true),
                   )
-                : episodes.isEmpty
+                : widget.episodes.isEmpty
                     ? Center(
                         child: Text(
                           'No episodes available',
                           style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13),
                         ),
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        itemCount: episodes.length,
-                        separatorBuilder: (_, __) => const Divider(
-                          color: AppColors.surfaceBorder,
-                          height: 1,
-                        ),
-                        itemBuilder: (context, index) {
-                          final ep = episodes[index];
-                          final isPlaying = ep.id == currentEpisodeId ||
-                              (currentEpisodeId == null && index == 0);
+                    : visibleEpisodes.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No episodes match "$_query"',
+                              style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 13),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            itemCount: visibleEpisodes.length,
+                            separatorBuilder: (_, __) => const Divider(
+                              color: AppColors.surfaceBorder,
+                              height: 1,
+                            ),
+                            itemBuilder: (context, index) {
+                              final ep = visibleEpisodes[index];
+                              final isPlaying = ep.id == widget.currentEpisodeId ||
+                                  (widget.currentEpisodeId == null && index == 0 && qRaw.isEmpty);
 
-                          return InkWell(
-                            onTap: () => onSelectEpisode(ep),
+                              return InkWell(
+                                onTap: () => widget.onSelectEpisode(ep),
                             child: Container(
                               color: isPlaying ? AppColors.accent.withOpacity(0.12) : Colors.transparent,
                               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

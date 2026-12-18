@@ -189,6 +189,33 @@ class ApiService {
     }
   }
 
+  Future<List<MediaItem>> discoverFiltered({
+    String type = 'all',
+    String genre = '',
+    String year = '',
+    String sort = 'popular',
+    int page = 1,
+  }) async {
+    try {
+      final res = await _dio.get(
+        '/api/v1/discover',
+        queryParameters: {
+          'category': 'filtered',
+          if (type.isNotEmpty) 'type': type,
+          if (genre.isNotEmpty && genre.toLowerCase() != 'all') 'genre': genre,
+          if (year.isNotEmpty && year.toLowerCase() != 'all years') 'year': year,
+          if (sort.isNotEmpty) 'sort': sort,
+          'page': page,
+          'include_intimate': _includeIntimateContent ? '1' : '0',
+        },
+      );
+      final items = (res.data['items'] as List<dynamic>?) ?? [];
+      return items.map((e) => MediaItem.fromJson(e)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<List<MediaItem>> getRecommendations(String id) async {
     try {
       final res = await _dio.get(
@@ -207,12 +234,22 @@ class ApiService {
     }
   }
 
-  Future<List<MediaItem>> search(String query) async {
+  Future<List<MediaItem>> search(
+    String query, {
+    String? type,
+    String? genre,
+    String? year,
+    String? sort,
+  }) async {
     try {
       final res = await _dio.get(
         '/api/v1/search',
         queryParameters: {
           'q': query,
+          if (type != null && type.isNotEmpty && type.toLowerCase() != 'all') 'type': type,
+          if (genre != null && genre.isNotEmpty && genre.toLowerCase() != 'all') 'genre': genre,
+          if (year != null && year.isNotEmpty && year.toLowerCase() != 'all years') 'year': year,
+          if (sort != null && sort.isNotEmpty) 'sort': sort,
           'include_intimate': _includeIntimateContent ? '1' : '0',
         },
       );

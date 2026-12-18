@@ -12,6 +12,7 @@ class PlaybackService extends ChangeNotifier {
 
   Player? player;
   VideoController? controller;
+  VideoController? _activePipController;
   String? mediaId;
   String? episodeId;
   String? title;
@@ -30,6 +31,20 @@ class PlaybackService extends ChangeNotifier {
   VoidCallback? onPipPlayPauseRequested;
 
   bool get pipExpandedRequested => _pipExpandedRequested;
+  VideoController? get effectivePipController => _activePipController ?? controller;
+
+  void registerPipVideoController(VideoController? ctrl) {
+    if (_activePipController == ctrl) return;
+    _activePipController = ctrl;
+    notifyListeners();
+  }
+
+  void unregisterPipVideoController(VideoController? ctrl) {
+    if (_activePipController == ctrl) {
+      _activePipController = null;
+      notifyListeners();
+    }
+  }
 
   PlaybackService() {
     _attachPipListener();

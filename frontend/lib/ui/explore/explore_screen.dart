@@ -28,9 +28,57 @@ class _ExploreScreenState extends State<ExploreScreen> {
   bool _loadingAsianBrowse = false;
   bool _showBackToTop = false;
   String _activeFilter = 'All';
+  String _selectedGenre = 'All';
+  String _selectedYear = 'All Years';
+  String _selectedSort = 'popular';
   String _lastQuery = '';
 
-  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime', 'Asian'];
+  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime', 'Asian', 'AI Shorts'];
+  static const _genres = [
+    'All',
+    'Zombie',
+    'Survival',
+    'Horror',
+    'Action',
+    'Sci-Fi',
+    'Thriller',
+    'Crime',
+    'Comedy',
+    'Romance',
+    'Drama',
+    'Fantasy',
+    'Animation',
+    'Mystery',
+    'Documentary',
+  ];
+  static const _years = [
+    'All Years',
+    '2026',
+    '2025',
+    '2024',
+    '2023',
+    '2020-2022',
+    '2010s',
+    '2000s',
+    '1990s',
+  ];
+  static const List<({String id, String label})> _sorts = [
+    (id: 'popular', label: 'Popular'),
+    (id: 'top_rated', label: 'Top Rated'),
+    (id: 'newest', label: 'Newest'),
+  ];
+
+  bool get _hasAdvancedFilters =>
+      _selectedGenre != 'All' || _selectedYear != 'All Years' || _selectedSort != 'popular';
+
+  String get _backendType => switch (_activeFilter) {
+        'Movies' => 'movie',
+        'TV Shows' => 'tv',
+        'Anime' => 'anime',
+        'Asian' => 'asian',
+        'AI Shorts' => 'ai_shorts',
+        _ => 'all',
+      };
 
   @override
   void initState() {
@@ -119,7 +167,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final q = _searchController.text.trim();
     if (q.isEmpty) {
       _lastQuery = '';
-      await _loadInitialExplore();
+      await _applyExploreFilters();
       return;
     }
     FocusScope.of(context).unfocus();
@@ -128,7 +176,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
       _lastQuery = q;
     });
     try {
-      final items = await ApiService().search(q);
+      final items = await ApiService().search(
+        q,
+        type: _backendType == 'all' ? null : _backendType,
+        genre: _selectedGenre == 'All' ? null : _selectedGenre.toLowerCase(),
+        year: _selectedYear == 'All Years' ? null : _selectedYear,
+        sort: _selectedSort,
+      );
       if (mounted) {
         setState(() {
           _results = items;
@@ -140,8 +194,219 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
   }
 
+  Future<void> _applyExploreFilters() async {
+    final q = _searchController.text.trim();
+    if (q.isNotEmpty) {
+      await _performSearch();
+      return;
+    }
+    if (!_hasAdvancedFilters) {
+      if (_activeFilter == 'All') {
+        await _loadInitialExplore();
+        return;
+      }
+      if (_activeFilter == 'Asian') {
+        if (_asianBrowseItems.isEmpty) {
+          await _loadAsianBrowseItems();
+        } else {
+          setState(() => _isLoading = false);
+        }
+        return;
+      }
+    }
+    setState(() => _isLoading = true);
+    try {
+      var items = await ApiService().discoverFiltered(
+        type: _backendType,
+        genre: _selectedGenre == 'All' ? '' : _selectedGenre.toLowerCase(),
+        year: _selectedYear == 'All Years' ? '' : _selectedYear,
+        sort: _selectedSort,
+      );
+      if (items.isEmpty && _activeFilter == 'AI Shorts' && !_hasAdvancedFilters) {
+        items = await ApiService().getDiscoverCategory('ai_short_series');
+      }
+      if (mounted) {
+        setState(() {
+          _results = items;
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showFiltersSheet() {
+    showAppGlassSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      grabber: true,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final palette = AppColors.of(ctx);
+          Widget buildChip(String label, bool selected, VoidCallback onTap) {
+            return AnimatedPressable(
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.accent : palette.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: selected ? AppColors.accentBright : palette.surfaceBorder,
+                  ),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? Colors.white : palette.textPrimary,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Explore Filters',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _activeFilter = 'All';
+                          _selectedGenre = 'All';
+                          _selectedYear = 'All Years';
+                          _selectedSort = 'popular';
+                        });
+                        setSheetState(() {});
+                        Navigator.of(ctx).pop();
+                        _applyExploreFilters();
+                      },
+                      child: const Text(
+                        'Reset All',
+                        style: TextStyle(color: AppColors.accentBright, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+                Divider(color: palette.divider),
+                Text(
+                  'Genre',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _genres
+                      .map(
+                        (g) => buildChip(g, _selectedGenre == g, () {
+                          setState(() => _selectedGenre = g);
+                          setSheetState(() {});
+                        }),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Release Year',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _years
+                      .map(
+                        (y) => buildChip(y, _selectedYear == y, () {
+                          setState(() => _selectedYear = y);
+                          setSheetState(() {});
+                        }),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Sort By',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _sorts
+                      .map(
+                        (s) => buildChip(s.label, _selectedSort == s.id, () {
+                          setState(() => _selectedSort = s.id);
+                          setSheetState(() {});
+                        }),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _applyExploreFilters();
+                    },
+                    child: const Text(
+                      'Apply Filters',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   List<MediaItem> get _filteredResults {
-    if (_activeFilter == 'All') return _results;
+    if (_activeFilter == 'Asian' && _lastQuery.isEmpty && !_hasAdvancedFilters) {
+      return _asianBrowseItems;
+    }
+    if (_hasAdvancedFilters || _activeFilter == 'AI Shorts' || _activeFilter == 'Asian') {
+      return _results;
+    }
     if (_activeFilter == 'Movies') {
       return _results.where((e) => e.type == 'movie').toList();
     }
@@ -149,10 +414,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
       return _results.where((e) => e.type == 'tv').toList();
     }
     if (_activeFilter == 'Anime') {
-      return _results.where((e) => e.id.startsWith('anime-') || (e.genres ?? []).any((g) => g.toLowerCase().contains('anime'))).toList();
-    }
-    if (_activeFilter == 'Asian' && _lastQuery.isEmpty) {
-      return _asianBrowseItems;
+      return _results
+          .where((e) =>
+              e.id.startsWith('anime-') ||
+              (e.genres ?? []).any((g) => g.toLowerCase().contains('anime')))
+          .toList();
     }
     return _results;
   }
@@ -189,7 +455,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _performSearch(),
             decoration: InputDecoration(
-              hintText: 'Search movies, series, anime...',
+              hintText: 'Search movies, series, anime, shorts...',
               hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
@@ -198,11 +464,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         _searchController.clear();
                         _lastQuery = '';
                         setState(() {});
-                        if (_activeFilter == 'Asian' && _asianBrowseItems.isEmpty) {
-                          _loadAsianBrowseItems();
-                        } else {
-                          _loadInitialExplore();
-                        }
+                        _applyExploreFilters();
                       },
                     )
                   : null,
@@ -231,7 +493,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => _performSearch(),
         decoration: InputDecoration(
-          hintText: 'Search movies, series, anime...',
+          hintText: 'Search movies, series, anime, shorts...',
           hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
@@ -240,11 +502,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     _searchController.clear();
                     _lastQuery = '';
                     setState(() {});
-                    if (_activeFilter == 'Asian' && _asianBrowseItems.isEmpty) {
-                      _loadAsianBrowseItems();
-                    } else {
-                      _loadInitialExplore();
-                    }
+                    _applyExploreFilters();
                   },
                 )
               : null,
@@ -327,9 +585,80 @@ class _ExploreScreenState extends State<ExploreScreen> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: _filters.length,
+            itemCount: _filters.length + 1,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (ctx, idx) {
+              if (idx == _filters.length) {
+                final active = _hasAdvancedFilters;
+                final filterBtnInner = AnimatedContainer(
+                  duration: AppMotion.fast,
+                  curve: AppMotion.easeOut,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
+                        : (isGlass
+                            ? Colors.transparent
+                            : (isFrosted
+                                ? (palette.isDark
+                                    ? Colors.white.withValues(alpha: 0.10)
+                                    : Colors.white.withValues(alpha: 0.56))
+                                : palette.surface)),
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    border: isGlass
+                        ? null
+                        : Border.all(
+                            color: active
+                                ? AppColors.accentBright.withValues(alpha: 0.75)
+                                : (isFrosted
+                                    ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
+                                    : palette.surfaceBorder),
+                          ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        size: 14,
+                        color: active ? Colors.white : AppColors.accentBright,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        active ? 'Filters • Active' : 'Filters',
+                        style: TextStyle(
+                          color: active ? Colors.white : palette.textPrimary,
+                          fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                          fontSize: 12.5,
+                          shadows: ((isGlass || isFrosted) && palette.isDark)
+                              ? AppColors.frostedTextShadows
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+                return AnimatedPressable(
+                  onTap: _showFiltersSheet,
+                  child: isGlass
+                      ? LiquidGlassCard(
+                          borderRadius: AppRadii.pill,
+                          blurBackdrop: true,
+                          includeShadow: false,
+                          child: filterBtnInner,
+                        )
+                      : (isFrosted
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(AppRadii.pill),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
+                                child: filterBtnInner,
+                              ),
+                            )
+                          : filterBtnInner),
+                );
+              }
+
               final f = _filters[idx];
               final selected = _activeFilter == f;
               final pillInner = AnimatedContainer(
@@ -371,9 +700,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               return AnimatedPressable(
                 onTap: () {
                   setState(() => _activeFilter = f);
-                  if (f == 'Asian' && _lastQuery.isEmpty && _asianBrowseItems.isEmpty) {
-                    _loadAsianBrowseItems();
-                  }
+                  _applyExploreFilters();
                 },
                 child: isGlass
                     ? LiquidGlassCard(
@@ -398,7 +725,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Text(
-            _lastQuery.isEmpty ? 'Explore Popular' : 'Results for "$_lastQuery"',
+            [
+              _lastQuery.isEmpty
+                  ? (_activeFilter == 'All' ? 'Explore Popular' : 'Explore $_activeFilter')
+                  : 'Results for "$_lastQuery"',
+              if (_selectedGenre != 'All') _selectedGenre,
+              if (_selectedYear != 'All Years') _selectedYear,
+              if (_selectedSort != 'popular')
+                _selectedSort == 'top_rated' ? 'Top Rated' : 'Newest',
+            ].join(' • '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.textSecondary,
               fontSize: 13,
@@ -489,15 +826,58 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                               colors: [Colors.transparent, Colors.black87],
                                             ),
                                           ),
-                                          child: Text(
-                                            item.title,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                item.title,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Row(
+                                                children: [
+                                                  Text(
+                                                    (item.year != null && item.year!.trim().isNotEmpty)
+                                                        ? item.year!.trim()
+                                                        : 'TBA',
+                                                    style: const TextStyle(
+                                                      color: Colors.white70,
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    '• ${item.id.startsWith('dm-') ? 'AI Short' : (item.type == 'tv' ? 'Series' : 'Movie')}',
+                                                    style: const TextStyle(
+                                                      color: AppColors.accentBright,
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  if (item.rating != null && item.rating!.trim().isNotEmpty) ...[
+                                                    const Spacer(),
+                                                    const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 11),
+                                                    const SizedBox(width: 2),
+                                                    Text(
+                                                      item.rating!,
+                                                      style: const TextStyle(
+                                                        color: AppColors.ratingAmber,
+                                                        fontSize: 10,
+                                                        fontWeight: FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),

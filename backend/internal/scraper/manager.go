@@ -204,15 +204,27 @@ func rankSearchResults(rawQuery string, items []MediaItem) []MediaItem {
 			}
 		}
 
-		// Canonical TMDB & rich metadata bonus
+		// Canonical TMDB & popularity/recency tie-breaker bonus
 		if strings.HasPrefix(it.ID, "tmdb-") {
 			score += 40
 		}
 		if it.Poster != "" {
-			score += 20
+			score += 25
 		}
 		if it.Overview != "" {
 			score += 10
+		}
+		if ratingVal, rErr := strconv.ParseFloat(strings.TrimSpace(it.Rating), 64); rErr == nil && ratingVal > 0 {
+			score += ratingVal * 12.0
+		}
+		if itemYr, yErr := strconv.Atoi(strings.TrimSpace(it.Year)); yErr == nil {
+			if itemYr >= 2025 {
+				score += 45
+			} else if itemYr >= 2022 {
+				score += 20
+			} else if itemYr >= 2018 {
+				score += 8
+			}
 		}
 
 		scored[i] = scoredItem{item: it, score: score}
@@ -300,6 +312,22 @@ func (m *Manager) SearchWithOptions(query string, includeIntimate bool) ([]Media
 			flixRes, err := m.flixhq.Search(query)
 			if err == nil {
 				for _, it := range flixRes {
+					addItem(it)
+				}
+			}
+		}()
+	}
+
+	// 5. Search Dailymotion AI Short Film Series when explicitly queried
+	qLow := strings.ToLower(query)
+	if m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil &&
+		(strings.Contains(qLow, "ai short") || strings.Contains(qLow, "micro drama") || strings.Contains(qLow, "ai series") || strings.Contains(qLow, "vertical drama")) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dmRes, err := m.videoEngine.GetDailymotionProvider().Search(ctx, query, 12)
+			if err == nil {
+				for _, it := range dmRes {
 					addItem(it)
 				}
 			}
@@ -430,6 +458,22 @@ func (m *Manager) GetTrendingWithOptions(includeIntimate bool) ([]MediaItem, err
 		}()
 	}
 
+	// 5. Search Dailymotion AI Short Film Series when explicitly queried
+	qLow := strings.ToLower(query)
+	if m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil &&
+		(strings.Contains(qLow, "ai short") || strings.Contains(qLow, "micro drama") || strings.Contains(qLow, "ai series") || strings.Contains(qLow, "vertical drama")) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dmRes, err := m.videoEngine.GetDailymotionProvider().Search(ctx, query, 12)
+			if err == nil {
+				for _, it := range dmRes {
+					addItem(it)
+				}
+			}
+		}()
+	}
+
 	doneCh := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -451,6 +495,11 @@ func (m *Manager) GetTrendingWithOptions(includeIntimate bool) ([]MediaItem, err
 }
 
 func (m *Manager) GetDetails(id string) (*MediaDetails, error) {
+	if strings.HasPrefix(id, "dm-") && m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		return m.videoEngine.GetDailymotionProvider().GetDetails(ctx, id)
+	}
 	if strings.HasPrefix(id, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
@@ -468,6 +517,9 @@ func (m *Manager) GetDetails(id string) (*MediaDetails, error) {
 }
 
 func (m *Manager) GetEpisodes(id string, season int) ([]Episode, error) {
+	if strings.HasPrefix(id, "dm-") {
+		return []Episode{}, nil
+	}
 	if strings.HasPrefix(id, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
@@ -494,7 +546,9 @@ func (m *Manager) GetRecommendationsWithOptions(id string, includeIntimate bool)
 
 	var items []MediaItem
 	var err error
-	if strings.HasPrefix(id, "anime-") {
+	if strings.HasPrefix(id, "dm-") && m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		items, err = m.videoEngine.GetDailymotionProvider().GetDiscoverShorts(ctx, 1)
+	} else if strings.HasPrefix(id, "anime-") {
 		items, err = m.animeEngine.GetTrending(ctx)
 	} else {
 		items, err = m.catalogEngine.GetRecommendations(ctx, id)
@@ -512,7 +566,122 @@ func (m *Manager) GetDiscoverCategory(category string, page int) ([]MediaItem, e
 func (m *Manager) GetDiscoverCategoryWithOptions(category string, page int, includeIntimate bool) ([]MediaItem, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
+	cat := strings.ToLower(strings.TrimSpace(category))
+	if (cat == "ai_short_series" || cat == "viral_micro_dramas") &&
+		m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		return m.videoEngine.GetDailymotionProvider().GetDiscoverShorts(ctx, page)
+	}
 	return m.catalogEngine.GetDiscoverCategoryWithOptions(ctx, category, page, includeIntimate)
+}
+
+func (m *Manager) DiscoverFiltered(mediaType, genre, year, sortBy string, page int, includeIntimate bool) ([]MediaItem, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	mt := strings.ToLower(strings.TrimSpace(mediaType))
+	if mt == "ai_shorts" && m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		return m.videoEngine.GetDailymotionProvider().GetDiscoverShorts(ctx, page)
+	}
+	return m.catalogEngine.DiscoverWithFilters(ctx, mediaType, genre, year, sortBy, page, includeIntimate)
+}
+
+func filterYearMatches(itemYear, filterYear string) bool {
+	fy := strings.ToLower(strings.TrimSpace(filterYear))
+	if fy == "" || fy == "all" || fy == "all years" {
+		return true
+	}
+	iy, err := strconv.Atoi(strings.TrimSpace(itemYear))
+	if err != nil {
+		return false
+	}
+	if len(fy) == 4 {
+		if target, tErr := strconv.Atoi(fy); tErr == nil {
+			return iy == target
+		}
+	}
+	switch fy {
+	case "2020-2022":
+		return iy >= 2020 && iy <= 2022
+	case "2020s":
+		return iy >= 2020
+	case "2010s":
+		return iy >= 2010 && iy <= 2019
+	case "2000s":
+		return iy >= 2000 && iy <= 2009
+	case "1990s":
+		return iy >= 1990 && iy <= 1999
+	default:
+		return true
+	}
+}
+
+func (m *Manager) SearchFiltered(query, mediaType, genre, year, sortBy string, includeIntimate bool) ([]MediaItem, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	defer cancel()
+	mt := strings.ToLower(strings.TrimSpace(mediaType))
+	if mt == "ai_shorts" && m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		items, err := m.videoEngine.GetDailymotionProvider().Search(ctx, query, 24)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]MediaItem, 0, len(items))
+		for _, it := range items {
+			if filterYearMatches(it.Year, year) {
+				out = append(out, it)
+			}
+		}
+		return out, nil
+	}
+
+	items, err := m.SearchWithOptions(query, includeIntimate)
+	if err != nil {
+		return nil, err
+	}
+	gLow := strings.ToLower(strings.TrimSpace(genre))
+	filtered := make([]MediaItem, 0, len(items))
+	for _, it := range items {
+		switch mt {
+		case "movie", "movies":
+			if it.Type != model.MediaTypeMovie || strings.HasPrefix(it.ID, "dm-") {
+				continue
+			}
+		case "tv", "tv_shows", "series":
+			if it.Type != model.MediaTypeTV {
+				continue
+			}
+		case "anime":
+			if !strings.HasPrefix(it.ID, "anime-") && strings.ToLower(it.OriginalLanguage) != "ja" {
+				continue
+			}
+		case "asian":
+			lang := strings.ToLower(strings.TrimSpace(it.OriginalLanguage))
+			if lang != "tl" && lang != "ko" && lang != "th" && lang != "zh" && lang != "id" && lang != "ja" && lang != "vi" && lang != "ms" {
+				continue
+			}
+		}
+		if !filterYearMatches(it.Year, year) {
+			continue
+		}
+		if gLow != "" && gLow != "all" {
+			hay := strings.ToLower(it.Title + " " + it.OriginalTitle + " " + it.Overview)
+			if !strings.Contains(hay, gLow) {
+				continue
+			}
+		}
+		filtered = append(filtered, it)
+	}
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "top_rated", "top":
+		sort.SliceStable(filtered, func(i, j int) bool {
+			ri, _ := strconv.ParseFloat(strings.TrimSpace(filtered[i].Rating), 64)
+			rj, _ := strconv.ParseFloat(strings.TrimSpace(filtered[j].Rating), 64)
+			return ri > rj
+		})
+	case "newest", "latest":
+		sort.SliceStable(filtered, func(i, j int) bool {
+			return filtered[i].Year > filtered[j].Year
+		})
+	}
+	return filtered, nil
 }
 
 func (m *Manager) GetServers(episodeId string) ([]Server, error) {
@@ -578,7 +747,35 @@ func (m *Manager) isLikelyAnime(id, title string) bool {
 	return strings.Contains(strings.ToLower(title), "anime")
 }
 
+func (m *Manager) isLikelyAsian(id string) bool {
+	baseID := extractBaseMediaID(id)
+	if m.catalogEngine != nil && (strings.HasPrefix(baseID, "tmdb-movie-") || strings.HasPrefix(baseID, "tmdb-tv-")) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		details, err := m.catalogEngine.GetDetails(ctx, baseID)
+		cancel()
+		if err == nil && details != nil {
+			lang := strings.ToLower(strings.TrimSpace(details.OriginalLanguage))
+			switch lang {
+			case "tl", "fil", "ko", "th", "zh", "id", "vi", "ms", "ja":
+				return true
+			}
+			for _, c := range details.Countries {
+				cl := strings.ToLower(strings.TrimSpace(c))
+				if strings.Contains(cl, "philippines") || strings.Contains(cl, "korea") || strings.Contains(cl, "thailand") ||
+					strings.Contains(cl, "china") || strings.Contains(cl, "taiwan") || strings.Contains(cl, "hong kong") ||
+					strings.Contains(cl, "indonesia") || strings.Contains(cl, "vietnam") || cl == "ph" || cl == "kr" || cl == "th" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server, error) {
+	if strings.HasPrefix(episodeId, "dm-") && m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		return m.videoEngine.GetDailymotionProvider().GetServers(episodeId), nil
+	}
 	if strings.HasPrefix(episodeId, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -589,11 +786,12 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 	}
 
 	includeAnime := m.isLikelyAnime(episodeId, title)
+	isAsian := !includeAnime && m.isLikelyAsian(episodeId)
 	isMovie := strings.HasPrefix(episodeId, "tmdb-movie-") || strings.HasPrefix(episodeId, "movie-") || strings.HasPrefix(episodeId, "archive-")
 
-	// If it is explicitly a movie, only include anime server when TMDB metadata indicates animation/anime.
+	// If it is explicitly a movie, prioritize HiAnime (if anime) or MovieBox (if Asian), otherwise global order.
 	if isMovie {
-		srvs, err := m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
+		srvs, err := m.videoEngine.GetServersForMeta(episodeId, title, includeAnime, isAsian)
 		if err == nil && len(srvs) > 0 {
 			return srvs, nil
 		}
@@ -601,17 +799,17 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 		if err == nil && len(srvs) > 0 {
 			return srvs, nil
 		}
-		return m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
+		return m.videoEngine.GetServersForMeta(episodeId, title, includeAnime, isAsian)
 	}
 
 	// For TV series / general media:
 	var combined []Server
-	srvs, err := m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
+	srvs, err := m.videoEngine.GetServersForMeta(episodeId, title, includeAnime, isAsian)
 	if err == nil && len(srvs) > 0 {
 		combined = append(combined, srvs...)
 	}
 
-	// Only query anime engine if this is a verified anime TV series
+	// For verified anime TV series, prepend direct HiAnime servers BEFORE global mirrors.
 	if includeAnime && m.animeEngine != nil && title != "" {
 		cleanTitle := cleanAnimeSearchTitle(title)
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -638,7 +836,7 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 						if len(combined) == 0 {
 							combined = animeSrvs
 						} else {
-							combined = append(combined, animeSrvs...)
+							combined = append(animeSrvs, combined...)
 						}
 					}
 				}
@@ -653,7 +851,7 @@ func (m *Manager) GetServersWithTitle(episodeId string, title string) ([]Server,
 	if err == nil && len(srvs) > 0 {
 		return srvs, nil
 	}
-	return m.videoEngine.GetServersForContent(episodeId, title, includeAnime)
+	return m.videoEngine.GetServersForMeta(episodeId, title, includeAnime, isAsian)
 }
 
 func (m *Manager) GetStream(serverId string) (*StreamResult, error) {
@@ -747,10 +945,19 @@ func (m *Manager) resolveAnimeFallback(ctx context.Context, serverId, title stri
 }
 
 func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResult, error) {
+	if strings.HasPrefix(serverId, "dm-") && m.videoEngine != nil && m.videoEngine.GetDailymotionProvider() != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return m.videoEngine.GetDailymotionProvider().GetStream(ctx, serverId)
+	}
 	if strings.HasPrefix(serverId, "anime-") {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
-		return m.animeEngine.GetStream(ctx, serverId)
+		res, err := m.animeEngine.GetStream(ctx, serverId)
+		if res != nil && res.Provider == "" {
+			res.Provider = "HiAnime"
+		}
+		return res, err
 	}
 	if strings.HasPrefix(serverId, "demo-") {
 		return m.demo.GetStream(serverId)
@@ -760,11 +967,14 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 	defer cancel()
 
 	var errs []string
+	isAnime := m.isLikelyAnime(serverId, title)
+	hasExplicitNonAnimeMirror := strings.Contains(serverId, "-srv-") && !strings.HasSuffix(serverId, "-srv-hianime")
 
-	// Dedicated HiAnime server selected by user (restricted to anime/animated titles)
-	if strings.HasSuffix(serverId, "-srv-hianime") {
-		if m.isLikelyAnime(serverId, title) {
+	// Dedicated HiAnime server selected by user OR default anime stream without an explicit non-anime mirror override
+	if strings.HasSuffix(serverId, "-srv-hianime") || (isAnime && !hasExplicitNonAnimeMirror) {
+		if isAnime {
 			if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
+				animeStream.Provider = "HiAnime"
 				m.enrichSubtitles(ctx, animeStream, serverId, title)
 				return animeStream, nil
 			} else if aErr != nil {
@@ -775,7 +985,7 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 		}
 	}
 
-	// Primary VideoEngine pipeline (Pinned, Archive, Castle, VixSrc, FlixHQ, DahmerMovies, Dynamic Archive)
+	// Primary VideoEngine pipeline (Pinned, Archive, Castle, MovieBox, VixSrc, FlixHQ, DahmerMovies)
 	stream, vErr := m.videoEngine.GetStream(ctx, serverId, title)
 	if vErr == nil && stream != nil && len(stream.Sources) > 0 {
 		m.enrichSubtitles(ctx, stream, serverId, title)
@@ -786,8 +996,9 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 	}
 
 	// Fallback to HiAnime ONLY for anime/animated films and series when VideoEngine providers fail
-	if !strings.HasSuffix(serverId, "-srv-hianime") && m.isLikelyAnime(serverId, title) {
+	if !strings.HasSuffix(serverId, "-srv-hianime") && hasExplicitNonAnimeMirror && isAnime {
 		if animeStream, aErr := m.resolveAnimeFallback(ctx, serverId, title); aErr == nil && animeStream != nil && len(animeStream.Sources) > 0 {
+			animeStream.Provider = "HiAnime"
 			m.enrichSubtitles(ctx, animeStream, serverId, title)
 			return animeStream, nil
 		} else if aErr != nil {
@@ -796,6 +1007,9 @@ func (m *Manager) GetStreamWithTitle(serverId string, title string) (*StreamResu
 	}
 
 	if stream, fErr := m.flixhq.GetStream(serverId); fErr == nil && stream != nil && len(stream.Sources) > 0 {
+		if stream.Provider == "" {
+			stream.Provider = "FlixHQ"
+		}
 		m.enrichSubtitles(ctx, stream, serverId, title)
 		return stream, nil
 	} else if fErr != nil {

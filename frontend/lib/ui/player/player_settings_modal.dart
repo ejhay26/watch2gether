@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide SubtitleTrack;
@@ -48,6 +49,8 @@ class PlayerSettingsModal extends StatefulWidget {
   final PlayerSettingsTab initialTab;
   final bool isBottomSheet;
   final bool isDrawer;
+  final bool isAutoServerMode;
+  final String? activeAutoProvider;
 
   const PlayerSettingsModal({
     super.key,
@@ -76,6 +79,8 @@ class PlayerSettingsModal extends StatefulWidget {
     this.initialTab = PlayerSettingsTab.subs,
     this.isBottomSheet = false,
     this.isDrawer = false,
+    this.isAutoServerMode = false,
+    this.activeAutoProvider,
   });
 
   @override
@@ -1149,11 +1154,39 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
   // --- Servers Tab (Matching Screenshot 2) ---
   Widget _buildServersTab() {
     final servers = widget.servers;
+    final activeAutoName = (widget.activeAutoProvider != null && widget.activeAutoProvider!.trim().isNotEmpty)
+        ? widget.activeAutoProvider!.trim()
+        : widget.currentServer?.name;
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: servers.length,
+      itemCount: servers.length + (widget.isAutoServerMode ? 1 : 0),
       itemBuilder: (ctx, idx) {
-        final srv = servers[idx];
+        if (widget.isAutoServerMode && idx == 0) {
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.accent.withValues(alpha: 0.24),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.bolt_rounded, color: AppColors.accentBright, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    activeAutoName != null && activeAutoName.isNotEmpty
+                        ? 'Auto Source Active: $activeAutoName'
+                        : 'Auto Source Selecting Best Mirror...',
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        final srv = servers[widget.isAutoServerMode ? idx - 1 : idx];
         final isSelected = widget.currentServer?.id == srv.id;
         final status = widget.serverStatuses[srv.id] ?? (isSelected ? ServerStateStatus.active : ServerStateStatus.idle);
         final isFav = widget.favoriteServers.contains(srv.id);
@@ -1306,6 +1339,46 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             ),
           );
         }),
+        const SizedBox(height: 12),
+        Consumer<SettingsService>(
+          builder: (_, settingsSvc, __) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.flare_rounded, color: AppColors.accentBright, size: 18),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Ambient Mode',
+                        style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        'Soft color glow behind non-fullscreen video',
+                        style: TextStyle(color: Colors.white54, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                CupertinoSwitch(
+                  value: settingsSvc.ambientMode,
+                  activeTrackColor: AppColors.accentBright,
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    settingsSvc.setAmbientMode(v);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
         if (audioDevices.isNotEmpty) ...[
           const SizedBox(height: 16),
           const Text(

@@ -194,7 +194,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Solid Light Mode ProgressiveBlurScrollRegion avoids black transparent ramp', (tester) async {
+    testWidgets('Solid Light Mode ProgressiveBlurScrollRegion uses opaque light background bar with no black fade', (tester) async {
       final svc = SettingsService(
         initialDarkMode: false,
         initialSurfaceStyle: UiSurfaceStyle.solid,
@@ -214,15 +214,13 @@ void main() {
         ),
       );
       await tester.pump();
-      final boxes = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox)).where(
-        (b) => b.decoration is BoxDecoration && (b.decoration as BoxDecoration).gradient is LinearGradient,
+      final solidBoxes = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox)).where(
+        (b) =>
+            b.decoration is BoxDecoration &&
+            (b.decoration as BoxDecoration).color?.toARGB32() == AppColors.lightPalette.background.toARGB32(),
       );
-      expect(boxes, isNotEmpty);
-      final grad = (boxes.first.decoration as BoxDecoration).gradient! as LinearGradient;
-      expect(
-        grad.colors.last.toARGB32(),
-        equals(AppColors.lightPalette.background.withValues(alpha: 0.0).toARGB32()),
-      );
+      expect(solidBoxes, isNotEmpty);
+      expect(find.byWidgetPredicate((w) => w.runtimeType.toString().contains('VariableBlur')), findsNothing);
     });
   });
 }

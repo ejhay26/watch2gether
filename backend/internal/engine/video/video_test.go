@@ -433,3 +433,61 @@ func TestObsession2026AllProviders(t *testing.T) {
 		t.Logf("FlixHQ Obsession 2026 notice: nil/empty (correctly skipped 2019 mismatch if 2026 mirror offline)")
 	}
 }
+
+func TestV164MatchingDurationServerOrderAndDailymotion(t *testing.T) {
+	// 1. Avengers: Doomsday must NEVER match Avengers: Endgame on Castle or MovieBox
+	doomsdayHint := &castleTMDBHint{year: 2026, runtimeMinutes: 150, originalLanguage: "en"}
+	if sc := scoreCastleRowWithHint(castleSearchRow{
+		ID: "endgame1", Title: "Avengers: Endgame", MovieType: 2, MovieTypeName: "Movies", PublishTime: "2019-04-26",
+	}, "Avengers: Doomsday", doomsdayHint, 2026, true); sc > 0 {
+		t.Fatalf("Castle must reject Avengers: Endgame for Avengers: Doomsday, got %d", sc)
+	}
+	if sc := scoreCastleRowWithHint(castleSearchRow{
+		ID: "doomsday1", Title: "Avengers: Doomsday", MovieType: 2, MovieTypeName: "Movies", PublishTime: "1797472800000",
+	}, "Avengers: Doomsday", doomsdayHint, 2026, true); sc <= 0 {
+		t.Fatalf("Castle must score Avengers: Doomsday positively, got %d", sc)
+	}
+
+	mbHint := &movieboxTMDBHint{year: 2026, runtimeMinutes: 150, originalLanguage: "en"}
+	if _, ok := scoreMovieBoxCandidate(movieboxSearchItem{
+		SubjectID: "6071361600823381168", SubjectType: 1, Title: "Avengers Endgame: Encore", ReleaseDate: "2026-11-13", Duration: 10800,
+	}, "Avengers: Doomsday", 2026, mbHint, true, 0, ""); ok {
+		t.Fatalf("MovieBox must reject Avengers Endgame: Encore for Avengers: Doomsday")
+	}
+
+	// 2. Ang Probinsyano: reject unrelated Filipino titles (e.g. "Ang pintor")
+	if sc := scoreCastleRowWithHint(castleSearchRow{
+		ID: "otherph", Title: "Ang pintor at ang paraluman", MovieType: 2, MovieTypeName: "Movies",
+	}, "Ang Probinsyano", &castleTMDBHint{year: 2015, originalLanguage: "tl"}, 2015, false); sc > 0 {
+		t.Fatalf("Castle must reject partial Ang match %q, got %d", "Ang pintor", sc)
+	}
+
+	// 3. Runtime / duration matching
+	if !DurationMatchesExpected(6600, 120, true) {
+		t.Errorf("110m CAM stream should pass for 120m movie")
+	}
+	if DurationMatchesExpected(180, 120, true) {
+		t.Errorf("3m trailer should fail DurationMatchesExpected for 120m movie")
+	}
+	if DurationMatchesExpected(11400, 95, true) {
+		t.Errorf("190m wrong film should fail DurationMatchesExpected for 95m movie")
+	}
+	if !DurationMatchesExpected(0, 120, true) {
+		t.Errorf("unknown 0s duration must not reject unknown-length progressive streams")
+	}
+
+	// 4. Smart server priority ordering
+	ve := NewVideoEngine(nil)
+	animeSrvs, err := ve.GetServersForMeta("tmdb-tv-1-ep1", "Attack on Titan", true, false)
+	if err != nil || len(animeSrvs) == 0 || !strings.HasSuffix(animeSrvs[0].ID, "-srv-hianime") {
+		t.Fatalf("expected HiAnime first for anime, got %+v", animeSrvs)
+	}
+	asianSrvs, err := ve.GetServersForMeta("tmdb-tv-66515-ep1", "Ang Probinsyano", false, true)
+	if err != nil || len(asianSrvs) == 0 || !strings.HasSuffix(asianSrvs[0].ID, "-srv-moviebox") {
+		t.Fatalf("expected MovieBox HD first for Asian/PH, got %+v", asianSrvs)
+	}
+	dmSrvs, err := ve.GetServersForMeta("dm-x9jnxho", "AI Short", false, false)
+	if err != nil || len(dmSrvs) != 1 || dmSrvs[0].ID != "dm-x9jnxho-srv-dailymotion" {
+		t.Fatalf("expected single Dailymotion HD server for dm- item, got %+v", dmSrvs)
+	}
+}

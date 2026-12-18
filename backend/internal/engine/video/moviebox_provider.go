@@ -127,6 +127,7 @@ type movieboxSearchItem struct {
 	DetailPath  string           `json:"detailPath"`
 	ReleaseDate string           `json:"releaseDate"`
 	CountryName string           `json:"countryName"`
+	Duration    int              `json:"duration"`
 	Dubs        []movieboxDubRef `json:"dubs"`
 }
 
@@ -174,6 +175,7 @@ type movieboxDownloadResponse struct {
 
 type movieboxTMDBHint struct {
 	year             int
+	runtimeMinutes   int
 	releaseDate      time.Time
 	originCountries  []string
 	originalLanguage string
@@ -305,9 +307,15 @@ func (p *MovieBoxProvider) resolveTMDBHint(ctx context.Context, mediaID string) 
 		FirstAirDate     string   `json:"first_air_date"`
 		OriginalLanguage string   `json:"original_language"`
 		OriginCountry    []string `json:"origin_country"`
+		Runtime          int      `json:"runtime"`
+		EpisodeRunTime   []int    `json:"episode_run_time"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&payload) != nil {
 		return nil
+	}
+	rtMin := payload.Runtime
+	if rtMin <= 0 && len(payload.EpisodeRunTime) > 0 {
+		rtMin = payload.EpisodeRunTime[0]
 	}
 
 	dateStr := payload.ReleaseDate
@@ -326,6 +334,7 @@ func (p *MovieBoxProvider) resolveTMDBHint(ctx context.Context, mediaID string) 
 	}
 	hint := &movieboxTMDBHint{
 		year:             yr,
+		runtimeMinutes:   rtMin,
 		releaseDate:      relDate,
 		originCountries:  payload.OriginCountry,
 		originalLanguage: strings.ToLower(strings.TrimSpace(payload.OriginalLanguage)),
@@ -511,6 +520,20 @@ func scoreMovieBoxCandidate(
 			matchedQuery++
 		}
 	}
+	if len(queryTokens) <= 2 && matchedQuery < len(queryTokens) {
+		return movieboxCandidateMatch{}, false
+	}
+	if colonIdx := strings.Index(cleanQueryTitle, ":"); colonIdx >= 0 {
+		subTokens := significantMovieBoxTokens(cleanQueryTitle[colonIdx+1:])
+		for _, st := range subTokens {
+			if !candSet[st] {
+				return movieboxCandidateMatch{}, false
+			}
+		}
+		if len(queryTokens) <= 2 && matchedQuery < len(queryTokens) {
+			return movieboxCandidateMatch{}, false
+		}
+	}
 	overlap := float64(matchedQuery) / float64(len(queryTokens))
 	if overlap < 0.60 {
 		return movieboxCandidateMatch{}, false
@@ -590,6 +613,13 @@ func scoreMovieBoxCandidate(
 				score += 100
 			}
 		}
+	}
+
+	if item.Duration > 0 && hint != nil && hint.runtimeMinutes > 0 {
+		if !DurationMatchesExpected(item.Duration, hint.runtimeMinutes, isMovie) {
+			return movieboxCandidateMatch{}, false
+		}
+		score += DurationPenalty(item.Duration, hint.runtimeMinutes, isMovie)
 	}
 
 	// Country / original language hint match

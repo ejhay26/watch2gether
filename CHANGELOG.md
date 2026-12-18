@@ -1,5 +1,13 @@
 # JakiFlix Changelog
 
+## v1.1.64
+- **Watch Party Server Sync**: Synced exact server ID, server name, and playback timestamp across hosts and group members (`CHANGE_MEDIA` / `ROOM_STATE`) so everyone watches the same chosen stream without overriding back to a default server.
+- **Duration-Verified Auto Server & Source Accuracy**: Added HLS stream runtime probing against TMDB metadata plus strict subtitle/article matching (`The Obsession` / `Obsession (2026)`, `Avengers: Doomsday` vs `Endgame`, `Ang Probinsyano` routed first to Asian providers without mismatched fallbacks, and Anime routed to HiAnime first), with active server display (e.g. `Auto • MovieBox HD`).
+- **AI Short Film Series, Zombie/Survival & Explore Filters**: Added unauthenticated AI Short Film Series (`Dailymotion`) on Home and Explore (`AI Shorts`), Genre (`Zombie`, `Survival`, `Horror`, `Sci-Fi`, and more), Release Year (`2026` through `1990s`), Sort (`Popular`, `Top Rated`, `Newest`), and 14 new dynamic Home discovery categories.
+- **Rich Cast & Forced Year Previews + Episode Search**: Film previews now show TMDB cast portraits/roles, director, studio, countries, languages, vote counts, and taglines; forced release Year (`TBA` fallback) appears across cards, carousels, Explore, and previews; added live Episode Search in previews, Player grids, and the fullscreen Episodes drawer.
+- **Player UX, Audio & Downloads**: Unified desktop fullscreen volume slider (`0%-250%` with boost integration, `100%` magnetic snap, and color warning above `100%`), `1.5x` zoom pan lock, non-fullscreen in-player Download button with server selector, YouTube-style dark-mode Ambient Mode, and unblocked root Android PiP overlay above modals.
+- **Polish & Groups Terminology**: Renamed technical `P2P`/`Mesh`/`Peer` labels to `Groups`/`Group Host`/`Group Guest`, added Solid UI opaque headers, and made filter and film-preview sheets pull together elastically with rubbery overscroll physics.
+
 ## v1.1.63
 - **Obsession (2026) & Source Accuracy**: Fixed Castle API `movieType` (`2=Movies`, `1=TV shows`), Unix millisecond `publishTime` parsing, TMDB synopsis/release-date disambiguation, and FlixHQ/MovieBox year + media-type filtering so *Obsession (2026)* resolves the actual 2026 horror film instead of older homonyms or series.
 - **Seamless Quality Switching & Live Resolution**: Changing video quality mid-stream preserves exact playback progress without restarting at `00:00`, switches adaptive HLS video tracks natively without reloading, and immediately displays the real decoded stream resolution (e.g., `1080p HD`, `720p HD`).
