@@ -1255,12 +1255,13 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showCastDialog() {
     final searcher = DLNAManager();
-    final needsVirtualRotate = !_isDesktop && _isFullscreen;
     showAppGlassDialog<void>(
       context: context,
-      builder: (ctx) => RotatedBox(
-        quarterTurns: needsVirtualRotate ? 1 : 0,
-        child: Theme(
+      builder: (ctx) {
+        final mqSize = MediaQuery.of(ctx).size;
+        final bool needsVirtualRotate =
+            !_isDesktop && _isFullscreen && !_isNativeMobileLandscape && mqSize.width <= mqSize.height;
+        final dialog = Theme(
           data: AppTheme.darkTheme(),
           child: _CastTvDialog(
             searcher: searcher,
@@ -1271,8 +1272,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
             },
           ),
-        ),
-      ),
+        );
+        return needsVirtualRotate ? RotatedBox(quarterTurns: 1, child: dialog) : dialog;
+      },
     );
   }
 
@@ -5403,7 +5405,9 @@ class _CastTvDialogState extends State<_CastTvDialog> {
             )
           else
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 240),
+              constraints: BoxConstraints(
+                maxHeight: (MediaQuery.of(context).size.height * 0.42).clamp(110.0, 240.0),
+              ),
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: entries.length,
