@@ -522,7 +522,7 @@ class AppUpdateService {
         if (savePath.toLowerCase().endsWith('.msi')) {
           await Process.start('msiexec', ['/i', savePath], mode: ProcessStartMode.detached);
         } else {
-          await Process.start(savePath, [], mode: ProcessStartMode.detached);
+          await Process.start(savePath, ['/CLOSEAPPLICATIONS'], mode: ProcessStartMode.detached);
         }
         return InAppUpdateResult(
           launchedInstaller: true,
@@ -542,10 +542,28 @@ class AppUpdateService {
       if (Platform.isLinux) {
         onProgress?.call(1.0, 'Preparing Linux AppImage...');
         await Process.run('chmod', ['+x', savePath]);
-        await Process.start(savePath, [], mode: ProcessStartMode.detached);
+        String launchPath = savePath;
+        final currentAppImage = Platform.environment['APPIMAGE']?.trim() ?? '';
+        if (currentAppImage.isNotEmpty) {
+          try {
+            final currentFile = File(currentAppImage);
+            if (await currentFile.exists()) {
+              final staged = '$currentAppImage.new';
+              await File(savePath).copy(staged);
+              await Process.run('chmod', ['+x', staged]);
+              await File(staged).rename(currentAppImage);
+              launchPath = currentAppImage;
+            }
+          } catch (_) {
+            launchPath = savePath;
+          }
+        }
+        await Process.start(launchPath, [], mode: ProcessStartMode.detached);
         return InAppUpdateResult(
           launchedInstaller: true,
-          message: 'Started v${info.version} AppImage.',
+          message: launchPath == currentAppImage && currentAppImage.isNotEmpty
+              ? 'Updated AppImage in place and launched v${info.version}.'
+              : 'Started v${info.version} AppImage.',
         );
       }
 

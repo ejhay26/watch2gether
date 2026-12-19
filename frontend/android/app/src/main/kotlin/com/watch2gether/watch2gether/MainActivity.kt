@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.Icon
@@ -456,11 +457,26 @@ class MainActivity : FlutterActivity() {
                             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(apkUri, "application/vnd.android.package-archive")
                                 clipData = android.content.ClipData.newRawUri("", apkUri)
+                                putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
                                 addFlags(
                                     Intent.FLAG_ACTIVITY_NEW_TASK or
                                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                     Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 )
+                            }
+                            try {
+                                val resolved = packageManager.queryIntentActivities(
+                                    installIntent,
+                                    PackageManager.MATCH_DEFAULT_ONLY
+                                )
+                                for (ri in resolved) {
+                                    grantUriPermission(
+                                        ri.activityInfo.packageName,
+                                        apkUri,
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    )
+                                }
+                            } catch (_: Exception) {
                             }
                             startActivity(installIntent)
                             result.success(true)

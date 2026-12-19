@@ -51,6 +51,11 @@ class PlayerSettingsModal extends StatefulWidget {
   final bool isDrawer;
   final bool isAutoServerMode;
   final String? activeAutoProvider;
+  final bool isPlayingOffline;
+  final String? offlineDownloadLabel;
+  final String? offlineServerId;
+  final String? offlineServerName;
+  final VoidCallback? onSelectOffline;
 
   const PlayerSettingsModal({
     super.key,
@@ -81,6 +86,11 @@ class PlayerSettingsModal extends StatefulWidget {
     this.isDrawer = false,
     this.isAutoServerMode = false,
     this.activeAutoProvider,
+    this.isPlayingOffline = false,
+    this.offlineDownloadLabel,
+    this.offlineServerId,
+    this.offlineServerName,
+    this.onSelectOffline,
   });
 
   @override
@@ -1154,14 +1164,93 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
   // --- Servers Tab (Matching Screenshot 2) ---
   Widget _buildServersTab() {
     final servers = widget.servers;
+    final hasOfflineCard = widget.onSelectOffline != null;
+    final showAutoBanner = widget.isAutoServerMode && !widget.isPlayingOffline;
     final activeAutoName = (widget.activeAutoProvider != null && widget.activeAutoProvider!.trim().isNotEmpty)
         ? widget.activeAutoProvider!.trim()
         : widget.currentServer?.name;
+
+    if (servers.isEmpty && !hasOfflineCard) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No online servers available right now.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+        ),
+      );
+    }
+
+    final headerOffset = (hasOfflineCard ? 1 : 0) + (showAutoBanner ? 1 : 0);
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: servers.length + (widget.isAutoServerMode ? 1 : 0),
+      itemCount: servers.length + headerOffset,
       itemBuilder: (ctx, idx) {
-        if (widget.isAutoServerMode && idx == 0) {
+        int cursor = 0;
+        if (hasOfflineCard && idx == cursor) {
+          final isSelected = widget.isPlayingOffline;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? Colors.greenAccent.withValues(alpha: 0.14)
+                  : AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isSelected
+                    ? Colors.greenAccent.withValues(alpha: 0.65)
+                    : Colors.white.withValues(alpha: 0.08),
+                width: isSelected ? 1.5 : 1,
+              ),
+            ),
+            child: ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+              leading: Container(
+                width: 36,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.greenAccent.withValues(alpha: isSelected ? 0.24 : 0.12),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.45)),
+                ),
+                child: const Icon(
+                  Icons.offline_pin_rounded,
+                  color: Colors.greenAccent,
+                  size: 16,
+                ),
+              ),
+              title: Text(
+                'Offline Download',
+                style: TextStyle(
+                  color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.92),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+              subtitle: Text(
+                widget.offlineDownloadLabel ?? 'Saved on this device',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontSize: 12,
+                ),
+              ),
+              trailing: isSelected
+                  ? const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 19)
+                  : const Icon(Icons.play_arrow_rounded, color: Colors.white54, size: 20),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                widget.onSelectOffline?.call();
+              },
+            ),
+          );
+        }
+        if (hasOfflineCard) cursor++;
+
+        if (showAutoBanner && idx == cursor) {
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1186,10 +1275,16 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             ),
           );
         }
-        final srv = servers[widget.isAutoServerMode ? idx - 1 : idx];
-        final isSelected = widget.currentServer?.id == srv.id;
+        final srv = servers[idx - headerOffset];
+        final isSelected = !widget.isPlayingOffline && widget.currentServer?.id == srv.id;
         final status = widget.serverStatuses[srv.id] ?? (isSelected ? ServerStateStatus.active : ServerStateStatus.idle);
         final isFav = widget.favoriteServers.contains(srv.id);
+        final isDownloadedHere = (widget.offlineServerId != null &&
+                widget.offlineServerId!.isNotEmpty &&
+                widget.offlineServerId == srv.id) ||
+            (widget.offlineServerName != null &&
+                widget.offlineServerName!.trim().isNotEmpty &&
+                srv.name.toLowerCase().contains(widget.offlineServerName!.trim().toLowerCase()));
 
         final rawFlag = (srv.flag ?? 'HD').trim();
         final asciiCode = rawFlag.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
@@ -1228,13 +1323,39 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 ),
               ),
             ),
-            title: Text(
-              srv.name,
-              style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.9),
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    srv.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (isDownloadedHere) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: Colors.greenAccent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.45), width: 0.8),
+                    ),
+                    child: const Text(
+                      'Offline',
+                      style: TextStyle(
+                        color: Colors.greenAccent,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
             subtitle: Text(
               audioDesc,

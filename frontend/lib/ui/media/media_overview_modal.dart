@@ -366,6 +366,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         episode: episode,
         quality: chosen.quality,
         serverId: srvId,
+        serverName: srvId == null ? null : chosen.serverName,
       );
       if (mounted) {
         AppToast.show(context, 'Downloading E${episode.number} (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
@@ -375,6 +376,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         item: widget.item,
         quality: chosen.quality,
         serverId: srvId,
+        serverName: srvId == null ? null : chosen.serverName,
       );
       if (mounted) {
         AppToast.show(context, 'Downloading "${widget.item.title}" (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
@@ -590,6 +592,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             episodes: picks,
                             quality: selectedQuality,
                             serverId: srvId,
+                            serverName: srvId == null ? null : selectedDlServer.name,
                           );
                           if (ctx.mounted) Navigator.of(ctx).pop();
                           if (mounted) {
@@ -772,9 +775,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       final preferOffline = _trySettingsService(context)?.preferOfflineDownloads ?? true;
       if (!createRoom && !preRoomService.isInParty && preferOffline) {
         final dlSvc = _tryDownloadService(context, listen: false);
-        final offlineTask = dlSvc?.findCompleted(
+        final offlineTask = dlSvc?.findCompletedForServer(
           widget.item.id,
           episodeId: _isSeries ? epId : null,
+          server: _selectedServer,
         );
         if (offlineTask != null && offlineTask.localVideoPath != null) {
           if (!mounted) return;
@@ -1298,9 +1302,18 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         builder: (btnCtx) {
                           final dlSvc = _tryDownloadService(btnCtx);
                           final preferOff = _trySettingsService(btnCtx, listen: true)?.preferOfflineDownloads ?? true;
+                          final anyOffline = !_isSeries && dlSvc?.findCompleted(widget.item.id) != null;
                           final hasOfflineReady = !_isSeries &&
                               preferOff &&
-                              dlSvc?.findCompleted(widget.item.id) != null;
+                              dlSvc?.findCompletedForServer(
+                                    widget.item.id,
+                                    server: _selectedServer,
+                                  ) !=
+                                  null;
+                          final explicitOnline = anyOffline &&
+                              !hasOfflineReady &&
+                              _selectedServer != null &&
+                              _selectedServer!.id != _autoServer.id;
                           return ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: palette.isDark ? Colors.white : AppColors.accent,
@@ -1325,7 +1338,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                     size: 22,
                                   ),
                             label: Text(
-                              _launchStatusText ?? (hasOfflineReady ? 'Play Offline' : 'Play Solo'),
+                              _launchStatusText ??
+                                  (hasOfflineReady
+                                      ? 'Play Offline'
+                                      : (explicitOnline ? 'Play Online' : 'Play Solo')),
                               style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1486,6 +1502,19 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             final srv = idx == 0 ? _autoServer : _servers[idx - 1];
                             final selected = _selectedServer?.id == srv.id ||
                                 (_selectedServer == null && srv.id == _autoServer.id);
+                            final dlSvc = _tryDownloadService(ctx);
+                            final targetEpId =
+                                _isSeries && _episodes.isNotEmpty ? _episodes.first.id : null;
+                            final completedDl =
+                                dlSvc?.findCompleted(widget.item.id, episodeId: targetEpId);
+                            final anySpecificMatches = completedDl != null &&
+                                _servers.any(
+                                  (s) => completedDl.matchesServerIdOrName(s.id, s.name),
+                                );
+                            final hasOfflineOnPill = completedDl != null &&
+                                (srv.id == _autoServer.id
+                                    ? !anySpecificMatches
+                                    : completedDl.matchesServerIdOrName(srv.id, srv.name));
                             final rawFlag = (srv.flag ?? '').trim();
                             final asciiCode = rawFlag.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
                             return AnimatedPressable(
@@ -1535,7 +1564,39 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                       ),
                                     ),
-                                    if (srv.badge != null && srv.badge!.isNotEmpty) ...[
+                                    if (hasOfflineOnPill) ...[
+                                      const SizedBox(width: 5),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: Colors.greenAccent.withValues(alpha: selected ? 0.25 : 0.14),
+                                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                                          border: Border.all(
+                                            color: Colors.greenAccent.withValues(alpha: 0.45),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.offline_pin_rounded,
+                                              size: 11,
+                                              color: Colors.greenAccent,
+                                            ),
+                                            SizedBox(width: 3),
+                                            Text(
+                                              'Offline',
+                                              style: TextStyle(
+                                                color: Colors.greenAccent,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ] else if (srv.badge != null && srv.badge!.isNotEmpty) ...[
                                       const SizedBox(width: 5),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),

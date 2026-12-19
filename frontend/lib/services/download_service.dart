@@ -295,6 +295,25 @@ class DownloadService extends ChangeNotifier {
     return null;
   }
 
+  /// Returns the completed offline task matching [server], or any completed task
+  /// when [server] is null / Auto (`__auto__`). Explicit online servers only match
+  /// when the download recorded that same server id or name.
+  DownloadTask? findCompletedForServer(
+    String mediaId, {
+    String? episodeId,
+    Server? server,
+  }) {
+    final task = findCompleted(mediaId, episodeId: episodeId);
+    if (task == null) return null;
+    if (server == null || server.id == '__auto__') return task;
+    final hasTag = (task.serverId != null &&
+            task.serverId!.isNotEmpty &&
+            !task.serverId!.startsWith('__')) ||
+        (task.serverName != null && task.serverName!.trim().isNotEmpty);
+    if (!hasTag) return null;
+    return task.matchesServerIdOrName(server.id, server.name) ? task : null;
+  }
+
   Future<void> _init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -415,6 +434,7 @@ class DownloadService extends ChangeNotifier {
     required MediaItem item,
     String quality = 'Best',
     String? serverId,
+    String? serverName,
     StreamResult? preResolvedStream,
   }) async {
     if (kIsWeb) return;
@@ -425,6 +445,11 @@ class DownloadService extends ChangeNotifier {
     final selectedSource = preResolvedStream != null && preResolvedStream.sources.isNotEmpty
         ? pickPreferredQualitySource(preResolvedStream.sources, quality, preferConcrete: true)
         : null;
+    final resolvedProvider = preResolvedStream?.provider?.trim();
+    final effectiveServerName =
+        (serverName != null && serverName.trim().isNotEmpty)
+            ? serverName.trim()
+            : (resolvedProvider != null && resolvedProvider.isNotEmpty ? resolvedProvider : null);
 
     final task = DownloadTask(
       id: id,
@@ -439,6 +464,7 @@ class DownloadService extends ChangeNotifier {
       isM3U8: selectedSource?.isM3U8 ?? false,
       headers: preResolvedStream?.headers ?? const {},
       serverId: serverId,
+      serverName: effectiveServerName,
       createdAt: DateTime.now(),
     );
     _abortRequests.remove(id);
@@ -451,6 +477,7 @@ class DownloadService extends ChangeNotifier {
     required Episode episode,
     String quality = 'Best',
     String? serverId,
+    String? serverName,
   }) async {
     if (kIsWeb) return;
     final id = DownloadTask.taskKey(item.id, episodeId: episode.id);
@@ -473,6 +500,7 @@ class DownloadService extends ChangeNotifier {
       preferredQuality: quality,
       status: DownloadStatus.queued,
       serverId: serverId,
+      serverName: (serverName != null && serverName.trim().isNotEmpty) ? serverName.trim() : null,
       createdAt: DateTime.now(),
     );
     _abortRequests.remove(id);
@@ -485,6 +513,7 @@ class DownloadService extends ChangeNotifier {
     required List<Episode> episodes,
     String quality = 'Best',
     String? serverId,
+    String? serverName,
   }) async {
     if (kIsWeb) return 0;
     int added = 0;
@@ -511,6 +540,7 @@ class DownloadService extends ChangeNotifier {
         preferredQuality: quality,
         status: DownloadStatus.queued,
         serverId: serverId,
+        serverName: (serverName != null && serverName.trim().isNotEmpty) ? serverName.trim() : null,
         createdAt: DateTime.now(),
       );
       _abortRequests.remove(id);
@@ -649,12 +679,14 @@ class DownloadService extends ChangeNotifier {
         );
 
         StreamResult? resolved;
+        Server? resolvedServer;
         String? lastErr;
         for (final srv in orderedServers.take(5)) {
           _checkAborted(taskId);
           final detailed = await ApiService().getSourcesDetailed(srv.id, title: task.title);
           if (detailed.result != null && detailed.result!.sources.isNotEmpty) {
             resolved = detailed.result;
+            resolvedServer = srv;
             break;
           }
           if (detailed.error != null && detailed.error!.isNotEmpty) {
@@ -689,11 +721,16 @@ class DownloadService extends ChangeNotifier {
           }
         }
 
+        final providerName = resolved.provider?.trim();
         task = task.copyWith(
           streamUrl: streamUrl,
           isM3U8: isM3U8,
           headers: headers,
           resolvedQuality: resolvedQuality,
+          serverId: resolvedServer?.id ?? task.serverId,
+          serverName: (providerName != null && providerName.isNotEmpty)
+              ? providerName
+              : (resolvedServer?.name ?? task.serverName),
           status: DownloadStatus.downloading,
         );
         _upsertTask(task);

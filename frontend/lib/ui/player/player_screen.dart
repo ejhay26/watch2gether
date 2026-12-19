@@ -510,6 +510,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       // Ignore non-fatal audio filter/property/subtitle warnings so active playback never loops sources
       if (errLower.contains('lavfi') ||
           errLower.contains('option') ||
+          errLower.contains("expected '='") ||
           errLower.contains('property') ||
           errLower.contains('filter') ||
           errLower.contains('subtitle')) {
@@ -524,8 +525,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
         _offlinePlaybackErrorShown = true;
         _lastOfflineErrorAt = now;
-        if (errLower.contains('failed to recognize file format') ||
-            errLower.contains('failed to open')) {
+        if (!_hasPlayedCurrentSource &&
+            (errLower.contains('failed to recognize file format') ||
+                errLower.contains('failed to open'))) {
           unawaited(_player.stop());
         }
         AppToast.show(context, 'Offline playback error: $error', type: ToastType.error);
@@ -627,9 +629,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _startHistorySaving();
     _loadSeriesData();
     _loadRecommended();
-    if (!_isOffline) {
-      _loadAvailableServers();
-    }
+    _loadAvailableServers();
   }
 
   bool _isPlayableMediaUrl(String url) {
@@ -652,7 +652,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         final np = _player.platform as NativePlayer;
         await np.setProperty(
           'demuxer-lavf-o',
-          'allowed_extensions=ALL,protocol_whitelist=file,http,https,tcp,tls,crypto,data,pipe',
+          'allowed_extensions=ALL',
         );
         await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
         final hwEnabled = _settingsService?.hardwareAccel ?? true;
@@ -1044,7 +1044,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (mounted) {
         setState(() {
           _availableServers = srvs;
-          if (_currentServer == null && srvs.isNotEmpty) {
+          if (!_isOffline && _currentServer == null && srvs.isNotEmpty) {
             if (widget.initialServerId != null) {
               _currentServer = srvs.firstWhere(
                 (s) => s.id == widget.initialServerId,
@@ -1071,13 +1071,59 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
   }
 
+  DownloadTask? get _currentOfflineDownload {
+    final dlSvc = _tryDownloadService(context, listen: false);
+    if (dlSvc == null) return null;
+    return dlSvc.findCompleted(
+      _currentMediaId,
+      episodeId: _isSeries ? _currentEpisodeId : null,
+    );
+  }
+
+  Future<void> _switchToOfflineDownload() async {
+    final offlineTask = _currentOfflineDownload;
+    final path = offlineTask?.localVideoPath;
+    if (offlineTask == null || path == null || path.isEmpty) return;
+    _bufferingWatchdog?.cancel();
+    setState(() {
+      _currentServer = null;
+      _isAutoServerMode = false;
+      _currentStreamUrl = path;
+      _currentQuality =
+          offlineTask.resolvedQuality.isNotEmpty ? offlineTask.resolvedQuality : 'Offline';
+      _currentStreamResult = null;
+    });
+    await _openMediaPreservingSession(path);
+    if (offlineTask.localSubtitlePath != null && offlineTask.localSubtitlePath!.isNotEmpty) {
+      try {
+        final subFile = File(offlineTask.localSubtitlePath!);
+        if (await subFile.exists()) {
+          final content = await subFile.readAsString();
+          if (content.trim().isNotEmpty && mounted) {
+            await _applyUploadedSubtitle('Offline Subtitles', content, silent: true);
+          }
+        }
+      } catch (_) {}
+    }
+    if (mounted) {
+      AppToast.show(context, 'Switched to Offline Download', type: ToastType.success);
+    }
+  }
+
   Widget _buildPlayerSettingsModalWidget({
     required PlayerSettingsTab tab,
     required bool isBottomSheet,
     bool isDrawer = false,
     required VoidCallback onClose,
     ValueChanged<Server>? onSelectServer,
+    VoidCallback? onSelectOffline,
   }) {
+    final dl = _currentOfflineDownload;
+    final dlLabel = dl == null
+        ? null
+        : (dl.serverName != null && dl.serverName!.trim().isNotEmpty
+            ? 'Downloaded from ${dl.serverName!.trim()}'
+            : 'Saved on this device');
     return PlayerSettingsModal(
       player: _player,
       title: _currentTitle,
@@ -1099,6 +1145,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       isDrawer: isDrawer,
       isAutoServerMode: _isAutoServerMode,
       activeAutoProvider: _currentStreamResult?.provider ?? _currentServer?.name,
+      isPlayingOffline: _isOffline,
+      offlineDownloadLabel: dlLabel,
+      offlineServerId: dl?.serverId,
+      offlineServerName: dl?.serverName,
+      onSelectOffline: dl != null ? (onSelectOffline ?? _switchToOfflineDownload) : null,
       onSelectServer: onSelectServer ?? (srv) => _loadServerAndStream(srv, isManualSwitch: true),
       onSelectQuality: _switchSource,
       onSelectSubtitle: _switchSubtitle,
@@ -1138,7 +1189,11 @@ class _PlayerScreenState extends State<PlayerScreen>
               isBottomSheet: true,
               onSelectServer: (srv) {
                 Navigator.of(sheetCtx).pop();
-                _loadServerAndStream(srv);
+                _loadServerAndStream(srv, isManualSwitch: true);
+              },
+              onSelectOffline: () {
+                Navigator.of(sheetCtx).pop();
+                _switchToOfflineDownload();
               },
               onClose: () => Navigator.of(sheetCtx).pop(),
             ),
@@ -1323,6 +1378,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _loadServerAndStream(Server srv, {bool isAutoFailover = false, bool isManualSwitch = false}) async {
     _bufferingWatchdog?.cancel();
+    final wasOffline = _isOffline;
+    final prevServer = _currentServer;
     final loadToken = ++_serverLoadToken;
     _failoverDispatchedForLoad = false;
     _userPickedAudioTrack = false;
@@ -1384,6 +1441,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     } catch (e) {
       if (mounted && loadToken == _serverLoadToken) {
+        if (wasOffline) {
+          setState(() {
+            _currentServer = prevServer;
+            _serverStatuses[srv.id] = ServerStateStatus.failed;
+          });
+          AppToast.show(
+            context,
+            '${srv.name} unavailable right now. Continuing offline playback.',
+            type: ToastType.warning,
+          );
+          return;
+        }
         setState(() {
           _lastResolveError ??= e.toString().replaceFirst('Exception: ', '');
           _serverStatuses[srv.id] = ServerStateStatus.failed;
@@ -4390,6 +4459,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         episode: activeEp,
         quality: chosen.quality,
         serverId: chosen.serverId,
+        serverName: chosen.serverId == null ? null : chosen.serverName,
       );
       if (mounted) {
         AppToast.show(context, 'Downloading E${activeEp.number} (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
@@ -4399,6 +4469,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         item: item,
         quality: chosen.quality,
         serverId: chosen.serverId,
+        serverName: chosen.serverId == null ? null : chosen.serverName,
         preResolvedStream: usePreResolved ? _currentStreamResult : null,
       );
       if (mounted) {

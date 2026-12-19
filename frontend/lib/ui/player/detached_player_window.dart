@@ -81,7 +81,7 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
         final np = _player.platform as NativePlayer;
         await np.setProperty(
           'demuxer-lavf-o',
-          'allowed_extensions=ALL,protocol_whitelist=file,http,https,tcp,tls,crypto,data,pipe',
+          'allowed_extensions=ALL',
         );
         await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
         await np.setProperty('hwdec', widget.payload.hardwareAccel ? 'auto-safe' : 'no');

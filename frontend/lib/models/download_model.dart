@@ -29,6 +29,7 @@ class DownloadTask {
   final bool isM3U8;
   final Map<String, String> headers;
   final String? serverId;
+  final String? serverName;
   final String? error;
   final DateTime createdAt;
 
@@ -53,9 +54,22 @@ class DownloadTask {
     this.isM3U8 = false,
     this.headers = const {},
     this.serverId,
+    this.serverName,
     this.error,
     required this.createdAt,
   });
+
+  bool matchesServerIdOrName(String srvId, String srvName) {
+    if (serverId != null && serverId!.isNotEmpty && !serverId!.startsWith('__')) {
+      if (serverId == srvId) return true;
+    }
+    if (serverName != null && serverName!.trim().isNotEmpty && srvName.trim().isNotEmpty) {
+      final a = serverName!.trim().toLowerCase();
+      final b = srvName.trim().toLowerCase();
+      if (a == b || a.contains(b) || b.contains(a)) return true;
+    }
+    return false;
+  }
 
   bool get isSeries => episodeId != null && episodeId!.isNotEmpty && episodeId != mediaId;
   bool get isActive =>
@@ -89,6 +103,7 @@ class DownloadTask {
     bool? isM3U8,
     Map<String, String>? headers,
     String? serverId,
+    String? serverName,
     String? error,
     DateTime? createdAt,
   }) {
@@ -113,6 +128,7 @@ class DownloadTask {
       isM3U8: isM3U8 ?? this.isM3U8,
       headers: headers ?? this.headers,
       serverId: serverId ?? this.serverId,
+      serverName: serverName ?? this.serverName,
       error: error,
       createdAt: createdAt ?? this.createdAt,
     );
@@ -146,6 +162,7 @@ class DownloadTask {
       isM3U8: json['is_m3u8'] == true,
       headers: rawHeaders.map((k, v) => MapEntry(k, v.toString())),
       serverId: json['server_id']?.toString(),
+      serverName: json['server_name']?.toString(),
       error: json['error']?.toString(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
     );
@@ -172,6 +189,7 @@ class DownloadTask {
         'is_m3u8': isM3U8,
         'headers': headers,
         'server_id': serverId,
+        'server_name': serverName,
         'error': error,
         'created_at': createdAt.toIso8601String(),
       };

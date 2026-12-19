@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:watch2gether/models/download_model.dart';
 import 'package:watch2gether/services/download_service.dart';
 import 'package:watch2gether/services/settings_service.dart';
 import 'package:watch2gether/ui/components/ambient_video_backdrop.dart';
@@ -148,6 +149,33 @@ void main() {
       expect(fallback.left.a, greaterThan(0.0));
       expect(fallback.center.a, greaterThan(0.0));
       expect(fallback.right.a, greaterThan(0.0));
+    });
+
+    test('DownloadTask serializes serverName and matches per-server offline downloads', () {
+      final task = DownloadTask(
+        id: 'dl_tmdb-movie-1003596_movie',
+        mediaId: 'tmdb-movie-1003596',
+        title: 'Avengers: Doomsday',
+        status: DownloadStatus.completed,
+        serverId: 'tmdb-movie-1003596-srv-vixsrc',
+        serverName: 'VixSrc HD',
+        createdAt: DateTime.utc(2026, 12, 19),
+      );
+      final restored = DownloadTask.fromJson(task.toJson());
+      expect(restored.serverId, 'tmdb-movie-1003596-srv-vixsrc');
+      expect(restored.serverName, 'VixSrc HD');
+      expect(
+        restored.matchesServerIdOrName('tmdb-movie-1003596-srv-vixsrc', 'VixSrc'),
+        isTrue,
+      );
+      expect(
+        restored.matchesServerIdOrName('other-id', 'VixSrc HD'),
+        isTrue,
+      );
+      expect(
+        restored.matchesServerIdOrName('tmdb-movie-1003596-srv-moviebox', 'MovieBox HD'),
+        isFalse,
+      );
     });
   });
 }
