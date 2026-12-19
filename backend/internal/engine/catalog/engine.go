@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,8 +31,161 @@ type CatalogEngine struct {
 	baseURL         string
 	imageBase       string
 	client          *http.Client
-	ageCacheMu      sync.RWMutex
-	ageCache        map[string]string
+	ageCacheMu        sync.RWMutex
+	ageCache          map[string]string
+	episodeGroupCache sync.Map
+}
+
+type tmdbGroupedEpisode struct {
+	OrigSeason  int
+	OrigEpisode int
+	Name        string
+	Overview    string
+}
+
+type tmdbVirtualSeason struct {
+	SeasonNumber int
+	Name         string
+	Episodes     []tmdbGroupedEpisode
+}
+
+type tmdbEpisodeGroupSummary struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Type         int    `json:"type"`
+	GroupCount   int    `json:"group_count"`
+	EpisodeCount int    `json:"episode_count"`
+}
+
+func (c *CatalogEngine) pickBestEpisodeGroup(results []tmdbEpisodeGroupSummary, expectedEps int) string {
+	minEps := expectedEps * 6 / 10
+	if minEps < 12 {
+		minEps = 12
+	}
+	for _, wantType := range []int{6, 7, 1} {
+		bestID := ""
+		bestEps := 0
+		for _, g := range results {
+			if g.Type != wantType || g.GroupCount < 2 || g.ID == "" {
+				continue
+			}
+			if g.EpisodeCount >= minEps && g.EpisodeCount > bestEps {
+				bestID = g.ID
+				bestEps = g.EpisodeCount
+			}
+		}
+		if bestID != "" {
+			return bestID
+		}
+	}
+	return ""
+}
+
+func (c *CatalogEngine) fetchVirtualSeasonsForGroup(ctx context.Context, cacheID, groupID string) []tmdbVirtualSeason {
+	endpoint := fmt.Sprintf("%s/tv/episode_group/%s?api_key=%s", c.baseURL, url.PathEscape(groupID), c.getKey())
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var payload struct {
+		Groups []struct {
+			Order    int    `json:"order"`
+			Name     string `json:"name"`
+			Episodes []struct {
+				SeasonNumber  int    `json:"season_number"`
+				EpisodeNumber int    `json:"episode_number"`
+				Name          string `json:"name"`
+				Overview      string `json:"overview"`
+			} `json:"episodes"`
+		} `json:"groups"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil
+	}
+	sort.SliceStable(payload.Groups, func(i, j int) bool {
+		return payload.Groups[i].Order < payload.Groups[j].Order
+	})
+	var seasons []tmdbVirtualSeason
+	for _, g := range payload.Groups {
+		if g.Order <= 0 || strings.Contains(strings.ToLower(strings.TrimSpace(g.Name)), "special") {
+			continue
+		}
+		var eps []tmdbGroupedEpisode
+		hasRegular := false
+		for _, e := range g.Episodes {
+			if e.SeasonNumber > 0 {
+				hasRegular = true
+			}
+			eps = append(eps, tmdbGroupedEpisode{
+				OrigSeason:  e.SeasonNumber,
+				OrigEpisode: e.EpisodeNumber,
+				Name:        strings.TrimSpace(e.Name),
+				Overview:    strings.TrimSpace(e.Overview),
+			})
+		}
+		if !hasRegular || len(eps) == 0 {
+			continue
+		}
+		seasons = append(seasons, tmdbVirtualSeason{
+			SeasonNumber: len(seasons) + 1,
+			Name:         strings.TrimSpace(g.Name),
+			Episodes:     eps,
+		})
+	}
+	if len(seasons) >= 2 {
+		c.episodeGroupCache.Store(cacheID, seasons)
+		return seasons
+	}
+	return nil
+}
+
+func (c *CatalogEngine) ensureVirtualSeasons(ctx context.Context, id, tmdbID string) []tmdbVirtualSeason {
+	if cached, ok := c.episodeGroupCache.Load(id); ok {
+		if list, valid := cached.([]tmdbVirtualSeason); valid {
+			return list
+		}
+	}
+	endpoint := fmt.Sprintf("%s/tv/%s?api_key=%s&append_to_response=episode_groups", c.baseURL, tmdbID, c.getKey())
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var raw struct {
+		NumberOfSeasons  int `json:"number_of_seasons"`
+		NumberOfEpisodes int `json:"number_of_episodes"`
+		EpisodeGroups    struct {
+			Results []tmdbEpisodeGroupSummary `json:"results"`
+		} `json:"episode_groups"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil
+	}
+	if raw.NumberOfSeasons > 1 || raw.NumberOfEpisodes < 16 {
+		c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
+		return nil
+	}
+	groupID := c.pickBestEpisodeGroup(raw.EpisodeGroups.Results, raw.NumberOfEpisodes)
+	if groupID == "" {
+		c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
+		return nil
+	}
+	return c.fetchVirtualSeasonsForGroup(ctx, id, groupID)
 }
 
 func NewCatalogEngine(archiveProvider *video.ArchiveProvider, apiKeys []string) *CatalogEngine {
@@ -1279,7 +1433,7 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 	mType := parts[1]
 	tmdbID := parts[2]
 
-	endpoint := fmt.Sprintf("%s/%s/%s?api_key=%s&append_to_response=credits", c.baseURL, mType, tmdbID, c.getKey())
+	endpoint := fmt.Sprintf("%s/%s/%s?api_key=%s&append_to_response=credits,episode_groups", c.baseURL, mType, tmdbID, c.getKey())
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -1330,6 +1484,9 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 		CreatedBy []struct {
 			Name string `json:"name"`
 		} `json:"created_by"`
+		EpisodeGroups struct {
+			Results []tmdbEpisodeGroupSummary `json:"results"`
+		} `json:"episode_groups"`
 		Credits struct {
 			Cast []struct {
 				Name        string `json:"name"`
@@ -1375,6 +1532,15 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 	var seasons []int
 	numSeasons := detailsRaw.NumberOfSeasons
 	if mType == "tv" {
+		if numSeasons <= 1 && detailsRaw.NumberOfEpisodes >= 16 {
+			if gID := c.pickBestEpisodeGroup(detailsRaw.EpisodeGroups.Results, detailsRaw.NumberOfEpisodes); gID != "" {
+				if vSeasons := c.fetchVirtualSeasonsForGroup(ctx, id, gID); len(vSeasons) >= 2 {
+					numSeasons = len(vSeasons)
+				}
+			} else {
+				c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
+			}
+		}
 		if numSeasons < 1 {
 			numSeasons = 1
 		}
@@ -1538,6 +1704,32 @@ func (c *CatalogEngine) GetEpisodes(ctx context.Context, id string, season int) 
 	if mType == "movie" {
 		// Movies do not have episodic breakdown
 		return []model.Episode{}, nil
+	}
+
+	if vSeasons := c.ensureVirtualSeasons(ctx, id, tmdbID); len(vSeasons) >= 2 && season >= 1 && season <= len(vSeasons) {
+		vs := vSeasons[season-1]
+		var grouped []model.Episode
+		for i, ep := range vs.Episodes {
+			epNum := i + 1
+			name := ep.Name
+			if name == "" {
+				name = fmt.Sprintf("Episode %d", epNum)
+			}
+			overview := ep.Overview
+			if overview == "" {
+				overview = fmt.Sprintf("Episode %d of Season %d.", epNum, season)
+			}
+			grouped = append(grouped, model.Episode{
+				ID:       fmt.Sprintf("%s-s%d-e%d-gs%d-ge%d", id, ep.OrigSeason, ep.OrigEpisode, season, epNum),
+				Number:   epNum,
+				Season:   season,
+				Title:    name,
+				Overview: overview,
+			})
+		}
+		if len(grouped) > 0 {
+			return grouped, nil
+		}
 	}
 
 	// TV Show episodes

@@ -418,6 +418,16 @@ class PlaybackSettingsScreen extends StatelessWidget {
                         value: settings.ambientMode,
                         onChanged: (val) => settings.setAmbientMode(val),
                       ),
+                      Divider(color: palette.divider, height: 1, indent: 56),
+                      _buildToggleRow(
+                        context: context,
+                        icon: Icons.offline_pin_rounded,
+                        iconColor: palette.accentBright,
+                        title: 'Auto-Play Offline Downloads',
+                        subtitle: 'Play downloaded copy automatically instead of streaming online',
+                        value: settings.preferOfflineDownloads,
+                        onChanged: (val) => settings.setPreferOfflineDownloads(val),
+                      ),
                       if (isDesktop) ...[
                         Divider(color: palette.divider, height: 1, indent: 56),
                         _buildToggleRow(

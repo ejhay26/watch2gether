@@ -19,7 +19,83 @@ type AnimeEngine struct {
 	client *http.Client
 }
 
-var reAnyOriginPrefix = regexp.MustCompile(`^https?://[^/]+/?`)
+var (
+	reAnyOriginPrefix = regexp.MustCompile(`^https?://[^/]+/?`)
+	reCardPoster      = regexp.MustCompile(`<div class="film-poster">[\s\S]*?<img\s+(?:data-src|src)="([^"]*)"`)
+	reCardLinkTitle   = regexp.MustCompile(`<h3 class="film-name">\s*<a href="([^"]*)"[^>]*title="([^"]*)"`)
+	reCardFdInfor     = regexp.MustCompile(`<div class="fd-infor">([\s\S]*?)</div>`)
+	reFdiItem         = regexp.MustCompile(`<span class="fdi-item[^"]*">([^<]+)</span>`)
+	reDetailMovieType = regexp.MustCompile(`(?i)<span[^>]*class="item"[^>]*>\s*MOVIE\s*</span>`)
+	reDurationToken   = regexp.MustCompile(`(?i)^\d+\s*m(?:\s*\d+\s*s)?$`)
+)
+
+func unescapeHiAnimeTitle(title string) string {
+	t := strings.ReplaceAll(title, "&#039;", "'")
+	t = strings.ReplaceAll(t, "&quot;", "\"")
+	t = strings.ReplaceAll(t, "&amp;", "&")
+	return t
+}
+
+func parseHiAnimeCards(html string, rating, ratingSource, year, overviewPrefix string, maxItems int) []model.MediaItem {
+	chunks := strings.Split(html, `<div class="flw-item">`)
+	if len(chunks) <= 1 {
+		return nil
+	}
+	var items []model.MediaItem
+	seen := make(map[string]bool)
+	for _, chunk := range chunks[1:] {
+		posterM := reCardPoster.FindStringSubmatch(chunk)
+		nameM := reCardLinkTitle.FindStringSubmatch(chunk)
+		if len(nameM) < 3 {
+			continue
+		}
+		poster := ""
+		if len(posterM) > 1 {
+			poster = posterM[1]
+		}
+		slug := stripOriginAndLeadingSlash(nameM[1])
+		if slug == "" || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+
+		cleanTitle := unescapeHiAnimeTitle(nameM[2])
+		mType := model.MediaTypeTV
+		duration := ""
+		if infoM := reCardFdInfor.FindStringSubmatch(chunk); len(infoM) > 1 {
+			for _, fdi := range reFdiItem.FindAllStringSubmatch(infoM[1], -1) {
+				tok := strings.TrimSpace(fdi[1])
+				if strings.EqualFold(tok, "MOVIE") {
+					mType = model.MediaTypeMovie
+				} else if reDurationToken.MatchString(tok) {
+					duration = tok
+				}
+			}
+		}
+
+		items = append(items, model.MediaItem{
+			ID:           fmt.Sprintf("anime-%s", slug),
+			Title:        cleanTitle,
+			Type:         mType,
+			Poster:       poster,
+			Banner:       poster,
+			Rating:       rating,
+			RatingSource: ratingSource,
+			Quality:      "1080p HD",
+			Year:         year,
+			Duration:     duration,
+			Overview:     overviewPrefix + cleanTitle,
+		})
+		if maxItems > 0 && len(items) >= maxItems {
+			break
+		}
+	}
+	return items
+}
+
+func detectHiAnimeDetailMovie(html string) bool {
+	return reDetailMovieType.MatchString(html)
+}
 
 func NewAnimeEngine() *AnimeEngine {
 	return &AnimeEngine{
@@ -96,40 +172,7 @@ func (e *AnimeEngine) searchSingle(ctx context.Context, query string) ([]model.M
 		return nil, err
 	}
 	html := string(body)
-
-	reCard := regexp.MustCompile(`<div class="film-poster">[\s\S]*?<img\s+(?:data-src|src)="([^"]*)"[\s\S]*?<h3 class="film-name">\s*<a href="([^"]*)"[^>]*title="([^"]*)"`)
-	matches := reCard.FindAllStringSubmatch(html, -1)
-
-	var items []model.MediaItem
-	for _, m := range matches {
-		poster := m[1]
-		link := m[2]
-		title := m[3]
-
-		slug := stripOriginAndLeadingSlash(link)
-		if slug == "" {
-			continue
-		}
-
-		cleanTitle := strings.ReplaceAll(title, "&#039;", "'")
-		cleanTitle = strings.ReplaceAll(cleanTitle, "&quot;", "\"")
-		cleanTitle = strings.ReplaceAll(cleanTitle, "&amp;", "&")
-
-		items = append(items, model.MediaItem{
-			ID:           fmt.Sprintf("anime-%s", slug),
-			Title:        cleanTitle,
-			Type:         model.MediaTypeTV,
-			Poster:       poster,
-			Banner:       poster,
-			Rating:       "8.8",
-			RatingSource: "HiAnime",
-			Quality:      "1080p HD",
-			Year:         "Anime",
-			Overview:     fmt.Sprintf("%s on HiAnime", cleanTitle),
-		})
-	}
-
-	return items, nil
+	return parseHiAnimeCards(html, "8.8", "HiAnime", "Anime", "", 0), nil
 }
 
 var animeTokenRe = regexp.MustCompile(`[a-z0-9]+`)
@@ -245,50 +288,7 @@ func (e *AnimeEngine) GetTrending(ctx context.Context) ([]model.MediaItem, error
 		return nil, err
 	}
 	html := string(body)
-
-	reCard := regexp.MustCompile(`<div class="film-poster">[\s\S]*?<img\s+(?:data-src|src)="([^"]*)"[\s\S]*?<h3 class="film-name">\s*<a href="([^"]*)"[^>]*title="([^"]*)"`)
-	matches := reCard.FindAllStringSubmatch(html, -1)
-
-	var items []model.MediaItem
-	seen := make(map[string]bool)
-	for _, m := range matches {
-		poster := m[1]
-		link := m[2]
-		title := m[3]
-
-		slug := stripOriginAndLeadingSlash(link)
-		if slug == "" {
-			continue
-		}
-
-		if seen[slug] {
-			continue
-		}
-		seen[slug] = true
-
-		cleanTitle := strings.ReplaceAll(title, "&#039;", "'")
-		cleanTitle = strings.ReplaceAll(cleanTitle, "&quot;", "\"")
-		cleanTitle = strings.ReplaceAll(cleanTitle, "&amp;", "&")
-
-		items = append(items, model.MediaItem{
-			ID:           fmt.Sprintf("anime-%s", slug),
-			Title:        cleanTitle,
-			Type:         model.MediaTypeTV,
-			Poster:       poster,
-			Banner:       poster,
-			Rating:       "9.0",
-			RatingSource: "HiAnime Trending",
-			Quality:      "1080p HD",
-			Year:         "2026",
-			Overview:     fmt.Sprintf("Trending: %s", cleanTitle),
-		})
-
-		if len(items) >= 20 {
-			break
-		}
-	}
-
-	return items, nil
+	return parseHiAnimeCards(html, "9.0", "HiAnime Trending", "2026", "Trending: ", 20), nil
 }
 
 // GetDetails fetches detailed metadata for an anime ID
@@ -338,15 +338,20 @@ func (e *AnimeEngine) GetDetails(ctx context.Context, animeID string) (*model.Me
 		overview = descMatch[1]
 	}
 
-	cleanTitle := strings.ReplaceAll(title, "&#039;", "'")
-	cleanTitle = strings.ReplaceAll(cleanTitle, "&quot;", "\"")
-	cleanTitle = strings.ReplaceAll(cleanTitle, "&amp;", "&")
+	cleanTitle := unescapeHiAnimeTitle(title)
+	isMovie := detectHiAnimeDetailMovie(html)
+	mediaType := model.MediaTypeTV
+	seasons := []int{1}
+	if isMovie {
+		mediaType = model.MediaTypeMovie
+		seasons = []int{}
+	}
 
 	details := &model.MediaDetails{
 		MediaItem: model.MediaItem{
 			ID:           animeID,
 			Title:        cleanTitle,
-			Type:         model.MediaTypeTV,
+			Type:         mediaType,
 			Poster:       poster,
 			Banner:       poster,
 			Rating:       "9.0",
@@ -356,7 +361,7 @@ func (e *AnimeEngine) GetDetails(ctx context.Context, animeID string) (*model.Me
 			Overview:     overview,
 		},
 		Genres:        []string{"Anime", "Animation", "Action"},
-		Seasons:       []int{1},
+		Seasons:       seasons,
 		TotalEpisodes: 1,
 	}
 

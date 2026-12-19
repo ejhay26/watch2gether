@@ -40,6 +40,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keySurroundStrength = 'settings_audio_surround_strength';
   static const String _keyShowIntimateContent = 'settings_show_intimate_content';
   static const String _keyAmbientMode = 'settings_ambient_mode';
+  static const String _keyPreferOfflineDownloads = 'settings_prefer_offline_downloads';
 
   static const double defaultLiquidGlassBlur = 2.2;
   static const double defaultLiquidGlassDepth = 1.26;
@@ -78,6 +79,7 @@ class SettingsService extends ChangeNotifier {
   double _surroundStrength = 0.5;
   bool _showIntimateContent = false;
   bool _ambientMode = true;
+  bool _preferOfflineDownloads = true;
   bool _isLoaded = false;
 
   UiSurfaceStyle get surfaceStyle => _surfaceStyle;
@@ -115,6 +117,7 @@ class SettingsService extends ChangeNotifier {
   double get surroundStrength => _surroundStrength;
   bool get showIntimateContent => _showIntimateContent;
   bool get ambientMode => _ambientMode;
+  bool get preferOfflineDownloads => _preferOfflineDownloads;
   bool get isLoaded => _isLoaded;
 
   @override
@@ -193,6 +196,7 @@ class SettingsService extends ChangeNotifier {
       _surroundStrength = (prefs.getDouble(_keySurroundStrength) ?? 0.5).clamp(0.0, 1.0);
       _showIntimateContent = prefs.getBool(_keyShowIntimateContent) ?? false;
       _ambientMode = prefs.getBool(_keyAmbientMode) ?? true;
+      _preferOfflineDownloads = prefs.getBool(_keyPreferOfflineDownloads) ?? true;
       ApiService().setIncludeIntimateContent(_showIntimateContent);
       _isLoaded = true;
       notifyListeners();
@@ -231,6 +235,7 @@ class SettingsService extends ChangeNotifier {
         _surroundStrength = remote.surroundStrength;
         _showIntimateContent = remote.showIntimateContent;
         _ambientMode = remote.ambientMode;
+        _preferOfflineDownloads = remote.preferOfflineDownloads;
         ApiService().setIncludeIntimateContent(_showIntimateContent);
 
         // Cache locally
@@ -256,6 +261,8 @@ class SettingsService extends ChangeNotifier {
         await prefs.setDouble(_keyLgDispersion, _liquidGlassDispersion);
         await prefs.setDouble(_keyLgMagnification, _liquidGlassMagnification);
         await prefs.setBool(_keyShowIntimateContent, _showIntimateContent);
+        await prefs.setBool(_keyAmbientMode, _ambientMode);
+        await prefs.setBool(_keyPreferOfflineDownloads, _preferOfflineDownloads);
 
         notifyListeners();
       }
@@ -621,6 +628,14 @@ class SettingsService extends ChangeNotifier {
     _pushToRemote();
   }
 
+  Future<void> setPreferOfflineDownloads(bool value) async {
+    if (_preferOfflineDownloads == value) return;
+    _preferOfflineDownloads = value;
+    notifyListeners();
+    await _persistLocally(_keyPreferOfflineDownloads, value);
+    _pushToRemote();
+  }
+
   Future<void> _persistDouble(String key, double val) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -684,6 +699,7 @@ class SettingsService extends ChangeNotifier {
       surroundStrength: _surroundStrength,
       showIntimateContent: _showIntimateContent,
       ambientMode: _ambientMode,
+      preferOfflineDownloads: _preferOfflineDownloads,
     );
     ApiService().saveUserSettings(model);
   }

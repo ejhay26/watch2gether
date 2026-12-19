@@ -171,8 +171,8 @@ func main() {
 	// App Version & In-App Update API
 	app.Get("/api/v1/app/version", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"version":        "1.1.64",
-			"build_number":   64,
+			"version":        "1.1.65",
+			"build_number":   65,
 			"release_notes":  "Watch Party server sync across host and members, duration-verified Auto server accuracy (Avengers: Doomsday, Ang Probinsyano, anime routing) with active source readout, AI Short Film Series & Zombie/Survival filters, in-player download server selector, unified 0-250% desktop volume/boost slider, 1.5x zoom pan lock, Ambient Mode, episode search, unblocked PiP overlay, richer cast/metadata previews, forced release years, Solid UI opaque headers, and rubbery pull-together modals.",
 			"mandatory":      false,
 			"android_apk":    "https://github.com/ejhay26/watch2gether/releases/latest/download/watch2gether-android-universal.apk",

@@ -165,9 +165,17 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
   bool get _isSeries {
     final id = widget.item.id;
-    if (id.contains('movie')) return false;
-    final type = _details?.type ?? widget.item.type;
-    return type == 'tv' || id.startsWith('anime-');
+    final type = (_details?.type ?? widget.item.type).toLowerCase();
+    if (type == 'movie') return false;
+    if (id.startsWith('dm-') || id.contains('movie')) return false;
+    if (type == 'tv') return true;
+    if (id.startsWith('anime-')) {
+      if (_details != null && (_details!.seasons == null || _details!.seasons!.isEmpty)) {
+        return false;
+      }
+      return true;
+    }
+    return false;
   }
 
   bool get _isAnime {
@@ -752,13 +760,51 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     });
 
     try {
-      if (episode == null && _episodes.isEmpty && (widget.item.type == 'tv' || _isAnime)) {
+      if (episode == null && _episodes.isEmpty && _isSeries) {
         final loaded = await _api.getEpisodes(widget.item.id, season: _selectedSeason);
         if (loaded.isNotEmpty) {
           _episodes = loaded;
         }
       }
       final epId = episode?.id ?? (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id);
+
+      final preRoomService = Provider.of<RoomService>(context, listen: false);
+      final preferOffline = _trySettingsService(context)?.preferOfflineDownloads ?? true;
+      if (!createRoom && !preRoomService.isInParty && preferOffline) {
+        final dlSvc = _tryDownloadService(context, listen: false);
+        final offlineTask = dlSvc?.findCompleted(
+          widget.item.id,
+          episodeId: _isSeries ? epId : null,
+        );
+        if (offlineTask != null && offlineTask.localVideoPath != null) {
+          if (!mounted) return;
+          final playback = Provider.of<PlaybackService>(context, listen: false);
+          if (playback.isFloating) {
+            playback.stopFloating();
+          }
+          final nav = Navigator.of(context);
+          final rootCtx = nav.context;
+          nav.pop();
+          nav.push(
+            PlayerScreen.createRoute(
+              title: widget.item.title,
+              subtitle: episode != null
+                  ? 'S${episode.season}:E${episode.number} - ${episode.title}'
+                  : offlineTask.subtitle,
+              poster: widget.item.poster,
+              streamUrl: offlineTask.localVideoPath!,
+              localSubtitlePath: offlineTask.localSubtitlePath,
+              mediaId: widget.item.id,
+              episodeId: _isSeries ? epId : null,
+              mediaType: _isSeries ? 'tv' : 'movie',
+            ),
+          );
+          if (rootCtx.mounted) {
+            AppToast.show(rootCtx, 'Playing offline download', type: ToastType.success);
+          }
+          return;
+        }
+      }
 
       List<Server> srvs = _servers;
       if (srvs.isEmpty || (episode != null && !isAutoMode && !_selectedServer!.id.startsWith(epId))) {
@@ -977,6 +1023,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               ? _selectedServer!.name
               : (_isAnime ? '[SUB] Japanese Audio' : 'Original Audio (English)'),
           originalLanguage: widget.item.originalLanguage,
+          mediaType: _isSeries ? 'tv' : 'movie',
         ),
       );
     } catch (e) {
@@ -1247,31 +1294,45 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 Row(
                   children: [
                     Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: palette.isDark ? Colors.white : AppColors.accent,
-                          foregroundColor: palette.isDark ? Colors.black : Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        ),
-                        icon: _isLaunchingPlayer
-                            ? SizedBox(
-                                width: 17,
-                                height: 17,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: palette.isDark ? AppColors.accent : Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.play_arrow_rounded, size: 22),
-                        label: Text(
-                          _launchStatusText ?? 'Play Solo',
-                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onPressed: _isLaunchingPlayer ? null : () => _playMedia(createRoom: false),
+                      child: Builder(
+                        builder: (btnCtx) {
+                          final dlSvc = _tryDownloadService(btnCtx);
+                          final preferOff = _trySettingsService(btnCtx, listen: true)?.preferOfflineDownloads ?? true;
+                          final hasOfflineReady = !_isSeries &&
+                              preferOff &&
+                              dlSvc?.findCompleted(widget.item.id) != null;
+                          return ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: palette.isDark ? Colors.white : AppColors.accent,
+                              foregroundColor: palette.isDark ? Colors.black : Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
+                            icon: _isLaunchingPlayer
+                                ? SizedBox(
+                                    width: 17,
+                                    height: 17,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: palette.isDark ? AppColors.accent : Colors.white,
+                                    ),
+                                  )
+                                : Icon(
+                                    hasOfflineReady
+                                        ? Icons.offline_pin_rounded
+                                        : Icons.play_arrow_rounded,
+                                    size: 22,
+                                  ),
+                            label: Text(
+                              _launchStatusText ?? (hasOfflineReady ? 'Play Offline' : 'Play Solo'),
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onPressed: _isLaunchingPlayer ? null : () => _playMedia(createRoom: false),
+                          );
+                        },
                       ),
                     ),
                       const SizedBox(width: 10),

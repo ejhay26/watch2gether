@@ -491,3 +491,25 @@ func TestV164MatchingDurationServerOrderAndDailymotion(t *testing.T) {
 		t.Fatalf("expected single Dailymotion HD server for dm- item, got %+v", dmSrvs)
 	}
 }
+
+func TestDailymotionDramaFilteringAndDeduplication(t *testing.T) {
+	rows := []dmVideoRow{
+		{ID: "n1", Title: "Stock Market Today: Dow Drops", Duration: 900, Channel: "news"},
+		{ID: "n2", Title: "AI Hackers Breach DOJ Network", Duration: 1200, Channel: "tech"},
+		{ID: "n3", Title: "G20 Summit 2026 Press Conference", Duration: 1800, Channel: "fun"},
+		{ID: "s1", Title: "Short Clip Drama", Duration: 95, Channel: "shortfilms"},
+		{ID: "d1", Title: "Sold to the Mob #Dramabox [Full Movie] [English Sub]", Duration: 5169, Channel: "shortfilms"},
+		{ID: "d2", Title: "Sold to the Mob (Full Drama)", Duration: 5169, Channel: "fun"},
+		{ID: "d3", Title: "Reborn Heiress - Full Drama #engsub", Duration: 4937, Channel: "shortfilms"},
+	}
+	got := filterAndDedupeDramaRows(rows, 420, 10800)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 clean unique dramas, got %d: %+v", len(got), got)
+	}
+	if got[0].ID != "d1" || got[0].Title != "Sold to the Mob" {
+		t.Fatalf("unexpected first drama: %+v", got[0])
+	}
+	if got[1].ID != "d3" || strings.Contains(strings.ToLower(got[1].Title), "#engsub") {
+		t.Fatalf("unexpected second drama: %+v", got[1])
+	}
+}

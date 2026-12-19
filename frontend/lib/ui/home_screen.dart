@@ -80,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
     (category: 'anime_series', title: 'Popular Anime Now'),
     (category: 'anime_movies', title: 'Anime Feature Films'),
     (category: 'anime_dark_fantasy', title: 'Dark Fantasy Anime'),
-    (category: 'ai_short_series', title: 'AI Short Film Series'),
+    (category: 'ai_short_series', title: 'AI Drama Series'),
     (category: 'zombie_survival', title: 'Zombie & Survival'),
     (category: 'zombie_series', title: 'Zombie & Outbreak Series'),
     (category: 'asian_dramas', title: 'Asian Dramas & Series'),
@@ -2767,7 +2767,11 @@ class _HomeScreenState extends State<HomeScreen> {
               final item = MediaItem(
                 id: hist.mediaId,
                 title: hist.title,
-                type: hist.mediaId.contains('tv') || hist.mediaId.startsWith('anime-') ? 'tv' : 'movie',
+                type: (hist.mediaId.contains('movie') ||
+                        hist.mediaId.startsWith('dm-') ||
+                        (hist.episodeId.isEmpty && !hist.mediaId.contains('tv')))
+                    ? 'movie'
+                    : 'tv',
                 poster: hist.poster,
               );
               return GestureDetector(

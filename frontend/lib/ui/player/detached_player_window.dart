@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../constants/theme.dart';
 import '../../services/detached_player_service.dart';
+import '../../services/download_service.dart';
 import '../../utils/audio_dsp.dart';
 
 /// Standalone always-on-top mini video window launched in its own OS process when detaching
@@ -78,7 +79,10 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
     if (_player.platform is NativePlayer) {
       try {
         final np = _player.platform as NativePlayer;
-        await np.setProperty('demuxer-lavf-o', 'allowed_extensions=ALL');
+        await np.setProperty(
+          'demuxer-lavf-o',
+          'allowed_extensions=ALL,protocol_whitelist=file,http,https,tcp,tls,crypto,data,pipe',
+        );
         await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
         await np.setProperty('hwdec', widget.payload.hardwareAccel ? 'auto-safe' : 'no');
         if (AudioDsp.supportsFullLavfiAudioFilters &&
@@ -87,10 +91,19 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
         }
       } catch (_) {}
     }
+    String openTarget = widget.payload.streamUrl;
+    final trimmed = openTarget.trim();
+    final isLocal = trimmed.startsWith('file://') ||
+        trimmed.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed) ||
+        (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'));
+    if (isLocal && trimmed.toLowerCase().endsWith('.m3u8')) {
+      openTarget = await LocalOfflineMediaServer.instance.registerPlaylistFile(trimmed);
+    }
     await _player.open(
       Media(
-        widget.payload.streamUrl,
-        httpHeaders: widget.payload.headers,
+        openTarget,
+        httpHeaders: isLocal ? null : widget.payload.headers,
       ),
       play: widget.payload.isPlaying,
     );

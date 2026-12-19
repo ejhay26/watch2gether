@@ -1,5 +1,8 @@
-﻿import 'dart:ui' as ui;
+﻿import 'dart:io' show Platform;
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
@@ -36,6 +39,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   String? _error;
   int _filterIndex = 0; // 0: All, 1: In Progress, 2: Watched
   int _activeSection = 0; // 0: Watch History, 1: Offline Downloads
+  String? _downloadsDirPath;
 
   DownloadService? _tryDownloadService(BuildContext ctx, {bool listen = true}) {
     try {
@@ -80,6 +84,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void initState() {
     super.initState();
     _loadHistory();
+    _loadDownloadsDir();
+  }
+
+  Future<void> _loadDownloadsDir() async {
+    if (kIsWeb) return;
+    try {
+      final dirPath = await DownloadService().getDownloadsDirectoryPath();
+      if (mounted) {
+        setState(() => _downloadsDirPath = dirPath);
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadHistory() async {
@@ -556,11 +571,89 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
+  Widget _buildDownloadsLocationCard(DownloadService? dlSvc, bool isMobile) {
+    final palette = AppColors.of(context);
+    final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    final pathText = (_downloadsDirPath != null && _downloadsDirPath!.isNotEmpty)
+        ? _downloadsDirPath!
+        : (kIsWeb ? 'Unavailable on web' : 'Resolving download folder...');
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 10, isMobile ? 12 : 24, 4),
+      child: LiquidGlassCard(
+        borderRadius: 14,
+        blurBackdrop: true,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(Icons.folder_outlined, color: palette.accentBright, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Saved Location',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    pathText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+            if (!kIsWeb && _downloadsDirPath != null && _downloadsDirPath!.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              if (isDesktop && dlSvc != null)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.accentBright,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.folder_open_rounded, size: 16),
+                  label: const Text(
+                    'Open Folder',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => dlSvc.openDownloadsFolder(),
+                )
+              else
+                IconButton(
+                  tooltip: 'Copy path',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.copy_rounded, color: palette.accentBright, size: 18),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: _downloadsDirPath!));
+                    if (mounted) {
+                      AppToast.show(context, 'Download path copied', type: ToastType.success);
+                    }
+                  },
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> _buildDownloadsSlivers(DownloadService? dlSvc, bool isMobile) {
     final tasks = dlSvc?.tasks ?? const <DownloadTask>[];
     final palette = AppColors.of(context);
+    final locationSliver = SliverToBoxAdapter(
+      child: _buildDownloadsLocationCard(dlSvc, isMobile),
+    );
     if (dlSvc == null || tasks.isEmpty) {
       return [
+        locationSliver,
         SliverFillRemaining(
           child: Center(
             child: Padding(
@@ -601,6 +694,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
 
     return [
+      locationSliver,
       SliverPadding(
         padding: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 10, isMobile ? 12 : 24, 100),
         sliver: SliverList(

@@ -57,6 +57,7 @@ class UserSettingsModel {
   final double surroundStrength;
   final bool showIntimateContent;
   final bool ambientMode;
+  final bool preferOfflineDownloads;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -92,6 +93,7 @@ class UserSettingsModel {
     this.surroundStrength = 0.5,
     this.showIntimateContent = false,
     this.ambientMode = true,
+    this.preferOfflineDownloads = true,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -140,6 +142,7 @@ class UserSettingsModel {
       surroundStrength: ((json['surround_strength'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0),
       showIntimateContent: json['show_intimate_content'] as bool? ?? false,
       ambientMode: json['ambient_mode'] as bool? ?? true,
+      preferOfflineDownloads: json['prefer_offline_downloads'] as bool? ?? true,
     );
   }
 
@@ -178,6 +181,7 @@ class UserSettingsModel {
       'surround_strength': surroundStrength,
       'show_intimate_content': showIntimateContent,
       'ambient_mode': ambientMode,
+      'prefer_offline_downloads': preferOfflineDownloads,
     };
   }
 
@@ -215,6 +219,7 @@ class UserSettingsModel {
     double? surroundStrength,
     bool? showIntimateContent,
     bool? ambientMode,
+    bool? preferOfflineDownloads,
   }) {
     final nextStyle = surfaceStyle ??
         (liquidGlass != null
@@ -255,6 +260,7 @@ class UserSettingsModel {
       surroundStrength: (surroundStrength ?? this.surroundStrength).clamp(0.0, 1.0),
       showIntimateContent: showIntimateContent ?? this.showIntimateContent,
       ambientMode: ambientMode ?? this.ambientMode,
+      preferOfflineDownloads: preferOfflineDownloads ?? this.preferOfflineDownloads,
     );
   }
 }

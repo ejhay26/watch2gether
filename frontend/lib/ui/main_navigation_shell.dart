@@ -142,13 +142,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
 
   @override
   Widget build(BuildContext context) {
-    return Selector<PlaybackService, ({bool inPip, bool pipExpand})>(
-      selector: (_, p) => (
-        inPip: p.isInAndroidPip && p.isFloating && p.controller != null,
-        pipExpand: p.pipExpandedRequested && p.isFloating,
-      ),
-      builder: (context, pipState, _) {
-        if (!kIsWeb && Platform.isAndroid && pipState.inPip) {
+    return Selector<PlaybackService, bool>(
+      selector: (_, p) => p.isInAndroidPip && p.isFloating && p.controller != null,
+      builder: (context, inPip, _) {
+        if (!kIsWeb && Platform.isAndroid && inPip) {
           final playbackService = Provider.of<PlaybackService>(context, listen: false);
           return Scaffold(
             backgroundColor: Colors.black,
@@ -159,20 +156,6 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
               ),
             ),
           );
-        }
-
-        if (pipState.pipExpand) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            final playbackService = Provider.of<PlaybackService>(context, listen: false);
-            if (mounted && playbackService.pipExpandedRequested && playbackService.isFloating) {
-              playbackService.clearPipExpandedRequest();
-              FloatingMiniPlayer.restoreToPlayer(
-                context,
-                playbackService,
-                startInFullscreen: true,
-              );
-            }
-          });
         }
 
         final surfaceStyle = resolveAppSurfaceStyle(context);

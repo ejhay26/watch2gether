@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,15 +39,121 @@ type dmVideoRow struct {
 	Duration    int    `json:"duration"`
 	CreatedTime int64  `json:"created_time"`
 	OwnerName   string `json:"owner.screenname"`
+	Channel     string `json:"channel"`
 }
 
 var aiShortQueries = []string{
-	"AI short film series",
-	"AI sci fi short film",
-	"AI generated short drama",
-	"AI horror short film",
-	"micro drama full episode",
-	"AI cyberpunk short film",
+	"dramabox full english",
+	"reelshort full english",
+	"Sold to the Mob full",
+	"vertical drama billionaire full",
+	"reborn heiress full drama",
+	"ceo baby full drama",
+	"mafia boss full vertical drama",
+	"werewolf alpha full drama",
+	"ai drama full series",
+	"shortmax full movie",
+}
+
+var blockedDMChannels = map[string]bool{
+	"news":       true,
+	"tech":       true,
+	"sport":      true,
+	"auto":       true,
+	"travel":     true,
+	"videogames": true,
+	"music":      true,
+	"animals":    true,
+	"school":     true,
+	"webcam":     true,
+}
+
+var blockedDMKeywords = []string{
+	"stock market",
+	"hackers",
+	"doj",
+	"g20",
+	"breaking news",
+	"trump",
+	"biden",
+	"election",
+	"crypto",
+	"podcast",
+	"interview",
+	"tutorial",
+	"trailer",
+	"teaser",
+	"hospital",
+	"press conference",
+}
+
+var (
+	reDMHashTag      = regexp.MustCompile(`#\w+`)
+	reDMDupFullTag   = regexp.MustCompile(`(?i)\[\s*(?:full\s*movie|full\s*drama|full\s*ep(?:isode)?s?|english\s*sub|eng\s*sub)\s*\]`)
+	reDMDupParensTag = regexp.MustCompile(`(?i)\(\s*(?:full\s*movie|full\s*drama|english\s*sub|eng\s*sub|reelshort|dramabox|shortmax)\s*\)`)
+	reDMSpaces       = regexp.MustCompile(`\s+`)
+	reDMNonAlnum     = regexp.MustCompile(`[^a-z0-9]+`)
+)
+
+func cleanDramaTitle(raw string) string {
+	t := strings.TrimSpace(raw)
+	t = reDMHashTag.ReplaceAllString(t, " ")
+	t = reDMDupFullTag.ReplaceAllString(t, " ")
+	t = reDMDupParensTag.ReplaceAllString(t, " ")
+	// Strip symbols & emoji runes while preserving printable punctuation
+	var b strings.Builder
+	for _, r := range t {
+		if r >= 0x1F000 || (r >= 0x2600 && r <= 0x27BF) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimSpace(reDMSpaces.ReplaceAllString(b.String(), " "))
+	cleaned = strings.Trim(cleaned, "|-–—:• ")
+	return cleaned
+}
+
+func normalizeDramaTitleKey(title string) string {
+	return strings.TrimSpace(reDMNonAlnum.ReplaceAllString(strings.ToLower(title), " "))
+}
+
+func isValidDramaRow(r dmVideoRow, minDurSec, maxDurSec int) bool {
+	if strings.TrimSpace(r.ID) == "" || strings.TrimSpace(r.Title) == "" {
+		return false
+	}
+	if r.Duration < minDurSec || r.Duration > maxDurSec {
+		return false
+	}
+	ch := strings.ToLower(strings.TrimSpace(r.Channel))
+	if ch != "" && blockedDMChannels[ch] {
+		return false
+	}
+	tLow := strings.ToLower(r.Title)
+	for _, kw := range blockedDMKeywords {
+		if strings.Contains(tLow, kw) {
+			return false
+		}
+	}
+	return cleanDramaTitle(r.Title) != ""
+}
+
+func filterAndDedupeDramaRows(rows []dmVideoRow, minDurSec, maxDurSec int) []dmVideoRow {
+	seen := make(map[string]bool, len(rows))
+	out := make([]dmVideoRow, 0, len(rows))
+	for _, r := range rows {
+		if !isValidDramaRow(r, minDurSec, maxDurSec) {
+			continue
+		}
+		cleaned := cleanDramaTitle(r.Title)
+		key := normalizeDramaTitleKey(cleaned)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		r.Title = cleaned
+		out = append(out, r)
+	}
+	return out
 }
 
 func formatDMDuration(sec int) string {
@@ -74,9 +181,13 @@ func yearFromUnix(ts int64) string {
 func (p *DailymotionShortProvider) rowToMediaItem(r dmVideoRow) model.MediaItem {
 	id := "dm-" + strings.TrimSpace(r.ID)
 	yr := yearFromUnix(r.CreatedTime)
+	cleanedTitle := cleanDramaTitle(r.Title)
+	if cleanedTitle == "" {
+		cleanedTitle = strings.TrimSpace(r.Title)
+	}
 	desc := strings.TrimSpace(r.Description)
 	if desc == "" && r.OwnerName != "" {
-		desc = "AI short film series by " + r.OwnerName
+		desc = "Vertical AI drama series by " + r.OwnerName
 	}
 	if len([]rune(desc)) > 260 {
 		runes := []rune(desc)
@@ -84,15 +195,15 @@ func (p *DailymotionShortProvider) rowToMediaItem(r dmVideoRow) model.MediaItem 
 	}
 	item := model.MediaItem{
 		ID:           id,
-		Title:        strings.TrimSpace(r.Title),
+		Title:        cleanedTitle,
 		Type:         model.MediaTypeMovie,
 		Poster:       strings.TrimSpace(r.Thumbnail),
 		Banner:       strings.TrimSpace(r.Thumbnail),
 		Year:         yr,
-		Rating:       "AI",
-		RatingSource: "Shorts",
+		Rating:       "Drama",
+		RatingSource: "Vertical",
 		AgeRating:    "13+",
-		Quality:      "AI Short • HD",
+		Quality:      "AI Drama • HD",
 		Duration:     formatDMDuration(r.Duration),
 		Overview:     desc,
 	}
@@ -100,19 +211,19 @@ func (p *DailymotionShortProvider) rowToMediaItem(r dmVideoRow) model.MediaItem 
 	return item
 }
 
-// Search searches public Dailymotion AI short films & vertical micro-dramas matching query.
+// Search searches public Dailymotion AI vertical dramas & full micro-drama compilations.
 func (p *DailymotionShortProvider) Search(ctx context.Context, query string, limit int) ([]model.MediaItem, error) {
 	if limit <= 0 {
 		limit = 16
 	}
 	qTrim := strings.TrimSpace(query)
 	if qTrim == "" {
-		qTrim = "AI short film series"
+		qTrim = "dramabox full english"
 	}
 	endpoint := fmt.Sprintf(
-		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname&limit=%d&sort=trending",
+		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel&limit=%d&sort=relevance",
 		url.QueryEscape(qTrim),
-		limit,
+		limit*2,
 	)
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
@@ -136,17 +247,18 @@ func (p *DailymotionShortProvider) Search(ctx context.Context, query string, lim
 		return nil, err
 	}
 
-	out := make([]model.MediaItem, 0, len(payload.List))
-	for _, r := range payload.List {
-		if r.ID == "" || strings.TrimSpace(r.Title) == "" || r.Duration < 40 || r.Duration > 3600 {
-			continue
-		}
+	valid := filterAndDedupeDramaRows(payload.List, 420, 10800)
+	out := make([]model.MediaItem, 0, len(valid))
+	for _, r := range valid {
 		out = append(out, p.rowToMediaItem(r))
+		if len(out) >= limit {
+			break
+		}
 	}
 	return out, nil
 }
 
-// GetDiscoverShorts returns paginated AI short film series & micro-dramas.
+// GetDiscoverShorts returns paginated AI/vertical drama series & full compilations.
 func (p *DailymotionShortProvider) GetDiscoverShorts(ctx context.Context, page int) ([]model.MediaItem, error) {
 	if page < 1 {
 		page = 1
@@ -161,7 +273,7 @@ func (p *DailymotionShortProvider) GetDiscoverShorts(ctx context.Context, page i
 	q := aiShortQueries[(page-1)%len(aiShortQueries)]
 	apiPage := ((page - 1) / len(aiShortQueries)) + 1
 	endpoint := fmt.Sprintf(
-		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname&limit=18&page=%d&sort=trending",
+		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel&limit=28&page=%d&sort=relevance",
 		url.QueryEscape(q),
 		apiPage,
 	)
@@ -187,12 +299,13 @@ func (p *DailymotionShortProvider) GetDiscoverShorts(ctx context.Context, page i
 		return nil, err
 	}
 
-	out := make([]model.MediaItem, 0, len(payload.List))
-	for _, r := range payload.List {
-		if r.ID == "" || strings.TrimSpace(r.Title) == "" || r.Duration < 45 || r.Duration > 2400 {
-			continue
-		}
+	valid := filterAndDedupeDramaRows(payload.List, 420, 10800)
+	out := make([]model.MediaItem, 0, len(valid))
+	for _, r := range valid {
 		out = append(out, p.rowToMediaItem(r))
+		if len(out) >= 18 {
+			break
+		}
 	}
 	if len(out) > 0 {
 		p.queryCache.Store(cacheKey, out)
@@ -223,7 +336,7 @@ func (p *DailymotionShortProvider) GetDetails(ctx context.Context, rawID string)
 	}
 	if row.ID == "" {
 		endpoint := fmt.Sprintf(
-			"https://api.dailymotion.com/video/%s?fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname",
+			"https://api.dailymotion.com/video/%s?fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel",
 			url.PathEscape(vid),
 		)
 		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
@@ -253,9 +366,9 @@ func (p *DailymotionShortProvider) GetDetails(ctx context.Context, rawID string)
 
 	return &model.MediaDetails{
 		MediaItem: base,
-		Genres:    []string{"AI Shorts", "Short Series"},
+		Genres:    []string{"AI Drama", "Vertical Drama"},
 		Director:  creator,
-		Studio:    "Dailymotion Shorts",
+		Studio:    "Dailymotion Dramas",
 		Status:    "Released",
 		ReleaseDate: func() string {
 			if row.CreatedTime > 0 {
@@ -328,9 +441,9 @@ func (p *DailymotionShortProvider) GetStream(ctx context.Context, serverID strin
 				continue
 			}
 			isM3U8 := strings.Contains(strings.ToLower(entry.Type), "mpegurl") || strings.Contains(strings.ToLower(u), ".m3u8")
-			label := "1080p HD (AI Shorts • Dailymotion)"
+			label := "1080p HD (AI Drama • Dailymotion)"
 			if qKey != "auto" {
-				label = fmt.Sprintf("%sp (AI Shorts • Dailymotion)", qKey)
+				label = fmt.Sprintf("%sp (AI Drama • Dailymotion)", qKey)
 			}
 			sources = append(sources, model.Source{
 				URL:     u,

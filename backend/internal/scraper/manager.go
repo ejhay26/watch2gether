@@ -858,19 +858,92 @@ func (m *Manager) enrichSubtitles(ctx context.Context, stream *StreamResult, ser
 	}
 }
 
+func ordinalSuffix(n int) string {
+	switch n % 100 {
+	case 11, 12, 13:
+		return fmt.Sprintf("%dth", n)
+	}
+	switch n % 10 {
+	case 1:
+		return fmt.Sprintf("%dst", n)
+	case 2:
+		return fmt.Sprintf("%dnd", n)
+	case 3:
+		return fmt.Sprintf("%drd", n)
+	default:
+		return fmt.Sprintf("%dth", n)
+	}
+}
+
 func (m *Manager) resolveAnimeFallback(ctx context.Context, serverId, title string) (*StreamResult, error) {
 	if m.animeEngine == nil || strings.TrimSpace(title) == "" {
 		return nil, fmt.Errorf("anime engine unavailable")
 	}
 	cleanTitle := cleanAnimeSearchTitle(title)
-	animeItems, aErr := m.animeEngine.Search(ctx, cleanTitle)
-	if aErr != nil {
-		return nil, aErr
+
+	// Extract virtual grouped season/episode (-gsA-geB) first for multi-season anime mapped from 1 TMDB season.
+	targetSeason := 1
+	targetEp := 1
+	hasGrouped := false
+	reGS := regexp.MustCompile(`-gs(\d+)-ge(\d+)`)
+	if gm := reGS.FindStringSubmatch(serverId); len(gm) == 3 {
+		hasGrouped = true
+		if s, err := strconv.Atoi(gm[1]); err == nil && s > 0 {
+			targetSeason = s
+		}
+		if e, err := strconv.Atoi(gm[2]); err == nil && e > 0 {
+			targetEp = e
+		}
+	} else {
+		reSE := regexp.MustCompile(`-s(\d+)-e(\d+)`)
+		if sm := reSE.FindStringSubmatch(serverId); len(sm) == 3 {
+			if s, err := strconv.Atoi(sm[1]); err == nil && s > 0 {
+				targetSeason = s
+			}
+			if e, err := strconv.Atoi(sm[2]); err == nil && e > 0 {
+				targetEp = e
+			}
+		} else {
+			reEpNum := regexp.MustCompile(`(?i)(?:[eE][pP]?|[-_]e)(\d+)`)
+			if matches := reEpNum.FindStringSubmatch(serverId); len(matches) > 1 {
+				if n, err := strconv.Atoi(matches[1]); err == nil && n > 0 {
+					targetEp = n
+				}
+			}
+		}
 	}
-	bestAnime := anime.PickBestMatch(animeItems, cleanTitle)
+
+	var bestAnime *model.MediaItem
+	usedSeasonSpecific := false
+	if targetSeason > 1 {
+		queries := []string{
+			fmt.Sprintf("%s Season %d", cleanTitle, targetSeason),
+			fmt.Sprintf("%s %s Season", cleanTitle, ordinalSuffix(targetSeason)),
+		}
+		for _, q := range queries {
+			items, err := m.animeEngine.Search(ctx, q)
+			if err != nil || len(items) == 0 {
+				continue
+			}
+			if picked := anime.PickBestMatch(items, q); picked != nil {
+				bestAnime = picked
+				usedSeasonSpecific = true
+				break
+			}
+		}
+	}
+
 	if bestAnime == nil {
-		return nil, fmt.Errorf("hianime: no matching title for %q", cleanTitle)
+		animeItems, aErr := m.animeEngine.Search(ctx, cleanTitle)
+		if aErr != nil {
+			return nil, aErr
+		}
+		bestAnime = anime.PickBestMatch(animeItems, cleanTitle)
+		if bestAnime == nil {
+			return nil, fmt.Errorf("hianime: no matching title for %q", cleanTitle)
+		}
 	}
+
 	eps, epErr := m.animeEngine.GetEpisodes(ctx, bestAnime.ID)
 	if epErr != nil || len(eps) == 0 {
 		if epErr != nil {
@@ -880,19 +953,26 @@ func (m *Manager) resolveAnimeFallback(ctx context.Context, serverId, title stri
 	}
 
 	targetEpIdx := 0
-	reEpNum := regexp.MustCompile(`(?i)(?:[eE][pP]?|[-_]e)(\d+)`)
-	if matches := reEpNum.FindStringSubmatch(serverId); len(matches) > 1 {
-		if n, err := strconv.Atoi(matches[1]); err == nil && n >= 1 && n <= len(eps) {
-			targetEpIdx = n - 1
+	if usedSeasonSpecific || !hasGrouped {
+		if targetEp >= 1 && targetEp <= len(eps) {
+			targetEpIdx = targetEp - 1
+		}
+	} else {
+		// Grouped fallback onto base 1-season HiAnime listing: use canonical TMDB episode number.
+		reSE := regexp.MustCompile(`-s(\d+)-e(\d+)`)
+		if sm := reSE.FindStringSubmatch(serverId); len(sm) == 3 {
+			if e, err := strconv.Atoi(sm[2]); err == nil && e >= 1 && e <= len(eps) {
+				targetEpIdx = e - 1
+			}
 		}
 	}
-	targetEp := eps[targetEpIdx]
-	servers, sErr := m.animeEngine.GetServers(ctx, targetEp.ID)
+	targetEpObj := eps[targetEpIdx]
+	servers, sErr := m.animeEngine.GetServers(ctx, targetEpObj.ID)
 	if sErr != nil || len(servers) == 0 {
 		if sErr != nil {
 			return nil, sErr
 		}
-		return nil, fmt.Errorf("hianime: 0 servers for %s", targetEp.ID)
+		return nil, fmt.Errorf("hianime: 0 servers for %s", targetEpObj.ID)
 	}
 
 	pickServer := servers[0]

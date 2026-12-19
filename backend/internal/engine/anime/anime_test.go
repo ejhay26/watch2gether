@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/ejhay26/watch2gether/backend/internal/model"
 )
 
 func TestAnimeSearchAndStream(t *testing.T) {
@@ -60,5 +62,35 @@ func TestSeriesIDToServers(t *testing.T) {
 	t.Logf("Got %d servers for series ID: %s", len(servers), servers[0].Name)
 	if !strings.Contains(servers[0].ID, "9227") {
 		t.Fatalf("Expected episode 9227 (Frieren Ep 1), got: %s", servers[0].ID)
+	}
+}
+
+func TestParseHiAnimeCardsMovieVsTV(t *testing.T) {
+	sample := `
+<div class="flw-item">
+  <div class="film-poster"><img data-src="https://img/movie.jpg" /></div>
+  <h3 class="film-name"><a href="https://hianime.fm/demon-slayer-mugen-train-745" title="Demon Slayer Movie: Mugen Train">Mugen Train</a></h3>
+  <div class="fd-infor"><span class="fdi-item">MOVIE</span><span class="dot"></span><span class="fdi-item fdi-duration">117m</span></div>
+</div>
+<div class="flw-item">
+  <div class="film-poster"><img src="https://img/tv.jpg" /></div>
+  <h3 class="film-name"><a href="https://hianime.fm/frieren-481" title="Frieren">Frieren</a></h3>
+  <div class="fd-infor"><span class="fdi-item">TV</span><span class="dot"></span><span class="fdi-item fdi-duration">24m</span></div>
+</div>`
+	items := parseHiAnimeCards(sample, "8.8", "HiAnime", "Anime", "", 0)
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(items))
+	}
+	if items[0].Type != model.MediaTypeMovie || items[0].Duration != "117m" {
+		t.Fatalf("expected movie with 117m duration, got %+v", items[0])
+	}
+	if items[1].Type != model.MediaTypeTV || items[1].Duration != "24m" {
+		t.Fatalf("expected tv with 24m duration, got %+v", items[1])
+	}
+	if !detectHiAnimeDetailMovie(`<div class="film-stats"><span class="item">MOVIE</span><span class="item">117m</span></div>`) {
+		t.Fatalf("expected detectHiAnimeDetailMovie=true for MOVIE badge")
+	}
+	if detectHiAnimeDetailMovie(`<div class="film-stats"><span class="item">TV</span><span class="item">24m</span></div>`) {
+		t.Fatalf("expected detectHiAnimeDetailMovie=false for TV badge")
 	}
 }

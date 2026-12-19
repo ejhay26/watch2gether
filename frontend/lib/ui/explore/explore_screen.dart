@@ -33,7 +33,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String _selectedSort = 'popular';
   String _lastQuery = '';
 
-  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime', 'Asian', 'AI Shorts'];
+  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime', 'Asian', 'AI Dramas'];
   static const _genres = [
     'All',
     'Zombie',
@@ -76,7 +76,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         'TV Shows' => 'tv',
         'Anime' => 'anime',
         'Asian' => 'asian',
-        'AI Shorts' => 'ai_shorts',
+        'AI Dramas' => 'ai_shorts',
         _ => 'all',
       };
 
@@ -222,7 +222,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         year: _selectedYear == 'All Years' ? '' : _selectedYear,
         sort: _selectedSort,
       );
-      if (items.isEmpty && _activeFilter == 'AI Shorts' && !_hasAdvancedFilters) {
+      if (items.isEmpty && _activeFilter == 'AI Dramas' && !_hasAdvancedFilters) {
         items = await ApiService().getDiscoverCategory('ai_short_series');
       }
       if (mounted) {
@@ -404,7 +404,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     if (_activeFilter == 'Asian' && _lastQuery.isEmpty && !_hasAdvancedFilters) {
       return _asianBrowseItems;
     }
-    if (_hasAdvancedFilters || _activeFilter == 'AI Shorts' || _activeFilter == 'Asian') {
+    if (_hasAdvancedFilters || _activeFilter == 'AI Dramas' || _activeFilter == 'Asian') {
       return _results;
     }
     if (_activeFilter == 'Movies') {
@@ -855,7 +855,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                                   ),
                                                   const SizedBox(width: 4),
                                                   Text(
-                                                    '• ${item.id.startsWith('dm-') ? 'AI Short' : (item.type == 'tv' ? 'Series' : 'Movie')}',
+                                                    '• ${item.id.startsWith('dm-') ? 'AI Drama' : (item.type == 'tv' ? 'Series' : 'Movie')}',
                                                     style: const TextStyle(
                                                       color: AppColors.accentBright,
                                                       fontSize: 10,

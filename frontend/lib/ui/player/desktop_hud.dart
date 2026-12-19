@@ -12,6 +12,14 @@ import '../components/liquid_glass.dart';
 import 'player_settings_modal.dart';
 
 class DesktopHUD extends StatefulWidget {
+  /// Snaps desktop volume slider output within +/-3% of 100% cleanly to 1.0
+  /// without trapping drags below 100%.
+  static double snapDesktopVolume(double raw) {
+    final clamped = raw.clamp(0.0, 2.5);
+    if ((clamped - 1.0).abs() <= 0.03) return 1.0;
+    return (clamped * 100).round() / 100.0;
+  }
+
   final bool isPartySynced;
   final VoidCallback? onTogglePartySync;
   final bool isVisible;
@@ -1059,11 +1067,7 @@ class _DesktopHUDState extends State<DesktopHUD> {
                                                     max: 2.5,
                                                     value: rawVol,
                                                     onChanged: (v) {
-                                                      // Magnetically snap to 100% (1.00) so users don't accidentally hit 101%
-                                                      final snapped = (v - 1.0).abs() <= 0.06
-                                                          ? 1.0
-                                                          : ((v * 100).round() / 100.0);
-                                                      onVolumeChange(snapped.clamp(0.0, 2.5));
+                                                      onVolumeChange(DesktopHUD.snapDesktopVolume(v));
                                                     },
                                                   ),
                                                 ),

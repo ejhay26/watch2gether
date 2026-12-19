@@ -1,5 +1,14 @@
 # JakiFlix Changelog
 
+## v1.1.65
+- **Offline HLS Playback Fix & Storage Visibility**: Added an in-app loopback offline media server (`127.0.0.1`) for AES-128 encrypted local HLS playlists so Windows and desktop offline downloads play cleanly without looping `Failed to recognize file format`, added offline error debouncing, and surfaced the platform Saved Location card with desktop Open Folder and mobile Copy actions under History -> Downloads.
+- **Auto-Play Offline Downloads**: Added top-level Settings toggle `Auto-Play Offline Downloads` (enabled by default) so opening downloaded movies or episodes from Home, Explore, Previews, or player episode switches plays the local offline copy directly when solo.
+- **HLS Download Completeness**: Fixed mobile downloads stalling/completing at `11 KB` when HLS playlists omit `.m3u8` in their URL by sniffing `Content-Type` and `#EXTM3U` payloads, added separate `#EXT-X-MEDIA:TYPE=AUDIO` rendition packaging, 3-attempt segment retries, and corrupt-file validation.
+- **Desktop Volume Slider Fix**: Fixed the desktop HUD volume slider getting stuck at `<= 100%` by updating `_baseVolume` reactively via `setState` and tightening the `100%` magnetic snap window to `+/-3%`.
+- **Dynamic Video-Color Ambient Mode**: Rebuilt `AmbientVideoBackdrop` to sample live playing frame colors into wide radial gradients fading seamlessly to transparent with no hard horizontal cut, added a black mobile status-bar backdrop, top-level Settings toggle, and quick dark-mode `Ambient` toggle pill on the player screen.
+- **Android PiP Last-State Preservation**: Returning from Android PiP via its expand button while browsing with the floating mini-player now keeps the browsing screen and floating mini-player intact instead of forcing fullscreen.
+- **AI Drama Series, Movie/Series Detection & Multi-Season Anime**: Refreshed `AI Drama Series` (`AI Dramas`) to serve vertical micro-dramas instead of news clips, fixed HiAnime movie badge and frontend series detection so solo movies are never marked as Series, and split TMDB single-season anime into proper multi-season lists via `episode_groups`.
+
 ## v1.1.64
 - **Watch Party Server Sync**: Synced exact server ID, server name, and playback timestamp across hosts and group members (`CHANGE_MEDIA` / `ROOM_STATE`) so everyone watches the same chosen stream without overriding back to a default server.
 - **Duration-Verified Auto Server & Source Accuracy**: Added HLS stream runtime probing against TMDB metadata plus strict subtitle/article matching (`The Obsession` / `Obsession (2026)`, `Avengers: Doomsday` vs `Endgame`, `Ang Probinsyano` routed first to Asian providers without mismatched fallbacks, and Anime routed to HiAnime first), with active server display (e.g. `Auto • MovieBox HD`).

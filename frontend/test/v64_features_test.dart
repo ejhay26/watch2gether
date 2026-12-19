@@ -170,7 +170,13 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(ImageFiltered), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AmbientVideoBackdrop),
+          matching: find.byType(RepaintBoundary),
+        ),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -188,7 +194,13 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(ImageFiltered), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(AmbientVideoBackdrop),
+          matching: find.byType(RepaintBoundary),
+        ),
+        findsNothing,
+      );
     });
   });
 }

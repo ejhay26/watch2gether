@@ -69,6 +69,7 @@ class PlayerScreen extends StatefulWidget {
   final Server? selectedServer;
   final bool launchedViaAuto;
   final String? originalLanguage;
+  final String? mediaType;
   final bool startInFullscreen;
   final bool animateFromMiniPlayer;
   final Rect? startFromRect;
@@ -92,6 +93,7 @@ class PlayerScreen extends StatefulWidget {
     this.selectedServer,
     this.launchedViaAuto = false,
     this.originalLanguage,
+    this.mediaType,
     this.startInFullscreen = false,
     this.animateFromMiniPlayer = false,
     this.startFromRect,
@@ -117,6 +119,7 @@ class PlayerScreen extends StatefulWidget {
     Server? selectedServer,
     bool launchedViaAuto = false,
     String? originalLanguage,
+    String? mediaType,
     bool startInFullscreen = false,
     bool animateFromMiniPlayer = false,
     Rect? startFromRect,
@@ -144,6 +147,7 @@ class PlayerScreen extends StatefulWidget {
         selectedServer: selectedServer,
         launchedViaAuto: launchedViaAuto,
         originalLanguage: originalLanguage,
+        mediaType: mediaType,
         startInFullscreen: startInFullscreen,
         animateFromMiniPlayer: animateFromMiniPlayer,
         startFromRect: startFromRect,
@@ -255,6 +259,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _disposedForPiP = false;
   bool _isPartySynced = true;
   bool _nativePlayerConfigured = false;
+  bool _offlinePlaybackErrorShown = false;
+  DateTime? _lastOfflineErrorAt;
   String? _lastResolveError;
 
   bool get _isAnime {
@@ -296,10 +302,24 @@ class _PlayerScreenState extends State<PlayerScreen>
   int _selectedRightTab = 0; // 0: Episodes/Up Next, 1: Recommended, 2: Chat
 
   bool get _isDesktop => !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-  bool get _isOffline => _isLocalFilePath(_currentStreamUrl);
+  bool get _isOffline =>
+      _isLocalFilePath(_currentStreamUrl) ||
+      LocalOfflineMediaServer.isLoopbackOfflineUrl(_currentStreamUrl);
   bool get _isSeries {
-    if (widget.mediaId.contains('movie')) return false;
-    return widget.mediaId.startsWith('anime-') || widget.mediaId.contains('tv');
+    final explicit = (_details?.type ?? widget.mediaType ?? '').toLowerCase();
+    if (explicit == 'movie') return false;
+    if (explicit == 'tv') return true;
+    if (widget.mediaId.startsWith('dm-') || widget.mediaId.contains('movie')) return false;
+    if (widget.mediaId.contains('tv')) return true;
+    if (widget.mediaId.startsWith('anime-')) {
+      if (_details != null &&
+          (_details!.seasons == null || _details!.seasons!.isEmpty) &&
+          _episodes.length <= 1) {
+        return false;
+      }
+      return true;
+    }
+    return false;
   }
 
   static bool _isLocalFilePath(String path) {
@@ -486,10 +506,6 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _player.stream.error.listen((error) {
       if (!mounted || error.isEmpty) return;
-      if (_isOffline) {
-        AppToast.show(context, 'Offline playback error: $error', type: ToastType.error);
-        return;
-      }
       final errLower = error.toLowerCase();
       // Ignore non-fatal audio filter/property/subtitle warnings so active playback never loops sources
       if (errLower.contains('lavfi') ||
@@ -497,6 +513,22 @@ class _PlayerScreenState extends State<PlayerScreen>
           errLower.contains('property') ||
           errLower.contains('filter') ||
           errLower.contains('subtitle')) {
+        return;
+      }
+      if (_isOffline) {
+        final now = DateTime.now();
+        if (_offlinePlaybackErrorShown ||
+            (_lastOfflineErrorAt != null &&
+                now.difference(_lastOfflineErrorAt!) < const Duration(seconds: 3))) {
+          return;
+        }
+        _offlinePlaybackErrorShown = true;
+        _lastOfflineErrorAt = now;
+        if (errLower.contains('failed to recognize file format') ||
+            errLower.contains('failed to open')) {
+          unawaited(_player.stop());
+        }
+        AppToast.show(context, 'Offline playback error: $error', type: ToastType.error);
         return;
       }
       if (_isSwitchingSource) return;
@@ -577,7 +609,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       _volumeService = _tryVolumeService(context);
       _volumeService?.attachPlayerVolumeHandler(
         (vol) {
-          _baseVolume = vol.clamp(0.0, 1.0);
+          final clamped = vol.clamp(0.0, 1.0);
+          if (mounted) {
+            setState(() => _baseVolume = clamped);
+          } else {
+            _baseVolume = clamped;
+          }
           _syncPlayerEffectiveVolume();
         },
         initialVolume: _baseVolume,
@@ -615,7 +652,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         final np = _player.platform as NativePlayer;
         await np.setProperty(
           'demuxer-lavf-o',
-          'allowed_extensions=ALL',
+          'allowed_extensions=ALL,protocol_whitelist=file,http,https,tcp,tls,crypto,data,pipe',
         );
         await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
         final hwEnabled = _settingsService?.hardwareAccel ?? true;
@@ -733,6 +770,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
     _bufferingWatchdog?.cancel();
+    _offlinePlaybackErrorShown = false;
     _hasPlayedCurrentSource = false;
     if (_detectedVideoHeight != null) {
       setState(() => _detectedVideoHeight = null);
@@ -741,10 +779,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (stopFirst) {
       await _player.stop();
     }
+    final isLocal = _isLocalFilePath(url);
+    String openTarget = url;
+    if (isLocal && url.trim().toLowerCase().endsWith('.m3u8')) {
+      openTarget = await LocalOfflineMediaServer.instance.registerPlaylistFile(url.trim());
+    }
     await _player.open(
       Media(
-        url,
-        httpHeaders: headers,
+        openTarget,
+        httpHeaders: isLocal ? null : headers,
         start: (start != null && start > Duration.zero) ? start : null,
       ),
       play: play,
@@ -1823,6 +1866,41 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _selectEpisode(Episode ep) async {
     if (_currentEpisodeId == ep.id) return;
+
+    final roomService = Provider.of<RoomService>(context, listen: false);
+    final preferOffline = _settingsService?.preferOfflineDownloads ?? true;
+    final dlSvc = _tryDownloadService(context, listen: false);
+    if (preferOffline && !roomService.isInParty && dlSvc != null) {
+      final offlineTask = dlSvc.findCompleted(_currentMediaId, episodeId: ep.id);
+      if (offlineTask != null && offlineTask.localVideoPath != null) {
+        _resetPerFilmSessionState();
+        setState(() {
+          _currentTitle = widget.title;
+          _currentSubtitle = ep.title.isNotEmpty ? ep.title : 'Episode ${ep.number}';
+          _currentEpisodeId = ep.id;
+          _currentStreamUrl = offlineTask.localVideoPath!;
+          _currentQuality =
+              offlineTask.resolvedQuality.isNotEmpty ? offlineTask.resolvedQuality : 'Offline';
+          _currentStreamResult = null;
+        });
+        await _openMedia(offlineTask.localVideoPath!);
+        if (offlineTask.localSubtitlePath != null && offlineTask.localSubtitlePath!.isNotEmpty) {
+          try {
+            final subFile = File(offlineTask.localSubtitlePath!);
+            if (await subFile.exists()) {
+              final content = await subFile.readAsString();
+              if (content.trim().isNotEmpty && mounted) {
+                await _applyUploadedSubtitle('Offline Subtitles', content, silent: true);
+              }
+            }
+          } catch (_) {}
+        }
+        if (mounted) {
+          AppToast.show(context, 'Playing offline download', type: ToastType.success);
+        }
+        return;
+      }
+    }
 
     AppToast.show(
       context,
@@ -2913,7 +2991,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (volSvc != null) {
         volSvc.toggleMute();
       } else {
-        _baseVolume = _baseVolume > 0 ? 0.0 : 1.0;
+        setState(() => _baseVolume = _baseVolume > 0 ? 0.0 : 1.0);
         _syncPlayerEffectiveVolume();
       }
       _onUserInteraction();
@@ -2929,7 +3007,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (volSvc != null) {
         volSvc.adjustByDelta(0.06, fromContinuousInput: isRepeat);
       } else {
-        _baseVolume = (_baseVolume + 0.06).clamp(0.0, 1.0);
+        setState(() => _baseVolume = (_baseVolume + 0.06).clamp(0.0, 1.0));
         _syncPlayerEffectiveVolume();
       }
       _onUserInteraction();
@@ -2939,7 +3017,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (volSvc != null) {
         volSvc.adjustByDelta(-0.06, fromContinuousInput: isRepeat);
       } else {
-        _baseVolume = (_baseVolume - 0.06).clamp(0.0, 1.0);
+        setState(() => _baseVolume = (_baseVolume - 0.06).clamp(0.0, 1.0));
         _syncPlayerEffectiveVolume();
       }
       _onUserInteraction();
@@ -3496,11 +3574,19 @@ class _PlayerScreenState extends State<PlayerScreen>
                           if (!kIsWeb && Platform.isAndroid && volSvc != null) {
                             volSvc.setVolume(val.clamp(0.0, 1.0), showHud: true);
                           } else if (val <= 1.0) {
-                            _baseVolume = val.clamp(0.0, 1.0);
-                            _settingsService?.setVolumeBoostPercent(100);
-                            _syncPlayerEffectiveVolume();
+                            final clamped = val.clamp(0.0, 1.0);
+                            if ((_settingsService?.volumeBoostPercent ?? 100) != 100) {
+                              _settingsService?.setVolumeBoostPercent(100);
+                            }
+                            setState(() => _baseVolume = clamped);
+                            if (volSvc != null) {
+                              volSvc.setVolume(clamped, showHud: false);
+                            } else {
+                              _syncPlayerEffectiveVolume();
+                            }
                           } else {
-                            _baseVolume = 1.0;
+                            setState(() => _baseVolume = 1.0);
+                            volSvc?.setVolume(1.0, showHud: false);
                             _settingsService?.setVolumeBoostPercent((val * 100).round().clamp(100, 250));
                             _applyAudioDsp();
                           }
@@ -3511,7 +3597,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                           if (volSvc != null) {
                             volSvc.toggleMute();
                           } else {
-                            _baseVolume = _baseVolume > 0 ? 0.0 : 1.0;
+                            setState(() => _baseVolume = _baseVolume > 0 ? 0.0 : 1.0);
                             _syncPlayerEffectiveVolume();
                           }
                           _onUserInteraction();
@@ -4338,9 +4424,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           top: 0,
           left: 0,
           right: 360,
-          height: 560,
+          height: 640,
           child: AmbientVideoBackdrop(
             imageUrl: _effectivePoster,
+            player: _player,
             enabled: ambientOn,
             isPlaying: _player.state.playing,
           ),
@@ -4447,6 +4534,27 @@ class _PlayerScreenState extends State<PlayerScreen>
                                       onPressed: isDone || isActive ? null : _openInPlayerDownloadSheet,
                                     );
                                   },
+                                ),
+                              if (Theme.of(context).brightness == Brightness.dark)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: settings.ambientMode ? AppColors.accentBright : Colors.white70,
+                                    backgroundColor: settings.ambientMode
+                                        ? AppColors.accent.withValues(alpha: 0.20)
+                                        : Colors.white.withValues(alpha: 0.05),
+                                    side: BorderSide(
+                                      color: settings.ambientMode
+                                          ? AppColors.accentBright.withValues(alpha: 0.55)
+                                          : AppColors.surfaceBorder,
+                                    ),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                  ),
+                                  icon: const Icon(Icons.blur_on_rounded, size: 17),
+                                  label: const Text(
+                                    'Ambient',
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                  ),
+                                  onPressed: () => settings.setAmbientMode(!settings.ambientMode),
                                 ),
                               if (!isRoomActive && !_isOffline)
                                 ElevatedButton.icon(
@@ -4672,20 +4780,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     final ambientOn = settings.ambientMode && !_isFullscreen;
     final filteredEps = _filteredEpisodeGridList;
 
+    final topInset = MediaQuery.of(context).padding.top;
     return Stack(
       fit: StackFit.expand,
       children: [
         Positioned(
-          top: 0,
+          top: topInset,
           left: 0,
           right: 0,
-          height: 460,
+          height: 540,
           child: AmbientVideoBackdrop(
             imageUrl: _effectivePoster,
+            player: _player,
             enabled: ambientOn,
             isPlaying: _player.state.playing,
           ),
         ),
+        if (topInset > 0)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topInset,
+            child: const ColoredBox(color: Colors.black),
+          ),
         SafeArea(
           bottom: false,
           child: Column(
@@ -4806,6 +4924,44 @@ class _PlayerScreenState extends State<PlayerScreen>
                                         ),
                                       );
                                     },
+                                  ),
+                                if (Theme.of(context).brightness == Brightness.dark)
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(18),
+                                    onTap: () => settings.setAmbientMode(!settings.ambientMode),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: settings.ambientMode
+                                            ? AppColors.accent.withValues(alpha: 0.22)
+                                            : Colors.white.withValues(alpha: 0.06),
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                          color: settings.ambientMode
+                                              ? AppColors.accentBright.withValues(alpha: 0.55)
+                                              : AppColors.surfaceBorder,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.blur_on_rounded,
+                                            color: settings.ambientMode ? AppColors.accentBright : Colors.white70,
+                                            size: 15,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'Ambient',
+                                            style: TextStyle(
+                                              color: settings.ambientMode ? AppColors.accentBright : Colors.white70,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                               ],
                             ),

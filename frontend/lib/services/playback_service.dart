@@ -56,12 +56,8 @@ class PlaybackService extends ChangeNotifier {
     _pipChannel.setMethodCallHandler((call) async {
       if (call.method == 'onPipModeChanged') {
         final inPip = call.arguments == true;
-        final wasInPip = isInAndroidPip;
         if (isInAndroidPip != inPip) {
           isInAndroidPip = inPip;
-          if (wasInPip && !inPip && isFloating) {
-            _pipExpandedRequested = true;
-          }
           notifyListeners();
         }
       } else if (call.method == 'onPipPlayPause') {

@@ -26,6 +26,7 @@ class DownloadTask {
   final String? localVideoPath;
   final String? localSubtitlePath;
   final String streamUrl;
+  final bool isM3U8;
   final Map<String, String> headers;
   final String? serverId;
   final String? error;
@@ -49,6 +50,7 @@ class DownloadTask {
     this.localVideoPath,
     this.localSubtitlePath,
     this.streamUrl = '',
+    this.isM3U8 = false,
     this.headers = const {},
     this.serverId,
     this.error,
@@ -84,6 +86,7 @@ class DownloadTask {
     String? localVideoPath,
     String? localSubtitlePath,
     String? streamUrl,
+    bool? isM3U8,
     Map<String, String>? headers,
     String? serverId,
     String? error,
@@ -107,6 +110,7 @@ class DownloadTask {
       localVideoPath: localVideoPath ?? this.localVideoPath,
       localSubtitlePath: localSubtitlePath ?? this.localSubtitlePath,
       streamUrl: streamUrl ?? this.streamUrl,
+      isM3U8: isM3U8 ?? this.isM3U8,
       headers: headers ?? this.headers,
       serverId: serverId ?? this.serverId,
       error: error,
@@ -139,6 +143,7 @@ class DownloadTask {
       localVideoPath: json['local_video_path']?.toString(),
       localSubtitlePath: json['local_subtitle_path']?.toString(),
       streamUrl: json['stream_url']?.toString() ?? '',
+      isM3U8: json['is_m3u8'] == true,
       headers: rawHeaders.map((k, v) => MapEntry(k, v.toString())),
       serverId: json['server_id']?.toString(),
       error: json['error']?.toString(),
@@ -164,6 +169,7 @@ class DownloadTask {
         'local_video_path': localVideoPath,
         'local_subtitle_path': localSubtitlePath,
         'stream_url': streamUrl,
+        'is_m3u8': isM3U8,
         'headers': headers,
         'server_id': serverId,
         'error': error,
