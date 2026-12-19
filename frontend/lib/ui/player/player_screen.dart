@@ -186,6 +186,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _hasPlayedCurrentSource = false;
   bool _isSwitchingSource = false;
   bool _userPickedAudioTrack = false;
+  String? _lockedNativeAudioTrackId;
+  String? _lockedNativeAudioTrackLang;
+  String? _lockedNativeAudioTrackTitle;
   bool _failoverDispatchedForLoad = false;
   bool _isApplyingRemoteMediaChange = false;
   int _serverLoadToken = 0;
@@ -577,8 +580,29 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     });
     _player.stream.track.listen((track) {
-      if (mounted) {
-        _onVideoHeightDetected(track.video.h ?? _player.state.height);
+      if (!mounted) return;
+      _onVideoHeightDetected(track.video.h ?? _player.state.height);
+      final activeAudio = track.audio;
+      if (activeAudio.id == 'no' || activeAudio.id == 'auto') return;
+      if (_userPickedAudioTrack &&
+          _lockedNativeAudioTrackId != null &&
+          activeAudio.id != _lockedNativeAudioTrackId) {
+        final match = _findLockedNativeAudioTrack();
+        if (match != null) {
+          _applyLockedNativeAudio(match);
+          return;
+        }
+      }
+      if (_nativeAudioTrackMap.isNotEmpty &&
+          !(_currentServer?.id.toLowerCase().contains('-srv-dub-') ?? false)) {
+        for (final entry in _nativeAudioTrackMap.entries) {
+          if (entry.value.id == activeAudio.id) {
+            if (_currentAudioTrack != entry.key) {
+              setState(() => _currentAudioTrack = entry.key);
+            }
+            break;
+          }
+        }
       }
     });
     _player.stream.height.listen((h) {
@@ -945,6 +969,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _lastActiveSubtitleTrack = null;
     _hasPlayedCurrentSource = false;
     _userPickedAudioTrack = false;
+    _lockedNativeAudioTrackId = null;
+    _lockedNativeAudioTrackLang = null;
+    _lockedNativeAudioTrackTitle = null;
     _lastKnownPlaybackPosition = Duration.zero;
     _zoomController.reset();
     _zoomBadgeText = null;
@@ -1383,6 +1410,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final loadToken = ++_serverLoadToken;
     _failoverDispatchedForLoad = false;
     _userPickedAudioTrack = false;
+    _lockedNativeAudioTrackId = null;
+    _lockedNativeAudioTrackLang = null;
+    _lockedNativeAudioTrackTitle = null;
     setState(() {
       if (isManualSwitch) {
         _isAutoServerMode = false;
@@ -1751,12 +1781,14 @@ class _PlayerScreenState extends State<PlayerScreen>
           .toLowerCase();
       final isOrigIndian = {'hi', 'ta', 'te', 'ml', 'kn', 'mr', 'bn', 'pa', 'gu'}.contains(origLang);
       bool matchesCode(AudioTrack t, String code) {
+        final c = code.trim().toLowerCase();
+        if (c.isEmpty) return false;
         final l = (t.language ?? '').trim().toLowerCase();
         final tt = (t.title ?? '').trim().toLowerCase();
-        if (code == 'en') {
+        if (c == 'en') {
           return l == 'en' || l == 'eng' || tt.contains('english') || tt == 'orig' || tt.contains('original');
         }
-        return l == code || l.startsWith(code) || tt.contains(code);
+        return l == c || l.startsWith(c) || tt.contains(c);
       }
       bool isIndianTrack(AudioTrack t) {
         final l = (t.language ?? '').trim().toLowerCase();
@@ -1797,11 +1829,25 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (preferredNative != null && activeNative.id != preferredNative.id) {
         if ((isIndianTrack(activeNative) && !isOrigIndian) ||
             (!matchesCode(activeNative, origLang) && !matchesCode(activeNative, 'en'))) {
-          _player.setAudioTrack(preferredNative);
+          _applyLockedNativeAudio(preferredNative);
           final pickedIdx = nativeAudio.indexOf(preferredNative);
           if (pickedIdx >= 0) {
             _currentAudioTrack = _formatAudioTrackName(preferredNative, pickedIdx, nativeAudio.length);
           }
+        }
+      }
+    } else if (_userPickedAudioTrack &&
+        _lockedNativeAudioTrackId != null &&
+        nativeAudio.isNotEmpty) {
+      final locked = _findLockedNativeAudioTrack();
+      if (locked != null) {
+        final activeNative = _player.state.track.audio;
+        if (activeNative.id != locked.id) {
+          _applyLockedNativeAudio(locked);
+        }
+        final lockedIdx = nativeAudio.indexOf(locked);
+        if (lockedIdx >= 0) {
+          _currentAudioTrack = _formatAudioTrackName(locked, lockedIdx, nativeAudio.length);
         }
       }
     }
@@ -1886,9 +1932,49 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       if ((_currentAudioTrack == 'Default' || !_availableAudioTracks.contains(_currentAudioTrack)) &&
           audioList.isNotEmpty) {
-        _currentAudioTrack = audioList.first;
+        final activeNativeId = _player.state.track.audio.id;
+        String? matchedLabel;
+        for (final entry in _nativeAudioTrackMap.entries) {
+          if (entry.value.id == activeNativeId) {
+            matchedLabel = entry.key;
+            break;
+          }
+        }
+        _currentAudioTrack = matchedLabel ?? audioList.first;
       }
     });
+  }
+
+  AudioTrack? _findLockedNativeAudioTrack() {
+    final tracks = _player.state.tracks.audio.where((a) => a.id != 'no').toList();
+    if (tracks.isEmpty) return null;
+    if (_lockedNativeAudioTrackId != null && _lockedNativeAudioTrackId!.isNotEmpty) {
+      for (final t in tracks) {
+        if (t.id == _lockedNativeAudioTrackId) return t;
+      }
+    }
+    if (_lockedNativeAudioTrackTitle != null && _lockedNativeAudioTrackTitle!.trim().isNotEmpty) {
+      final wantTitle = _lockedNativeAudioTrackTitle!.trim().toLowerCase();
+      for (final t in tracks) {
+        if ((t.title ?? '').trim().toLowerCase() == wantTitle) return t;
+      }
+    }
+    if (_lockedNativeAudioTrackLang != null && _lockedNativeAudioTrackLang!.trim().isNotEmpty) {
+      final wantLang = _lockedNativeAudioTrackLang!.trim().toLowerCase();
+      for (final t in tracks) {
+        if ((t.language ?? '').trim().toLowerCase() == wantLang) return t;
+      }
+    }
+    return null;
+  }
+
+  void _applyLockedNativeAudio(AudioTrack track) {
+    unawaited(_player.setAudioTrack(track));
+    if (_player.platform is NativePlayer) {
+      try {
+        unawaited((_player.platform as NativePlayer).setProperty('aid', track.id));
+      } catch (_) {}
+    }
   }
 
   Future<void> _loadSeriesData() async {
@@ -2400,7 +2486,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     // 1. If it's a native mpv audio stream
     if (_nativeAudioTrackMap.containsKey(trackLabel)) {
       final targetTrack = _nativeAudioTrackMap[trackLabel]!;
+      _lockedNativeAudioTrackId = targetTrack.id;
+      _lockedNativeAudioTrackLang = targetTrack.language;
+      _lockedNativeAudioTrackTitle = targetTrack.title;
       await _player.setAudioTrack(targetTrack);
+      if (_player.platform is NativePlayer) {
+        try {
+          await (_player.platform as NativePlayer).setProperty('aid', targetTrack.id);
+        } catch (_) {}
+      }
       if (mounted) {
         AppToast.show(context, 'Audio switched: $trackLabel', type: ToastType.info);
       }

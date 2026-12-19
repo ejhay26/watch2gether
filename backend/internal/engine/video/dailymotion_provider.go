@@ -43,16 +43,16 @@ type dmVideoRow struct {
 }
 
 var aiShortQueries = []string{
-	"dramabox full english",
-	"reelshort full english",
-	"Sold to the Mob full",
-	"vertical drama billionaire full",
-	"reborn heiress full drama",
-	"ceo baby full drama",
-	"mafia boss full vertical drama",
-	"werewolf alpha full drama",
-	"ai drama full series",
-	"shortmax full movie",
+	"AI drama reborn full",
+	"AI drama superhero full",
+	"AI drama billionaire full",
+	"Short AI Drama",
+	"AI drama werewolf full",
+	"AI drama family full",
+	"Full AI Drama",
+	"AI generated drama full",
+	"AI micro drama",
+	"AI animation story drama",
 }
 
 var blockedDMChannels = map[string]bool{
@@ -85,15 +85,51 @@ var blockedDMKeywords = []string{
 	"teaser",
 	"hospital",
 	"press conference",
+	"ads academy",
+	"coursesbetter",
+	"online course",
+	"prompt engineering",
 }
 
 var (
 	reDMHashTag      = regexp.MustCompile(`#\w+`)
+	reDMHtmlBreak    = regexp.MustCompile(`(?i)<br\s*/?>`)
+	reDMHtmlTag      = regexp.MustCompile(`<[^>]+>`)
+	reDMWordAI       = regexp.MustCompile(`(?i)\b(?:ai|a\.i\.)\b`)
 	reDMDupFullTag   = regexp.MustCompile(`(?i)\[\s*(?:full\s*movie|full\s*drama|full\s*ep(?:isode)?s?|english\s*sub|eng\s*sub)\s*\]`)
 	reDMDupParensTag = regexp.MustCompile(`(?i)\(\s*(?:full\s*movie|full\s*drama|english\s*sub|eng\s*sub|reelshort|dramabox|shortmax)\s*\)`)
 	reDMSpaces       = regexp.MustCompile(`\s+`)
 	reDMNonAlnum     = regexp.MustCompile(`[^a-z0-9]+`)
 )
+
+func cleanDramaDescription(raw, owner string) string {
+	d := strings.TrimSpace(raw)
+	if d != "" {
+		d = reDMHtmlBreak.ReplaceAllString(d, " ")
+		d = reDMHtmlTag.ReplaceAllString(d, " ")
+		d = reDMHashTag.ReplaceAllString(d, " ")
+		var b strings.Builder
+		for _, r := range d {
+			if r >= 0x1F000 || (r >= 0x2600 && r <= 0x27BF) {
+				continue
+			}
+			b.WriteRune(r)
+		}
+		d = strings.TrimSpace(reDMSpaces.ReplaceAllString(b.String(), " "))
+		d = strings.Trim(d, "|-–—:•, ")
+	}
+	if d == "" {
+		if strings.TrimSpace(owner) != "" {
+			return "AI-generated micro-drama by " + strings.TrimSpace(owner)
+		}
+		return "AI-generated micro-drama series."
+	}
+	if len([]rune(d)) > 260 {
+		runes := []rune(d)
+		d = string(runes[:257]) + "..."
+	}
+	return d
+}
 
 func cleanDramaTitle(raw string) string {
 	t := strings.TrimSpace(raw)
@@ -133,6 +169,10 @@ func isValidDramaRow(r dmVideoRow, minDurSec, maxDurSec int) bool {
 		if strings.Contains(tLow, kw) {
 			return false
 		}
+	}
+	// Require explicit AI indicator in title or description so live-action spam does not leak in.
+	if !reDMWordAI.MatchString(r.Title) && !reDMWordAI.MatchString(r.Description) {
+		return false
 	}
 	return cleanDramaTitle(r.Title) != ""
 }
@@ -185,14 +225,7 @@ func (p *DailymotionShortProvider) rowToMediaItem(r dmVideoRow) model.MediaItem 
 	if cleanedTitle == "" {
 		cleanedTitle = strings.TrimSpace(r.Title)
 	}
-	desc := strings.TrimSpace(r.Description)
-	if desc == "" && r.OwnerName != "" {
-		desc = "Vertical AI drama series by " + r.OwnerName
-	}
-	if len([]rune(desc)) > 260 {
-		runes := []rune(desc)
-		desc = string(runes[:257]) + "..."
-	}
+	desc := cleanDramaDescription(r.Description, r.OwnerName)
 	item := model.MediaItem{
 		ID:           id,
 		Title:        cleanedTitle,
@@ -247,7 +280,7 @@ func (p *DailymotionShortProvider) Search(ctx context.Context, query string, lim
 		return nil, err
 	}
 
-	valid := filterAndDedupeDramaRows(payload.List, 420, 10800)
+	valid := filterAndDedupeDramaRows(payload.List, 120, 10800)
 	out := make([]model.MediaItem, 0, len(valid))
 	for _, r := range valid {
 		out = append(out, p.rowToMediaItem(r))
@@ -299,7 +332,7 @@ func (p *DailymotionShortProvider) GetDiscoverShorts(ctx context.Context, page i
 		return nil, err
 	}
 
-	valid := filterAndDedupeDramaRows(payload.List, 420, 10800)
+	valid := filterAndDedupeDramaRows(payload.List, 120, 10800)
 	out := make([]model.MediaItem, 0, len(valid))
 	for _, r := range valid {
 		out = append(out, p.rowToMediaItem(r))
@@ -393,6 +426,117 @@ func (p *DailymotionShortProvider) GetServers(episodeID string) []model.Server {
 	}
 }
 
+	// GetStream fetches live player metadata for `dm-<id>` and resolves adaptive `.m3u8` + captions.
+	// Retries once on HTTP 5xx and falls back to an alternate Dailymotion upload matching the cached title.
+	func (p *DailymotionShortProvider) fetchMetadataStream(ctx context.Context, vid string) (*model.StreamResult, int, error) {
+	endpoints := []string{
+		fmt.Sprintf("https://www.dailymotion.com/player/metadata/video/%s", url.PathEscape(vid)),
+		fmt.Sprintf("https://www.dailymotion.com/player/metadata/video/%s?embedder=https://www.dailymotion.com&integration=inline", url.PathEscape(vid)),
+	}
+	const chromeUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	lastStatus := 0
+	var lastErr error
+
+	for _, endpoint := range endpoints {
+		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", chromeUA)
+		req.Header.Set("Referer", fmt.Sprintf("https://www.dailymotion.com/video/%s", vid))
+		req.Header.Set("Origin", "https://www.dailymotion.com")
+
+		resp, err := p.client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		lastStatus = resp.StatusCode
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			lastErr = fmt.Errorf("dailymotion player metadata HTTP %d", resp.StatusCode)
+			if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+				continue
+			}
+			return nil, lastStatus, lastErr
+		}
+
+		var meta struct {
+			Qualities map[string][]struct {
+				Type string `json:"type"`
+				URL  string `json:"url"`
+			} `json:"qualities"`
+			Subtitles struct {
+				Data map[string]struct {
+					Label string   `json:"label"`
+					URLs  []string `json:"urls"`
+				} `json:"data"`
+			} `json:"subtitles"`
+		}
+		decErr := json.NewDecoder(resp.Body).Decode(&meta)
+		resp.Body.Close()
+		if decErr != nil {
+			lastErr = decErr
+			continue
+		}
+
+		var sources []model.Source
+		for _, qKey := range []string{"auto", "1080", "720", "480", "380"} {
+			for _, entry := range meta.Qualities[qKey] {
+				u := strings.TrimSpace(entry.URL)
+				if u == "" {
+					continue
+				}
+				isM3U8 := strings.Contains(strings.ToLower(entry.Type), "mpegurl") || strings.Contains(strings.ToLower(u), ".m3u8")
+				label := "1080p HD (AI Drama • Dailymotion)"
+				if qKey != "auto" {
+					label = fmt.Sprintf("%sp (AI Drama • Dailymotion)", qKey)
+				}
+				sources = append(sources, model.Source{
+					URL:     u,
+					Quality: label,
+					IsM3U8:  isM3U8,
+				})
+			}
+		}
+		if len(sources) == 0 {
+			return nil, lastStatus, fmt.Errorf("dailymotion: zero streams returned for %s", vid)
+		}
+
+		headers := map[string]string{
+			"User-Agent": chromeUA,
+			"Referer":    "https://www.dailymotion.com/",
+			"Origin":     "https://www.dailymotion.com",
+		}
+		if err := verifyPlayableStream(ctx, sources[0].URL, headers, sources[0].IsM3U8); err != nil {
+			return nil, lastStatus, fmt.Errorf("dailymotion stream unreachable: %w", err)
+		}
+
+		var subs []model.Subtitle
+		for langCode, sub := range meta.Subtitles.Data {
+			if len(sub.URLs) > 0 && strings.TrimSpace(sub.URLs[0]) != "" {
+				lbl := strings.TrimSpace(sub.Label)
+				if lbl == "" {
+					lbl = strings.ToUpper(langCode)
+				}
+				subs = append(subs, model.Subtitle{
+					URL:  sub.URLs[0],
+					Lang: lbl,
+				})
+			}
+		}
+
+		return &model.StreamResult{
+			Sources:   sources,
+			Subtitles: subs,
+			Headers:   headers,
+			Provider:  "Dailymotion HD",
+		}, http.StatusOK, nil
+	}
+	return nil, lastStatus, lastErr
+}
+
 // GetStream fetches live player metadata for `dm-<id>` and resolves adaptive `.m3u8` + captions.
 func (p *DailymotionShortProvider) GetStream(ctx context.Context, serverID string) (*model.StreamResult, error) {
 	vid := extractDailymotionVideoID(serverID)
@@ -400,89 +544,34 @@ func (p *DailymotionShortProvider) GetStream(ctx context.Context, serverID strin
 		return nil, fmt.Errorf("dailymotion: invalid id %q", serverID)
 	}
 
-	endpoint := fmt.Sprintf("https://www.dailymotion.com/player/metadata/video/%s", url.PathEscape(vid))
-	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-	req.Header.Set("Referer", "https://www.dailymotion.com/")
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("dailymotion player metadata HTTP %d", resp.StatusCode)
+	res, status, err := p.fetchMetadataStream(ctx, vid)
+	if err == nil && res != nil {
+		return res, nil
 	}
 
-	var meta struct {
-		Qualities map[string][]struct {
-			Type string `json:"type"`
-			URL  string `json:"url"`
-		} `json:"qualities"`
-		Subtitles struct {
-			Data map[string]struct {
-				Label string   `json:"label"`
-				URLs  []string `json:"urls"`
-			} `json:"data"`
-		} `json:"subtitles"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&meta); err != nil {
-		return nil, err
-	}
-
-	var sources []model.Source
-	for _, qKey := range []string{"auto", "1080", "720", "480", "380"} {
-		for _, entry := range meta.Qualities[qKey] {
-			u := strings.TrimSpace(entry.URL)
-			if u == "" {
-				continue
+	// If Dailymotion returns HTTP 5xx (broken/removed upload), look up an alternate upload with the same title.
+	if status >= 500 || status == http.StatusNotFound {
+		var cachedTitle string
+		if cached, ok := p.itemCache.Load("dm-" + vid); ok {
+			if r, valid := cached.(dmVideoRow); valid {
+				cachedTitle = cleanDramaTitle(r.Title)
 			}
-			isM3U8 := strings.Contains(strings.ToLower(entry.Type), "mpegurl") || strings.Contains(strings.ToLower(u), ".m3u8")
-			label := "1080p HD (AI Drama • Dailymotion)"
-			if qKey != "auto" {
-				label = fmt.Sprintf("%sp (AI Drama • Dailymotion)", qKey)
-			}
-			sources = append(sources, model.Source{
-				URL:     u,
-				Quality: label,
-				IsM3U8:  isM3U8,
-			})
 		}
-	}
-	if len(sources) == 0 {
-		return nil, fmt.Errorf("dailymotion: zero streams returned for %s", vid)
-	}
-
-	headers := map[string]string{
-		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-		"Referer":    "https://www.dailymotion.com/",
-		"Origin":     "https://www.dailymotion.com",
-	}
-	if err := verifyPlayableStream(ctx, sources[0].URL, headers, sources[0].IsM3U8); err != nil {
-		return nil, fmt.Errorf("dailymotion stream unreachable: %w", err)
-	}
-
-	var subs []model.Subtitle
-	for langCode, sub := range meta.Subtitles.Data {
-		if len(sub.URLs) > 0 && strings.TrimSpace(sub.URLs[0]) != "" {
-			lbl := strings.TrimSpace(sub.Label)
-			if lbl == "" {
-				lbl = strings.ToUpper(langCode)
+		if cachedTitle != "" {
+			if alts, sErr := p.Search(ctx, cachedTitle, 6); sErr == nil {
+				for _, alt := range alts {
+					altVid := extractDailymotionVideoID(alt.ID)
+					if altVid == "" || altVid == vid {
+						continue
+					}
+					if altRes, _, altErr := p.fetchMetadataStream(ctx, altVid); altErr == nil && altRes != nil {
+						return altRes, nil
+					}
+				}
 			}
-			subs = append(subs, model.Subtitle{
-				URL:  sub.URLs[0],
-				Lang: lbl,
-			})
 		}
+		return nil, fmt.Errorf("this AI drama upload is unavailable on Dailymotion (HTTP %d); try another title", status)
 	}
 
-	return &model.StreamResult{
-		Sources:   sources,
-		Subtitles: subs,
-		Headers:   headers,
-		Provider:  "Dailymotion HD",
-	}, nil
+	return nil, err
 }
