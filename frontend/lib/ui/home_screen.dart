@@ -2769,7 +2769,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 title: hist.title,
                 type: (hist.mediaId.contains('movie') ||
                         hist.mediaId.startsWith('dm-') ||
-                        (hist.episodeId.isEmpty && !hist.mediaId.contains('tv')))
+                        ((hist.episodeId ?? '').isEmpty && !hist.mediaId.contains('tv')))
                     ? 'movie'
                     : 'tv',
                 poster: hist.poster,

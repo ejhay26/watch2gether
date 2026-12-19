@@ -1247,7 +1247,8 @@ class DownloadService extends ChangeNotifier {
       final respLen = finalResp.contentLength;
       final totalBytes = respLen > 0 ? existingLen + respLen : 0;
 
-      sink = partFile.openWrite(mode: isPartial ? FileMode.append : FileMode.write);
+      final outSink = partFile.openWrite(mode: isPartial ? FileMode.append : FileMode.write);
+      sink = outSink;
       int received = existingLen;
       bool checkedMagic = existingLen > 0;
 
@@ -1258,7 +1259,7 @@ class DownloadService extends ChangeNotifier {
           final sniffLen = chunk.length < 64 ? chunk.length : 64;
           final sniff = utf8.decode(chunk.sublist(0, sniffLen), allowMalformed: true).trimLeft().toLowerCase();
           if (sniff.startsWith('#extm3u')) {
-            await sink.close();
+            await outSink.close();
             sink = null;
             if (await partFile.exists()) {
               await partFile.delete();
@@ -1266,7 +1267,7 @@ class DownloadService extends ChangeNotifier {
             throw _RedirectToHlsException(current.toString());
           }
           if (sniff.startsWith('<!doctype') || sniff.startsWith('<html')) {
-            await sink.close();
+            await outSink.close();
             sink = null;
             if (await partFile.exists()) {
               await partFile.delete();
@@ -1274,14 +1275,14 @@ class DownloadService extends ChangeNotifier {
             throw Exception('Server returned webpage instead of video stream');
           }
         }
-        sink.add(chunk);
+        outSink.add(chunk);
         received += chunk.length;
         final ratio = totalBytes > 0 ? (received / totalBytes).clamp(0.0, 1.0) : 0.25;
         onProgress?.call(ratio, received, totalBytes);
       }
 
-      await sink.flush();
-      await sink.close();
+      await outSink.flush();
+      await outSink.close();
       sink = null;
 
       if (received < minValidVideoBytes) {
