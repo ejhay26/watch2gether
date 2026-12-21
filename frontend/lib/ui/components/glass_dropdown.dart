@@ -44,7 +44,6 @@ class _GlassDropdownState<T> extends State<GlassDropdown<T>> {
       barrierLabel: 'Dismiss',
       barrierColor: Colors.black.withValues(alpha: 0.16),
       transitionDuration: const Duration(milliseconds: 220),
-      reverseTransitionDuration: const Duration(milliseconds: 160),
       pageBuilder: (ctx, anim, b) => _GlassMenu<T>(
         anchor: anchor,
         value: widget.value,
