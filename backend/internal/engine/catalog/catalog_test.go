@@ -3,10 +3,12 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ejhay26/watch2gether/backend/internal/model"
 )
@@ -35,10 +37,10 @@ func TestGetDiscoverCategory_PaginationAndCategories(t *testing.T) {
 					Overview:     "Live. Die. Repeat.",
 				},
 				{
-					ID:           101,
-					Title:        "Edge of Tomorrow Duplicate",
-					PosterPath:   "/edge.jpg",
-					ReleaseDate:  "2014-06-06",
+					ID:          101,
+					Title:       "Edge of Tomorrow Duplicate",
+					PosterPath:  "/edge.jpg",
+					ReleaseDate: "2014-06-06",
 				},
 			},
 		})
@@ -190,15 +192,15 @@ func TestGetDiscoverCategory_AsianCategories(t *testing.T) {
 
 func TestNormalizeAgeRatingAndEnrichment(t *testing.T) {
 	cases := map[string]string{
-		"16":     "16+",
-		"R-16":   "16+",
-		"R":      "18+",
-		"TV-MA":  "18+",
-		"NC-17":  "18+",
-		"PG-13":  "13+",
-		"TV-14":  "14+",
-		"PG":     "PG",
-		"G":      "ALL",
+		"16":    "16+",
+		"R-16":  "16+",
+		"R":     "18+",
+		"TV-MA": "18+",
+		"NC-17": "18+",
+		"PG-13": "13+",
+		"TV-14": "14+",
+		"PG":    "PG",
+		"G":     "ALL",
 	}
 	for in, want := range cases {
 		if got := normalizeAgeRating(in); got != want {
@@ -373,5 +375,82 @@ func TestSearchNormalizationAndTVClassification(t *testing.T) {
 	}
 	if len(apItems) != 1 || apItems[0].ID != "tmdb-tv-66515" || apItems[0].Type != model.MediaTypeTV || apItems[0].Title != "Ang Probinsyano" {
 		t.Fatalf("expected Ang Probinsyano classified as TV with PH title, got %+v", apItems)
+	}
+}
+
+func TestSplitEpisodesByAirDateGapMultiSeasonAnime(t *testing.T) {
+	// 1. 25-episode Noragami-style split (12 + 13 across a >90 day hiatus)
+	var nora []tmdbAirDateEpisode
+	s1Start := time.Date(2014, 1, 5, 0, 0, 0, 0, time.UTC)
+	for i := 1; i <= 12; i++ {
+		nora = append(nora, tmdbAirDateEpisode{
+			EpisodeNumber: i,
+			Name:          fmt.Sprintf("Ep %d", i),
+			AirDate:       s1Start.AddDate(0, 0, (i-1)*7).Format("2006-01-02"),
+		})
+	}
+	s2Start := time.Date(2015, 10, 3, 0, 0, 0, 0, time.UTC)
+	for i := 13; i <= 25; i++ {
+		nora = append(nora, tmdbAirDateEpisode{
+			EpisodeNumber: i,
+			Name:          fmt.Sprintf("Ep %d", i),
+			AirDate:       s2Start.AddDate(0, 0, (i-13)*7).Format("2006-01-02"),
+		})
+	}
+	gotNora := splitEpisodesByAirDateGap(nora, 90)
+	if len(gotNora) != 2 || len(gotNora[0].Episodes) != 12 || len(gotNora[1].Episodes) != 13 {
+		t.Fatalf("expected 2 seasons (12 + 13), got %d seasons: %+v", len(gotNora), gotNora)
+	}
+
+	// 2. 48-episode Apothecary-style split (24 + 24 across a >90 day hiatus)
+	var apoth []tmdbAirDateEpisode
+	a1Start := time.Date(2023, 10, 22, 0, 0, 0, 0, time.UTC)
+	for i := 1; i <= 24; i++ {
+		apoth = append(apoth, tmdbAirDateEpisode{
+			EpisodeNumber: i,
+			Name:          fmt.Sprintf("Apoth %d", i),
+			AirDate:       a1Start.AddDate(0, 0, (i-1)*7).Format("2006-01-02"),
+		})
+	}
+	a2Start := time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)
+	for i := 25; i <= 48; i++ {
+		apoth = append(apoth, tmdbAirDateEpisode{
+			EpisodeNumber: i,
+			Name:          fmt.Sprintf("Apoth %d", i),
+			AirDate:       a2Start.AddDate(0, 0, (i-25)*7).Format("2006-01-02"),
+		})
+	}
+	gotApoth := splitEpisodesByAirDateGap(apoth, 90)
+	if len(gotApoth) != 2 || len(gotApoth[0].Episodes) != 24 || len(gotApoth[1].Episodes) != 24 {
+		t.Fatalf("expected 2 seasons (24 + 24), got %+v", gotApoth)
+	}
+
+	// 3. Trailing <4 episode stub merges back into previous season
+	var withStub []tmdbAirDateEpisode
+	withStub = append(withStub, nora...)
+	s3Stub := time.Date(2016, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i := 26; i <= 27; i++ {
+		withStub = append(withStub, tmdbAirDateEpisode{
+			EpisodeNumber: i,
+			Name:          fmt.Sprintf("OVA %d", i),
+			AirDate:       s3Stub.AddDate(0, 0, (i-26)*7).Format("2006-01-02"),
+		})
+	}
+	gotStub := splitEpisodesByAirDateGap(withStub, 90)
+	if len(gotStub) != 2 || len(gotStub[1].Episodes) != 15 {
+		t.Fatalf("expected trailing 2-ep stub merged into season 2 (15 eps), got %+v", gotStub)
+	}
+
+	// 4. Continuous weekly run with no >=90 day gap returns nil
+	var continuous []tmdbAirDateEpisode
+	for i := 1; i <= 24; i++ {
+		continuous = append(continuous, tmdbAirDateEpisode{
+			EpisodeNumber: i,
+			Name:          fmt.Sprintf("Cont %d", i),
+			AirDate:       a1Start.AddDate(0, 0, (i-1)*7).Format("2006-01-02"),
+		})
+	}
+	if gotCont := splitEpisodesByAirDateGap(continuous, 90); gotCont != nil {
+		t.Fatalf("expected nil for continuous weekly run, got %+v", gotCont)
 	}
 }

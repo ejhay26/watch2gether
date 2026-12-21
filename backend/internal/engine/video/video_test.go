@@ -494,25 +494,31 @@ func TestV164MatchingDurationServerOrderAndDailymotion(t *testing.T) {
 
 func TestDailymotionDramaFilteringAndDeduplication(t *testing.T) {
 	rows := []dmVideoRow{
-		{ID: "n1", Title: "Stock Market Today: Dow Drops", Duration: 900, Channel: "news"},
-		{ID: "n2", Title: "AI Hackers Breach DOJ Network", Duration: 1200, Channel: "tech"},
-		{ID: "n3", Title: "G20 Summit 2026 Press Conference", Duration: 1800, Channel: "fun"},
-		{ID: "s1", Title: "Short AI Clip Drama", Duration: 95, Channel: "shortfilms"},
-		{ID: "na1", Title: "Regular Live Action Drama", Duration: 4200, Channel: "shortfilms"},
-		{ID: "c1", Title: "AI Micro Drama Ads Academy", Duration: 1200, Channel: "shortfilms"},
-		{ID: "d1", Title: "Reborn as a Superhero #AIDrama [Full Movie] [English Sub]", Duration: 5169, Channel: "shortfilms", Description: "<br />Amazing AI drama <br />#shortdrama #ai"},
-		{ID: "d2", Title: "Reborn as a Superhero (Full Drama)", Duration: 5169, Channel: "fun", Description: "AI generated duplicate"},
-		{ID: "d3", Title: "AI Drama: Werewolf Alpha - Full Drama #engsub", Duration: 4937, Channel: "shortfilms"},
+		{ID: "n1", Title: "Stock Market Today: Dow Drops", Duration: 900, Channel: "news", AllowEmbed: true},
+		{ID: "n2", Title: "AI Hackers Breach DOJ Network", Duration: 1200, Channel: "tech", AllowEmbed: true},
+		{ID: "n3", Title: "G20 Summit 2026 Press Conference", Duration: 1800, Channel: "fun", AllowEmbed: true},
+		{ID: "s1", Title: "Short AI Clip Drama", Duration: 45, Channel: "shortfilms", AllowEmbed: true},
+		{ID: "na1", Title: "Regular Live Action Drama", Duration: 4200, Channel: "shortfilms", AllowEmbed: true},
+		{ID: "c1", Title: "AI Micro Drama Ads Academy", Duration: 1200, Channel: "shortfilms", AllowEmbed: true},
+		{ID: "dead1", Title: "Reborn to Ruin Them - Full AI Drama", Duration: 4948, Channel: "fun", AllowEmbed: false, AccessError: json.RawMessage(`{"code":"DM002","status_code":410}`)},
+		{ID: "dead2", Title: "AI Drama Unembeddable", Duration: 1800, Channel: "shortfilms", AllowEmbed: false},
+		{ID: "d1", Title: "Reborn as a Superhero #AIDrama [Full Movie] [English Sub]", Duration: 5169, Channel: "shortfilms", Description: "<br />Amazing AI drama <br />#shortdrama #ai", AllowEmbed: true},
+		{ID: "d2", Title: "Reborn as a Superhero (Full Drama)", Duration: 5169, Channel: "fun", Description: "AI generated duplicate", AllowEmbed: true},
+		{ID: "d3", Title: "AI Drama: Werewolf Alpha - Full Drama #engsub", Duration: 4937, Channel: "shortfilms", AllowEmbed: true},
+		{ID: "a1", Title: "AI Cat Story Drama Full", Duration: 180, Channel: "animals", AllowEmbed: true},
 	}
-	got := filterAndDedupeDramaRows(rows, 120, 10800)
-	if len(got) != 2 {
-		t.Fatalf("expected 2 clean unique AI dramas, got %d: %+v", len(got), got)
+	got := filterAndDedupeDramaRows(rows, 60, 10800)
+	if len(got) != 3 {
+		t.Fatalf("expected 3 clean playable AI dramas, got %d: %+v", len(got), got)
 	}
 	if got[0].ID != "d1" || got[0].Title != "Reborn as a Superhero" {
 		t.Fatalf("unexpected first drama: %+v", got[0])
 	}
 	if got[1].ID != "d3" || strings.Contains(strings.ToLower(got[1].Title), "#engsub") {
 		t.Fatalf("unexpected second drama: %+v", got[1])
+	}
+	if got[2].ID != "a1" {
+		t.Fatalf("expected AI animal story from animals channel to pass, got %+v", got[2])
 	}
 	desc := cleanDramaDescription(got[0].Description, "Creator")
 	if strings.Contains(desc, "<br") || strings.Contains(desc, "#") {

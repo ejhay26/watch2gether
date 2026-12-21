@@ -9,6 +9,13 @@ import '../models/user_model.dart';
 import 'local_store_service.dart';
 import 'p2p_mesh_service.dart';
 
+class SearchResponse {
+  final List<MediaItem> items;
+  final String? didYouMean;
+
+  const SearchResponse({required this.items, this.didYouMean});
+}
+
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
@@ -65,18 +72,27 @@ class ApiService {
   Future<void> autoDetectBaseUrl() async {
     if (!kIsWeb && Platform.isAndroid) {
       try {
-        final socket = await Socket.connect('127.0.0.1', 8080, timeout: const Duration(milliseconds: 250));
+        final socket = await Socket.connect(
+          '127.0.0.1',
+          8080,
+          timeout: const Duration(milliseconds: 250),
+        );
         socket.destroy();
         updateBaseUrl('http://127.0.0.1:8080');
         final store = LocalStoreService();
-        if (store.companionBackendUrl == 'http://10.0.2.2:8080' || store.companionBackendUrl.isEmpty) {
+        if (store.companionBackendUrl == 'http://10.0.2.2:8080' ||
+            store.companionBackendUrl.isEmpty) {
           await store.updateCompanionBackendUrl('http://127.0.0.1:8080');
         }
         return;
       } catch (_) {}
 
       try {
-        final socket = await Socket.connect('10.0.2.2', 8080, timeout: const Duration(milliseconds: 250));
+        final socket = await Socket.connect(
+          '10.0.2.2',
+          8080,
+          timeout: const Duration(milliseconds: 250),
+        );
         socket.destroy();
         updateBaseUrl('http://10.0.2.2:8080');
         return;
@@ -95,10 +111,10 @@ class ApiService {
   }) async {
     // If local companion Go backend is running, attempt login; otherwise generate local peer token
     try {
-      final res = await _dio.post('/api/v1/auth/login', data: {
-        'username': username,
-        'password': password,
-      });
+      final res = await _dio.post(
+        '/api/v1/auth/login',
+        data: {'username': username, 'password': password},
+      );
       return res.data as Map<String, dynamic>?;
     } catch (_) {
       // Local fallback
@@ -111,7 +127,7 @@ class ApiService {
           'username': username,
           'email': '$username@local.mesh',
           'role': 'peer',
-        }
+        },
       };
     }
   }
@@ -122,11 +138,10 @@ class ApiService {
     required String password,
   }) async {
     try {
-      final res = await _dio.post('/api/v1/auth/register', data: {
-        'username': username,
-        'email': email,
-        'password': password,
-      });
+      final res = await _dio.post(
+        '/api/v1/auth/register',
+        data: {'username': username, 'email': email, 'password': password},
+      );
       return res.data as Map<String, dynamic>?;
     } catch (_) {
       final peerId = LocalStoreService().peerId;
@@ -138,7 +153,7 @@ class ApiService {
           'username': username,
           'email': email,
           'role': 'peer',
-        }
+        },
       };
     }
   }
@@ -160,7 +175,9 @@ class ApiService {
     try {
       final res = await _dio.get(
         '/api/v1/trending',
-        queryParameters: {'include_intimate': _includeIntimateContent ? '1' : '0'},
+        queryParameters: {
+          'include_intimate': _includeIntimateContent ? '1' : '0',
+        },
       );
       final items = (res.data['items'] as List<dynamic>?) ?? [];
       return items.map((e) => MediaItem.fromJson(e)).toList();
@@ -203,7 +220,8 @@ class ApiService {
           'category': 'filtered',
           if (type.isNotEmpty) 'type': type,
           if (genre.isNotEmpty && genre.toLowerCase() != 'all') 'genre': genre,
-          if (year.isNotEmpty && year.toLowerCase() != 'all years') 'year': year,
+          if (year.isNotEmpty && year.toLowerCase() != 'all years')
+            'year': year,
           if (sort.isNotEmpty) 'sort': sort,
           'page': page,
           'include_intimate': _includeIntimateContent ? '1' : '0',
@@ -234,7 +252,7 @@ class ApiService {
     }
   }
 
-  Future<List<MediaItem>> search(
+  Future<SearchResponse> searchDetailed(
     String query, {
     String? type,
     String? genre,
@@ -246,23 +264,52 @@ class ApiService {
         '/api/v1/search',
         queryParameters: {
           'q': query,
-          if (type != null && type.isNotEmpty && type.toLowerCase() != 'all') 'type': type,
-          if (genre != null && genre.isNotEmpty && genre.toLowerCase() != 'all') 'genre': genre,
-          if (year != null && year.isNotEmpty && year.toLowerCase() != 'all years') 'year': year,
+          if (type != null && type.isNotEmpty && type.toLowerCase() != 'all')
+            'type': type,
+          if (genre != null && genre.isNotEmpty && genre.toLowerCase() != 'all')
+            'genre': genre,
+          if (year != null &&
+              year.isNotEmpty &&
+              year.toLowerCase() != 'all years')
+            'year': year,
           if (sort != null && sort.isNotEmpty) 'sort': sort,
           'include_intimate': _includeIntimateContent ? '1' : '0',
         },
       );
       final items = (res.data['items'] as List<dynamic>?) ?? [];
-      return items.map((e) => MediaItem.fromJson(e)).toList();
+      final rawDym = (res.data['did_you_mean'] ?? '').toString().trim();
+      return SearchResponse(
+        items: items.map((e) => MediaItem.fromJson(e)).toList(),
+        didYouMean: rawDym.isEmpty ? null : rawDym,
+      );
     } catch (e) {
-      return [];
+      return const SearchResponse(items: []);
     }
+  }
+
+  Future<List<MediaItem>> search(
+    String query, {
+    String? type,
+    String? genre,
+    String? year,
+    String? sort,
+  }) async {
+    final res = await searchDetailed(
+      query,
+      type: type,
+      genre: genre,
+      year: year,
+      sort: sort,
+    );
+    return res.items;
   }
 
   Future<MediaItem?> getDetails(String id) async {
     try {
-      final res = await _dio.get('/api/v1/details', queryParameters: {'id': id});
+      final res = await _dio.get(
+        '/api/v1/details',
+        queryParameters: {'id': id},
+      );
       return MediaItem.fromJson(res.data);
     } catch (e) {
       return null;
@@ -271,10 +318,10 @@ class ApiService {
 
   Future<List<Episode>> getEpisodes(String id, {int season = 1}) async {
     try {
-      final res = await _dio.get('/api/v1/episodes', queryParameters: {
-        'id': id,
-        'season': season.toString(),
-      });
+      final res = await _dio.get(
+        '/api/v1/episodes',
+        queryParameters: {'id': id, 'season': season.toString()},
+      );
       final eps = (res.data['episodes'] as List<dynamic>?) ?? [];
       return eps.map((e) => Episode.fromJson(e)).toList();
     } catch (e) {
@@ -288,7 +335,10 @@ class ApiService {
       if (title != null && title.isNotEmpty) {
         queryParams['title'] = title;
       }
-      final res = await _dio.get('/api/v1/servers', queryParameters: queryParams);
+      final res = await _dio.get(
+        '/api/v1/servers',
+        queryParameters: queryParams,
+      );
       final srvs = (res.data['servers'] as List<dynamic>?) ?? [];
       return srvs.map((e) => Server.fromJson(e)).toList();
     } catch (e) {
@@ -298,7 +348,8 @@ class ApiService {
 
   String _describeError(Object e) {
     if (e is DioException) {
-      if (e.type == DioExceptionType.connectionError || e.error is SocketException) {
+      if (e.type == DioExceptionType.connectionError ||
+          e.error is SocketException) {
         return 'Backend engine unreachable at $_baseUrl (companion server not responding).';
       }
       if (e.type == DioExceptionType.connectionTimeout ||
@@ -307,7 +358,9 @@ class ApiService {
         return 'Timed out waiting for streaming providers at $_baseUrl.';
       }
       final data = e.response?.data;
-      if (data is Map && data['error'] != null && data['error'].toString().trim().isNotEmpty) {
+      if (data is Map &&
+          data['error'] != null &&
+          data['error'].toString().trim().isNotEmpty) {
         return data['error'].toString().trim();
       }
       final status = e.response?.statusCode;
@@ -342,7 +395,10 @@ class ApiService {
         }
         final parsed = StreamResult.fromJson(Map<String, dynamic>.from(map));
         if (parsed.sources.isEmpty) {
-          return (result: null, error: 'Backend returned 0 playable stream sources.');
+          return (
+            result: null,
+            error: 'Backend returned 0 playable stream sources.',
+          );
         }
         return (result: parsed, error: null);
       }
@@ -357,12 +413,19 @@ class ApiService {
     return detailed.result;
   }
 
-  Future<List<SubtitleTrack>> searchSubtitles(String query, {String? imdbId, String? lang}) async {
+  Future<List<SubtitleTrack>> searchSubtitles(
+    String query, {
+    String? imdbId,
+    String? lang,
+  }) async {
     try {
       final queryParams = <String, dynamic>{'q': query};
       if (imdbId != null && imdbId.isNotEmpty) queryParams['imdb'] = imdbId;
       if (lang != null && lang.isNotEmpty) queryParams['lang'] = lang;
-      final res = await _dio.get('/api/v1/subtitles/search', queryParameters: queryParams);
+      final res = await _dio.get(
+        '/api/v1/subtitles/search',
+        queryParameters: queryParams,
+      );
       final subs = (res.data['subtitles'] as List<dynamic>?) ?? [];
       return subs.map((e) => SubtitleTrack.fromJson(e)).toList();
     } catch (e) {
@@ -390,7 +453,8 @@ class ApiService {
       final res = await _dio.post(
         '/api/v1/sources/update',
         data: {
-          if (configUrl != null && configUrl.isNotEmpty) 'config_url': configUrl,
+          if (configUrl != null && configUrl.isNotEmpty)
+            'config_url': configUrl,
           if (providers != null && providers.isNotEmpty) 'providers': providers,
         },
       );
@@ -420,7 +484,8 @@ class ApiService {
   }
 
   Future<RoomStateData?> getRoom(String roomId) async {
-    if (P2PMeshService().state != null && P2PMeshService().activeRoomCode == roomId) {
+    if (P2PMeshService().state != null &&
+        P2PMeshService().activeRoomCode == roomId) {
       return P2PMeshService().state;
     }
     try {

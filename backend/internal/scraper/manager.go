@@ -78,7 +78,6 @@ func (m *Manager) GetAnimeEngine() *anime.AnimeEngine {
 	return m.animeEngine
 }
 
-
 var (
 	yearRegex          = regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
 	queryNoiseRegex    = regexp.MustCompile(`(?i)\b(?:movies?|films?|series|tv\s+shows?|shows?)\b`)
@@ -346,7 +345,214 @@ func (m *Manager) SearchWithOptions(query string, includeIntimate bool) ([]Media
 	}
 
 	filtered := catalog.FilterIntimateItems(combined, includeIntimate)
+
+	// Deduplicate single-season anime-* items when a canonical tmdb-tv-* entry with
+	// the same normalized title is already present (TMDB TV keeps multi-season structure
+	// while still routing playback to HiAnime first).
+	tmdbTVTitles := make(map[string]bool)
+	for _, it := range filtered {
+		if strings.HasPrefix(it.ID, "tmdb-tv-") {
+			if k := model.CleanForFuzzyMatch(it.Title); k != "" {
+				tmdbTVTitles[k] = true
+			}
+			if k := model.CleanForFuzzyMatch(it.OriginalTitle); k != "" {
+				tmdbTVTitles[k] = true
+			}
+		}
+	}
+	if len(tmdbTVTitles) > 0 {
+		deduped := make([]MediaItem, 0, len(filtered))
+		for _, it := range filtered {
+			if strings.HasPrefix(it.ID, "anime-") {
+				k1 := model.CleanForFuzzyMatch(it.Title)
+				k2 := model.CleanForFuzzyMatch(it.OriginalTitle)
+				if (k1 != "" && tmdbTVTitles[k1]) || (k2 != "" && tmdbTVTitles[k2]) {
+					continue
+				}
+			}
+			deduped = append(deduped, it)
+		}
+		filtered = deduped
+	}
+
 	return rankSearchResults(query, filtered), nil
+}
+
+func damerauLevenshtein(a, b string) int {
+	ra := []rune(a)
+	rb := []rune(b)
+	la, lb := len(ra), len(rb)
+	if la == 0 {
+		return lb
+	}
+	if lb == 0 {
+		return la
+	}
+	d := make([][]int, la+1)
+	for i := range d {
+		d[i] = make([]int, lb+1)
+		d[i][0] = i
+	}
+	for j := 0; j <= lb; j++ {
+		d[0][j] = j
+	}
+	for i := 1; i <= la; i++ {
+		for j := 1; j <= lb; j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			best := d[i-1][j] + 1
+			if ins := d[i][j-1] + 1; ins < best {
+				best = ins
+			}
+			if sub := d[i-1][j-1] + cost; sub < best {
+				best = sub
+			}
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				if tr := d[i-2][j-2] + 1; tr < best {
+					best = tr
+				}
+			}
+			d[i][j] = best
+		}
+	}
+	return d[la][lb]
+}
+
+// SuggestSearchCorrection returns a canonical title when query appears to be a typo
+// of one of the top results, or "" when query is already an exact/clean prefix match.
+func SuggestSearchCorrection(query string, items []MediaItem) string {
+	cleanQ := model.CleanForFuzzyMatch(query)
+	qRunes := []rune(cleanQ)
+	if len(qRunes) < 3 || len(items) == 0 {
+		return ""
+	}
+	strippedQ := strings.TrimSpace(leadingArticleExpr.ReplaceAllString(cleanQ, ""))
+
+	limit := 5
+	if len(items) < limit {
+		limit = len(items)
+	}
+
+	// First check whether any top result is already an exact or clean prefix match.
+	for i := 0; i < limit; i++ {
+		for _, raw := range []string{items[i].Title, items[i].OriginalTitle} {
+			cleanCand := model.CleanForFuzzyMatch(raw)
+			if cleanCand == "" {
+				continue
+			}
+			strippedCand := strings.TrimSpace(leadingArticleExpr.ReplaceAllString(cleanCand, ""))
+			if cleanCand == cleanQ || strings.HasPrefix(cleanCand, cleanQ+" ") ||
+				(strippedQ != "" && (strippedCand == strippedQ || strings.HasPrefix(strippedCand, strippedQ+" "))) {
+				return ""
+			}
+		}
+	}
+
+	qTokens := strings.Fields(cleanQ)
+	bestTitle := ""
+	bestScore := 1 << 29
+
+	for i := 0; i < limit; i++ {
+		displayTitle := strings.TrimSpace(items[i].Title)
+		if displayTitle == "" {
+			continue
+		}
+		for _, raw := range []string{displayTitle, items[i].OriginalTitle} {
+			cleanCand := model.CleanForFuzzyMatch(raw)
+			if cleanCand == "" {
+				continue
+			}
+			fullDist := damerauLevenshtein(cleanQ, cleanCand)
+			maxFull := len(qRunes) / 4
+			if maxFull < 2 {
+				maxFull = 2
+			}
+			if fullDist >= 1 && fullDist <= maxFull && fullDist < bestScore {
+				bestScore = fullDist
+				bestTitle = displayTitle
+			}
+
+			// Token-level comparison handles multi-word titles with articles or suffix variations
+			// (e.g. "apothecary dairy" -> "The Apothecary Diaries").
+			candTokens := strings.Fields(cleanCand)
+			if len(qTokens) >= 1 && len(candTokens) >= len(qTokens) {
+				tokenEdits := 0
+				allTokensClose := true
+				for _, qt := range qTokens {
+					bestTokDist := 1 << 29
+					bestCandLen := 0
+					for _, ct := range candTokens {
+						dist := damerauLevenshtein(qt, ct)
+						if dist < bestTokDist {
+							bestTokDist = dist
+							bestCandLen = len([]rune(ct))
+						}
+					}
+					maxTok := bestCandLen / 2
+					if maxTok < 2 {
+						maxTok = 2
+					}
+					if bestTokDist > maxTok {
+						allTokensClose = false
+						break
+					}
+					tokenEdits += bestTokDist
+				}
+				maxTotal := len(qRunes) / 3
+				if maxTotal < 2 {
+					maxTotal = 2
+				}
+				if allTokensClose && tokenEdits >= 1 && tokenEdits <= maxTotal && tokenEdits < bestScore {
+					bestScore = tokenEdits
+					bestTitle = displayTitle
+				}
+			}
+		}
+	}
+	return bestTitle
+}
+
+// FuzzyFallbackQueries generates up to 2 broader queries when a misspelled search returns zero results.
+func FuzzyFallbackQueries(query string) []string {
+	cleanQ := model.CleanForFuzzyMatch(query)
+	words := strings.Fields(cleanQ)
+	if len(words) == 0 {
+		return nil
+	}
+	seen := map[string]bool{cleanQ: true}
+	var out []string
+	add := func(q string) {
+		q = strings.TrimSpace(q)
+		if q == "" || seen[q] || len(out) >= 2 {
+			return
+		}
+		seen[q] = true
+		out = append(out, q)
+	}
+
+	longest := words[0]
+	for _, w := range words {
+		if len([]rune(w)) > len([]rune(longest)) {
+			longest = w
+		}
+	}
+	if len(words) > 1 && len([]rune(longest)) >= 4 {
+		add(longest)
+	}
+	lr := []rune(longest)
+	if len(lr) >= 5 {
+		trimLen := len(lr) - 2
+		if trimLen < 4 {
+			trimLen = 4
+		}
+		add(string(lr[:trimLen]))
+	}
+	if len(lr) > 6 {
+		add(string(lr[:5]))
+	}
+	return out
 }
 
 func (m *Manager) GetTrending() ([]MediaItem, error) {
@@ -474,7 +680,7 @@ func (m *Manager) GetDetails(id string) (*MediaDetails, error) {
 		return m.demo.GetDetails(id)
 	}
 	if strings.HasPrefix(id, "tmdb-") {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return m.catalogEngine.GetDetails(ctx, id)
 	}
@@ -486,7 +692,7 @@ func (m *Manager) GetEpisodes(id string, season int) ([]Episode, error) {
 		return []Episode{}, nil
 	}
 	if strings.HasPrefix(id, "anime-") {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		return m.animeEngine.GetEpisodes(ctx, id)
 	}
@@ -494,7 +700,7 @@ func (m *Manager) GetEpisodes(id string, season int) ([]Episode, error) {
 		return m.demo.GetEpisodes(id, season)
 	}
 	if strings.HasPrefix(id, "tmdb-") {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return m.catalogEngine.GetEpisodes(ctx, id, season)
 	}
@@ -652,7 +858,6 @@ func (m *Manager) SearchFiltered(query, mediaType, genre, year, sortBy string, i
 func (m *Manager) GetServers(episodeId string) ([]Server, error) {
 	return m.GetServersWithTitle(episodeId, "")
 }
-
 
 func cleanAnimeSearchTitle(t string) string {
 	reSeasonEp := regexp.MustCompile(`(?i)S\d+\s*:\s*E\d+\s*[-:]?\s*`)

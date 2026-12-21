@@ -25,12 +25,12 @@ const (
 )
 
 type CatalogEngine struct {
-	archiveProvider *video.ArchiveProvider
-	apiKeys         []string
-	keyIndex        int
-	baseURL         string
-	imageBase       string
-	client          *http.Client
+	archiveProvider   *video.ArchiveProvider
+	apiKeys           []string
+	keyIndex          int
+	baseURL           string
+	imageBase         string
+	client            *http.Client
 	ageCacheMu        sync.RWMutex
 	ageCache          map[string]string
 	episodeGroupCache sync.Map
@@ -147,6 +147,107 @@ func (c *CatalogEngine) fetchVirtualSeasonsForGroup(ctx context.Context, cacheID
 	return nil
 }
 
+type tmdbAirDateEpisode struct {
+	EpisodeNumber int    `json:"episode_number"`
+	Name          string `json:"name"`
+	Overview      string `json:"overview"`
+	AirDate       string `json:"air_date"`
+}
+
+func splitEpisodesByAirDateGap(eps []tmdbAirDateEpisode, minGapDays int) []tmdbVirtualSeason {
+	valid := make([]tmdbAirDateEpisode, 0, len(eps))
+	for _, ep := range eps {
+		if ep.EpisodeNumber > 0 {
+			valid = append(valid, ep)
+		}
+	}
+	if len(valid) < 2 {
+		return nil
+	}
+	sort.SliceStable(valid, func(i, j int) bool {
+		return valid[i].EpisodeNumber < valid[j].EpisodeNumber
+	})
+	if minGapDays <= 0 {
+		minGapDays = 90
+	}
+	gapThreshold := time.Duration(minGapDays) * 24 * time.Hour
+
+	var chunks [][]tmdbAirDateEpisode
+	var cur []tmdbAirDateEpisode
+	var lastDate time.Time
+	hasLastDate := false
+
+	for _, ep := range valid {
+		dateStr := strings.TrimSpace(ep.AirDate)
+		if d, err := time.Parse("2006-01-02", dateStr); err == nil {
+			if hasLastDate && len(cur) > 0 && d.Sub(lastDate) >= gapThreshold {
+				chunks = append(chunks, cur)
+				cur = nil
+			}
+			lastDate = d
+			hasLastDate = true
+		}
+		cur = append(cur, ep)
+	}
+	if len(cur) > 0 {
+		chunks = append(chunks, cur)
+	}
+	if len(chunks) >= 2 && len(chunks[len(chunks)-1]) < 4 {
+		chunks[len(chunks)-2] = append(chunks[len(chunks)-2], chunks[len(chunks)-1]...)
+		chunks = chunks[:len(chunks)-1]
+	}
+	if len(chunks) < 2 {
+		return nil
+	}
+
+	seasons := make([]tmdbVirtualSeason, 0, len(chunks))
+	for i, ch := range chunks {
+		grouped := make([]tmdbGroupedEpisode, 0, len(ch))
+		for _, ep := range ch {
+			grouped = append(grouped, tmdbGroupedEpisode{
+				OrigSeason:  1,
+				OrigEpisode: ep.EpisodeNumber,
+				Name:        strings.TrimSpace(ep.Name),
+				Overview:    strings.TrimSpace(ep.Overview),
+			})
+		}
+		seasons = append(seasons, tmdbVirtualSeason{
+			SeasonNumber: i + 1,
+			Name:         fmt.Sprintf("Season %d", i+1),
+			Episodes:     grouped,
+		})
+	}
+	return seasons
+}
+
+func (c *CatalogEngine) fetchVirtualSeasonsByAirDateGap(ctx context.Context, cacheID, tmdbID string) []tmdbVirtualSeason {
+	endpoint := fmt.Sprintf("%s/tv/%s/season/1?api_key=%s", c.baseURL, url.PathEscape(tmdbID), c.getKey())
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var payload struct {
+		Episodes []tmdbAirDateEpisode `json:"episodes"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil
+	}
+	seasons := splitEpisodesByAirDateGap(payload.Episodes, 90)
+	if len(seasons) >= 2 {
+		c.episodeGroupCache.Store(cacheID, seasons)
+		return seasons
+	}
+	return nil
+}
+
 func (c *CatalogEngine) ensureVirtualSeasons(ctx context.Context, id, tmdbID string) []tmdbVirtualSeason {
 	if cached, ok := c.episodeGroupCache.Load(id); ok {
 		if list, valid := cached.([]tmdbVirtualSeason); valid {
@@ -180,12 +281,18 @@ func (c *CatalogEngine) ensureVirtualSeasons(ctx context.Context, id, tmdbID str
 		c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
 		return nil
 	}
-	groupID := c.pickBestEpisodeGroup(raw.EpisodeGroups.Results, raw.NumberOfEpisodes)
-	if groupID == "" {
-		c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
-		return nil
+	var seasons []tmdbVirtualSeason
+	if groupID := c.pickBestEpisodeGroup(raw.EpisodeGroups.Results, raw.NumberOfEpisodes); groupID != "" {
+		seasons = c.fetchVirtualSeasonsForGroup(ctx, id, groupID)
 	}
-	return c.fetchVirtualSeasonsForGroup(ctx, id, groupID)
+	if len(seasons) < 2 {
+		seasons = c.fetchVirtualSeasonsByAirDateGap(ctx, id, tmdbID)
+	}
+	if len(seasons) >= 2 {
+		return seasons
+	}
+	c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
+	return nil
 }
 
 func NewCatalogEngine(archiveProvider *video.ArchiveProvider, apiKeys []string) *CatalogEngine {
@@ -1164,35 +1271,35 @@ func (c *CatalogEngine) SearchWithOptions(ctx context.Context, query string, inc
 	// 1. Search verified archive films (only valid entries with poster)
 	if c.archiveProvider != nil {
 		for _, vf := range c.archiveProvider.GetAllFilms() {
-		if vf.Poster == "" {
-			continue
-		}
-		if !includeIntimate && IsIntimateContent(vf.Title, "", vf.Overview, false) {
-			continue
-		}
-		titleLower := strings.ToLower(vf.Title)
-		titleFuzzy := model.CleanForFuzzyMatch(vf.Title)
-		if strings.Contains(titleLower, lowerQ) || (fuzzyQ != "" && (titleFuzzy == fuzzyQ || strings.Contains(titleFuzzy, fuzzyQ))) {
-			id := fmt.Sprintf("tmdb-movie-%s", vf.TMDBID)
-			seen[id] = true
-			yr := vf.Year
-			if yr == "<nil>" || yr == "nil" {
-				yr = ""
+			if vf.Poster == "" {
+				continue
 			}
-			items = append(items, model.MediaItem{
-				ID:           id,
-				Title:        vf.Title,
-				Type:         model.MediaTypeMovie,
-				Poster:       vf.Poster,
-				Banner:       vf.Banner,
-				Year:         yr,
-				Rating:       vf.Rating,
-				RatingSource: "TMDB",
-				Quality:      "1080p HD",
-				Duration:     vf.Duration,
-				Overview:     vf.Overview,
-			})
-		}
+			if !includeIntimate && IsIntimateContent(vf.Title, "", vf.Overview, false) {
+				continue
+			}
+			titleLower := strings.ToLower(vf.Title)
+			titleFuzzy := model.CleanForFuzzyMatch(vf.Title)
+			if strings.Contains(titleLower, lowerQ) || (fuzzyQ != "" && (titleFuzzy == fuzzyQ || strings.Contains(titleFuzzy, fuzzyQ))) {
+				id := fmt.Sprintf("tmdb-movie-%s", vf.TMDBID)
+				seen[id] = true
+				yr := vf.Year
+				if yr == "<nil>" || yr == "nil" {
+					yr = ""
+				}
+				items = append(items, model.MediaItem{
+					ID:           id,
+					Title:        vf.Title,
+					Type:         model.MediaTypeMovie,
+					Poster:       vf.Poster,
+					Banner:       vf.Banner,
+					Year:         yr,
+					Rating:       vf.Rating,
+					RatingSource: "TMDB",
+					Quality:      "1080p HD",
+					Duration:     vf.Duration,
+					Overview:     vf.Overview,
+				})
+			}
 		}
 	}
 
@@ -1533,10 +1640,15 @@ func (c *CatalogEngine) GetDetails(ctx context.Context, id string) (*model.Media
 	numSeasons := detailsRaw.NumberOfSeasons
 	if mType == "tv" {
 		if numSeasons <= 1 && detailsRaw.NumberOfEpisodes >= 16 {
+			var vSeasons []tmdbVirtualSeason
 			if gID := c.pickBestEpisodeGroup(detailsRaw.EpisodeGroups.Results, detailsRaw.NumberOfEpisodes); gID != "" {
-				if vSeasons := c.fetchVirtualSeasonsForGroup(ctx, id, gID); len(vSeasons) >= 2 {
-					numSeasons = len(vSeasons)
-				}
+				vSeasons = c.fetchVirtualSeasonsForGroup(ctx, id, gID)
+			}
+			if len(vSeasons) < 2 {
+				vSeasons = c.fetchVirtualSeasonsByAirDateGap(ctx, id, tmdbID)
+			}
+			if len(vSeasons) >= 2 {
+				numSeasons = len(vSeasons)
 			} else {
 				c.episodeGroupCache.Store(id, []tmdbVirtualSeason{})
 			}

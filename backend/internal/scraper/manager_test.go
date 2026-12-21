@@ -1,4 +1,4 @@
-﻿package scraper
+package scraper
 
 import (
 	"fmt"
@@ -164,5 +164,27 @@ func TestRankSearchResults_Obsession2026AndAngProbinsyano(t *testing.T) {
 	})
 	if len(noYearObs) != 3 || noYearObs[0].ID != "tmdb-movie-1339713" {
 		t.Fatalf("expected Obsession (2026) top for 'The Obsession', got %+v", noYearObs)
+	}
+}
+
+func TestSuggestSearchCorrectionAndFallback(t *testing.T) {
+	noraItems := []MediaItem{{ID: "tmdb-tv-64710", Title: "Noragami"}}
+	if got := SuggestSearchCorrection("noragmi", noraItems); got != "Noragami" {
+		t.Fatalf("expected 'Noragami' for 'noragmi', got %q", got)
+	}
+	if got := SuggestSearchCorrection("Noragami", noraItems); got != "" {
+		t.Fatalf("expected empty did_you_mean on exact match, got %q", got)
+	}
+
+	apothItems := []MediaItem{{ID: "tmdb-tv-220542", Title: "The Apothecary Diaries"}}
+	if got := SuggestSearchCorrection("apothecary dairy", apothItems); got != "The Apothecary Diaries" {
+		t.Fatalf("expected 'The Apothecary Diaries' for 'apothecary dairy', got %q", got)
+	}
+	if got := SuggestSearchCorrection("The Apothecary", apothItems); got != "" {
+		t.Fatalf("expected empty did_you_mean on clean prefix, got %q", got)
+	}
+
+	if fb := FuzzyFallbackQueries("noragmi"); len(fb) == 0 {
+		t.Fatalf("expected fallback queries for typo 'noragmi'")
 	}
 }

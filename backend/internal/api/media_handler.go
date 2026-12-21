@@ -158,23 +158,35 @@ func (h *MediaHandler) Search(c *fiber.Ctx) error {
 
 	var items []scraper.MediaItem
 	var err error
-	if mgr, ok := h.scraper.(*scraper.Manager); ok {
-		if mediaType != "" || genre != "" || year != "" || sortBy != "" {
-			items, err = mgr.SearchFiltered(query, mediaType, genre, year, sortBy, includeIntimate)
-		} else {
-			items, err = mgr.SearchWithOptions(query, includeIntimate)
+	runSearch := func(q string) ([]scraper.MediaItem, error) {
+		if mgr, ok := h.scraper.(*scraper.Manager); ok {
+			if mediaType != "" || genre != "" || year != "" || sortBy != "" {
+				return mgr.SearchFiltered(q, mediaType, genre, year, sortBy, includeIntimate)
+			}
+			return mgr.SearchWithOptions(q, includeIntimate)
 		}
-	} else {
-		items, err = h.scraper.Search(query)
+		return h.scraper.Search(q)
 	}
+
+	items, err = runSearch(query)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
 		})
 	}
+	if len(items) == 0 {
+		for _, fb := range scraper.FuzzyFallbackQueries(query) {
+			if fbItems, fbErr := runSearch(fb); fbErr == nil && len(fbItems) > 0 {
+				items = fbItems
+				break
+			}
+		}
+	}
+	didYouMean := scraper.SuggestSearchCorrection(query, items)
 	return c.JSON(fiber.Map{
-		"query": query,
-		"items": items,
+		"query":        query,
+		"did_you_mean": didYouMean,
+		"items":        items,
 	})
 }
 

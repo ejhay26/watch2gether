@@ -32,8 +32,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
   String _selectedYear = 'All Years';
   String _selectedSort = 'popular';
   String _lastQuery = '';
+  String? _didYouMean;
 
-  static const _filters = ['All', 'Movies', 'TV Shows', 'Anime', 'Asian', 'AI Dramas'];
+  static const _filters = [
+    'All',
+    'Movies',
+    'TV Shows',
+    'Anime',
+    'Asian',
+    'AI Dramas',
+  ];
   static const _genres = [
     'All',
     'Zombie',
@@ -69,16 +77,18 @@ class _ExploreScreenState extends State<ExploreScreen> {
   ];
 
   bool get _hasAdvancedFilters =>
-      _selectedGenre != 'All' || _selectedYear != 'All Years' || _selectedSort != 'popular';
+      _selectedGenre != 'All' ||
+      _selectedYear != 'All Years' ||
+      _selectedSort != 'popular';
 
   String get _backendType => switch (_activeFilter) {
-        'Movies' => 'movie',
-        'TV Shows' => 'tv',
-        'Anime' => 'anime',
-        'Asian' => 'asian',
-        'AI Dramas' => 'ai_shorts',
-        _ => 'all',
-      };
+    'Movies' => 'movie',
+    'TV Shows' => 'tv',
+    'Anime' => 'anime',
+    'Asian' => 'asian',
+    'AI Dramas' => 'ai_shorts',
+    _ => 'all',
+  };
 
   @override
   void initState() {
@@ -135,7 +145,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
       ]);
       final merged = <MediaItem>[];
       final seen = <String>{};
-      final maxLen = lists.fold<int>(0, (prev, l) => l.length > prev ? l.length : prev);
+      final maxLen = lists.fold<int>(
+        0,
+        (prev, l) => l.length > prev ? l.length : prev,
+      );
       for (int i = 0; i < maxLen; i++) {
         for (final list in lists) {
           if (i < list.length) {
@@ -167,6 +180,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final q = _searchController.text.trim();
     if (q.isEmpty) {
       _lastQuery = '';
+      _didYouMean = null;
       await _applyExploreFilters();
       return;
     }
@@ -174,9 +188,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
     setState(() {
       _isLoading = true;
       _lastQuery = q;
+      _didYouMean = null;
     });
     try {
-      final items = await ApiService().search(
+      final res = await ApiService().searchDetailed(
         q,
         type: _backendType == 'all' ? null : _backendType,
         genre: _selectedGenre == 'All' ? null : _selectedGenre.toLowerCase(),
@@ -185,13 +200,27 @@ class _ExploreScreenState extends State<ExploreScreen> {
       );
       if (mounted) {
         setState(() {
-          _results = items;
+          _results = res.items;
+          _didYouMean = res.didYouMean;
           _isLoading = false;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _applySuggestedCorrectionWithoutReload() {
+    final suggestion = _didYouMean;
+    if (suggestion == null || suggestion.isEmpty) return;
+    setState(() {
+      _searchController.text = suggestion;
+      _searchController.selection = TextSelection.collapsed(
+        offset: suggestion.length,
+      );
+      _lastQuery = suggestion;
+      _didYouMean = null;
+    });
   }
 
   Future<void> _applyExploreFilters() async {
@@ -222,7 +251,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
         year: _selectedYear == 'All Years' ? '' : _selectedYear,
         sort: _selectedSort,
       );
-      if (items.isEmpty && _activeFilter == 'AI Dramas' && !_hasAdvancedFilters) {
+      if (items.isEmpty &&
+          _activeFilter == 'AI Dramas' &&
+          !_hasAdvancedFilters) {
         items = await ApiService().getDiscoverCategory('ai_short_series');
       }
       if (mounted) {
@@ -249,12 +280,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
             return AnimatedPressable(
               onTap: onTap,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: selected ? AppColors.accent : palette.surface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: selected ? AppColors.accentBright : palette.surfaceBorder,
+                    color: selected
+                        ? AppColors.accentBright
+                        : palette.surfaceBorder,
                   ),
                 ),
                 child: Text(
@@ -271,7 +307,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
 
           return SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -301,7 +339,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       },
                       child: const Text(
                         'Reset All',
-                        style: TextStyle(color: AppColors.accentBright, fontSize: 13),
+                        style: TextStyle(
+                          color: AppColors.accentBright,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ],
@@ -380,7 +421,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       backgroundColor: AppColors.accent,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     onPressed: () {
                       Navigator.of(ctx).pop();
@@ -388,7 +431,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     },
                     child: const Text(
                       'Apply Filters',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                 ),
@@ -401,10 +447,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   List<MediaItem> get _filteredResults {
-    if (_activeFilter == 'Asian' && _lastQuery.isEmpty && !_hasAdvancedFilters) {
+    if (_activeFilter == 'Asian' &&
+        _lastQuery.isEmpty &&
+        !_hasAdvancedFilters) {
       return _asianBrowseItems;
     }
-    if (_hasAdvancedFilters || _activeFilter == 'AI Dramas' || _activeFilter == 'Asian') {
+    if (_hasAdvancedFilters ||
+        _activeFilter == 'AI Dramas' ||
+        _activeFilter == 'Asian') {
       return _results;
     }
     if (_activeFilter == 'Movies') {
@@ -415,9 +465,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
     }
     if (_activeFilter == 'Anime') {
       return _results
-          .where((e) =>
-              e.id.startsWith('anime-') ||
-              (e.genres ?? []).any((g) => g.toLowerCase().contains('anime')))
+          .where(
+            (e) =>
+                e.id.startsWith('anime-') ||
+                (e.genres ?? []).any((g) => g.toLowerCase().contains('anime')),
+          )
           .toList();
     }
     return _results;
@@ -442,10 +494,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
         filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
         child: Container(
           decoration: BoxDecoration(
-            color: palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF),
+            color: palette.isDark
+                ? const Color(0x9E160B1E)
+                : const Color(0xB8FFFFFF),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: palette.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.85),
+              color: palette.isDark
+                  ? Colors.white.withValues(alpha: 0.16)
+                  : Colors.white.withValues(alpha: 0.85),
             ),
           ),
           child: TextField(
@@ -459,10 +515,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
               hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
-                      icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: palette.iconMuted,
+                        size: 18,
+                      ),
                       onPressed: () {
                         _searchController.clear();
                         _lastQuery = '';
+                        _didYouMean = null;
                         setState(() {});
                         _applyExploreFilters();
                       },
@@ -472,7 +533,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               filled: false,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 13,
+              ),
             ),
             onChanged: (_) => setState(() {}),
           ),
@@ -497,10 +561,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
           hintStyle: TextStyle(color: palette.textMuted, fontSize: 14),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
-                  icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 18),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: palette.iconMuted,
+                    size: 18,
+                  ),
                   onPressed: () {
                     _searchController.clear();
                     _lastQuery = '';
+                    _didYouMean = null;
                     setState(() {});
                     _applyExploreFilters();
                   },
@@ -510,7 +579,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
           filled: false,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 13,
+          ),
         ),
         onChanged: (_) => setState(() {}),
       ),
@@ -520,9 +592,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.72 : 1.0),
+        color: AppColors.accent.withValues(
+          alpha: (isGlass || isFrosted) ? 0.72 : 1.0,
+        ),
         borderRadius: BorderRadius.circular(16),
-        border: isFrosted ? Border.all(color: Colors.white.withValues(alpha: 0.20)) : null,
+        border: isFrosted
+            ? Border.all(color: Colors.white.withValues(alpha: 0.20))
+            : null,
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,
@@ -531,7 +607,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
           SizedBox(width: 6),
           Text(
             'Search',
-            style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
       ),
@@ -568,14 +648,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         child: searchSubmitContent,
                       )
                     : (isFrosted
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 16.0, sigmaY: 16.0),
-                              child: searchSubmitContent,
-                            ),
-                          )
-                        : searchSubmitContent),
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: 16.0,
+                                  sigmaY: 16.0,
+                                ),
+                                child: searchSubmitContent,
+                              ),
+                            )
+                          : searchSubmitContent),
               ),
             ],
           ),
@@ -593,17 +676,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 final filterBtnInner = AnimatedContainer(
                   duration: AppMotion.fast,
                   curve: AppMotion.easeOut,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: active
-                        ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
+                        ? AppColors.accent.withValues(
+                            alpha: (isGlass || isFrosted) ? 0.78 : 1.0,
+                          )
                         : (isGlass
-                            ? Colors.transparent
-                            : (isFrosted
-                                ? (palette.isDark
-                                    ? Colors.white.withValues(alpha: 0.10)
-                                    : Colors.white.withValues(alpha: 0.56))
-                                : palette.surface)),
+                              ? Colors.transparent
+                              : (isFrosted
+                                    ? (palette.isDark
+                                          ? Colors.white.withValues(alpha: 0.10)
+                                          : Colors.white.withValues(
+                                              alpha: 0.56,
+                                            ))
+                                    : palette.surface)),
                     borderRadius: BorderRadius.circular(AppRadii.pill),
                     border: isGlass
                         ? null
@@ -611,8 +701,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             color: active
                                 ? AppColors.accentBright.withValues(alpha: 0.75)
                                 : (isFrosted
-                                    ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
-                                    : palette.surfaceBorder),
+                                      ? Colors.white.withValues(
+                                          alpha: palette.isDark ? 0.20 : 0.78,
+                                        )
+                                      : palette.surfaceBorder),
                           ),
                   ),
                   child: Row(
@@ -628,7 +720,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         active ? 'Filters • Active' : 'Filters',
                         style: TextStyle(
                           color: active ? Colors.white : palette.textPrimary,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                           fontSize: 12.5,
                           shadows: ((isGlass || isFrosted) && palette.isDark)
                               ? AppColors.frostedTextShadows
@@ -648,14 +742,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           child: filterBtnInner,
                         )
                       : (isFrosted
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(AppRadii.pill),
-                              child: BackdropFilter(
-                                filter: ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
-                                child: filterBtnInner,
-                              ),
-                            )
-                          : filterBtnInner),
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.pill,
+                                ),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: 14.0,
+                                    sigmaY: 14.0,
+                                  ),
+                                  child: filterBtnInner,
+                                ),
+                              )
+                            : filterBtnInner),
                 );
               }
 
@@ -664,17 +763,22 @@ class _ExploreScreenState extends State<ExploreScreen> {
               final pillInner = AnimatedContainer(
                 duration: AppMotion.fast,
                 curve: AppMotion.easeOut,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: selected
-                      ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
+                      ? AppColors.accent.withValues(
+                          alpha: (isGlass || isFrosted) ? 0.78 : 1.0,
+                        )
                       : (isGlass
-                          ? Colors.transparent
-                          : (isFrosted
-                              ? (palette.isDark
-                                  ? Colors.white.withValues(alpha: 0.10)
-                                  : Colors.white.withValues(alpha: 0.56))
-                              : palette.surface)),
+                            ? Colors.transparent
+                            : (isFrosted
+                                  ? (palette.isDark
+                                        ? Colors.white.withValues(alpha: 0.10)
+                                        : Colors.white.withValues(alpha: 0.56))
+                                  : palette.surface)),
                   borderRadius: BorderRadius.circular(AppRadii.pill),
                   border: isGlass
                       ? null
@@ -682,8 +786,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           color: selected
                               ? AppColors.accentBright.withValues(alpha: 0.75)
                               : (isFrosted
-                                  ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
-                                  : palette.surfaceBorder),
+                                    ? Colors.white.withValues(
+                                        alpha: palette.isDark ? 0.20 : 0.78,
+                                      )
+                                    : palette.surfaceBorder),
                         ),
                 ),
                 alignment: Alignment.center,
@@ -693,7 +799,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     color: selected ? Colors.white : palette.textPrimary,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     fontSize: 12.5,
-                    shadows: ((isGlass || isFrosted) && palette.isDark) ? AppColors.frostedTextShadows : null,
+                    shadows: ((isGlass || isFrosted) && palette.isDark)
+                        ? AppColors.frostedTextShadows
+                        : null,
                   ),
                 ),
               );
@@ -710,39 +818,106 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         child: pillInner,
                       )
                     : (isFrosted
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 14.0, sigmaY: 14.0),
-                              child: pillInner,
-                            ),
-                          )
-                        : pillInner),
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.pill,
+                              ),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: 14.0,
+                                  sigmaY: 14.0,
+                                ),
+                                child: pillInner,
+                              ),
+                            )
+                          : pillInner),
               );
             },
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-          child: Text(
-            [
-              _lastQuery.isEmpty
-                  ? (_activeFilter == 'All' ? 'Explore Popular' : 'Explore $_activeFilter')
-                  : 'Results for "$_lastQuery"',
-              if (_selectedGenre != 'All') _selectedGenre,
-              if (_selectedYear != 'All Years') _selectedYear,
-              if (_selectedSort != 'popular')
-                _selectedSort == 'top_rated' ? 'Top Rated' : 'Newest',
-            ].join(' • '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              shadows: palette.isDark ? AppColors.frostedTextShadows : null,
-            ),
-          ),
+          child:
+              (_didYouMean != null &&
+                  _didYouMean!.isNotEmpty &&
+                  _lastQuery.isNotEmpty)
+              ? Text.rich(
+                  TextSpan(
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      shadows: palette.isDark
+                          ? AppColors.frostedTextShadows
+                          : null,
+                    ),
+                    children: [
+                      TextSpan(
+                        text:
+                            'Search result found for "$_lastQuery", did you mean ',
+                      ),
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.baseline,
+                        baseline: TextBaseline.alphabetic,
+                        child: GestureDetector(
+                          onTap: _applySuggestedCorrectionWithoutReload,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Text(
+                              _didYouMean!,
+                              style: TextStyle(
+                                color: AppColors.accentBright,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                decoration: TextDecoration.underline,
+                                decorationColor: AppColors.accentBright,
+                                shadows: palette.isDark
+                                    ? AppColors.frostedTextShadows
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const TextSpan(text: '?'),
+                      if (_selectedGenre != 'All')
+                        TextSpan(text: ' • $_selectedGenre'),
+                      if (_selectedYear != 'All Years')
+                        TextSpan(text: ' • $_selectedYear'),
+                      if (_selectedSort != 'popular')
+                        TextSpan(
+                          text: _selectedSort == 'top_rated'
+                              ? ' • Top Rated'
+                              : ' • Newest',
+                        ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : Text(
+                  [
+                    _lastQuery.isEmpty
+                        ? (_activeFilter == 'All'
+                              ? 'Explore Popular'
+                              : 'Explore $_activeFilter')
+                        : 'Results for "$_lastQuery"',
+                    if (_selectedGenre != 'All') _selectedGenre,
+                    if (_selectedYear != 'All Years') _selectedYear,
+                    if (_selectedSort != 'popular')
+                      _selectedSort == 'top_rated' ? 'Top Rated' : 'Newest',
+                  ].join(' • '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    shadows: palette.isDark
+                        ? AppColors.frostedTextShadows
+                        : null,
+                  ),
+                ),
         ),
       ],
     );
@@ -759,134 +934,166 @@ class _ExploreScreenState extends State<ExploreScreen> {
               child: _isLoading
                   ? ExploreGridSkeleton(
                       crossAxisCount: crossAxisCount,
-                      padding: EdgeInsets.fromLTRB(16, headerClearance + 4, 16, 110),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        headerClearance + 4,
+                        16,
+                        110,
+                      ),
                     )
                   : items.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: EdgeInsets.only(top: headerClearance),
-                            child: Text(
-                              'No titles found.',
-                              style: TextStyle(color: palette.textMuted, fontSize: 14),
+                  ? Center(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: headerClearance),
+                        child: Text(
+                          'No titles found.',
+                          style: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    )
+                  : GridView.builder(
+                      controller: _scrollController,
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        headerClearance + 4,
+                        16,
+                        110,
+                      ),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        childAspectRatio: 0.67,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 12,
+                      ),
+                      itemCount: items.length,
+                      itemBuilder: (ctx, idx) {
+                        final item = items[idx];
+                        final ageBadge = buildAgeRatingBadge(item.ageRating);
+                        return GestureDetector(
+                          onTap: () => MediaOverviewModal.show(context, item),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(AppRadii.md),
                             ),
-                          ),
-                        )
-                      : GridView.builder(
-                          controller: _scrollController,
-                          padding: EdgeInsets.fromLTRB(16, headerClearance + 4, 16, 110),
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: crossAxisCount,
-                            childAspectRatio: 0.67,
-                            crossAxisSpacing: 10,
-                            mainAxisSpacing: 12,
-                          ),
-                          itemCount: items.length,
-                          itemBuilder: (ctx, idx) {
-                            final item = items[idx];
-                            final ageBadge = buildAgeRatingBadge(item.ageRating);
-                            return GestureDetector(
-                              onTap: () => MediaOverviewModal.show(context, item),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: AppColors.surface,
-                                  borderRadius: BorderRadius.circular(AppRadii.md),
-                                ),
-                                foregroundDecoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(AppRadii.md),
-                                  border: Border.all(color: palette.surfaceBorder),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (item.poster.isNotEmpty)
-                                        Image.network(
-                                          item.poster,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => const Center(
-                                            child: Icon(Icons.movie_rounded, color: Colors.white24, size: 32),
+                            foregroundDecoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(AppRadii.md),
+                              border: Border.all(color: palette.surfaceBorder),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (item.poster.isNotEmpty)
+                                  Image.network(
+                                    item.poster,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Center(
+                                      child: Icon(
+                                        Icons.movie_rounded,
+                                        color: Colors.white24,
+                                        size: 32,
+                                      ),
+                                    ),
+                                  ),
+                                if (ageBadge != null)
+                                  Positioned(top: 6, right: 6, child: ageBadge),
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      22,
+                                      8,
+                                      8,
+                                    ),
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.transparent,
+                                          Colors.black87,
+                                        ],
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          item.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                      if (ageBadge != null)
-                                        Positioned(
-                                          top: 6,
-                                          right: 6,
-                                          child: ageBadge,
-                                        ),
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 0,
-                                        child: Container(
-                                          padding: const EdgeInsets.fromLTRB(8, 22, 8, 8),
-                                          decoration: const BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [Colors.transparent, Colors.black87],
+                                        const SizedBox(height: 3),
+                                        Row(
+                                          children: [
+                                            Text(
+                                              (item.year != null &&
+                                                      item.year!
+                                                          .trim()
+                                                          .isNotEmpty)
+                                                  ? item.year!.trim()
+                                                  : 'TBA',
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                             ),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '• ${item.id.startsWith('dm-') ? 'AI Drama' : (item.type == 'tv' ? 'Series' : 'Movie')}',
+                                              style: const TextStyle(
+                                                color: AppColors.accentBright,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            if (item.rating != null &&
+                                                item.rating!
+                                                    .trim()
+                                                    .isNotEmpty) ...[
+                                              const Spacer(),
+                                              const Icon(
+                                                Icons.star_rounded,
+                                                color: AppColors.ratingAmber,
+                                                size: 11,
+                                              ),
+                                              const SizedBox(width: 2),
                                               Text(
-                                                item.title,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
+                                                item.rating!,
                                                 style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.ratingAmber,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
-                                              const SizedBox(height: 3),
-                                              Row(
-                                                children: [
-                                                  Text(
-                                                    (item.year != null && item.year!.trim().isNotEmpty)
-                                                        ? item.year!.trim()
-                                                        : 'TBA',
-                                                    style: const TextStyle(
-                                                      color: Colors.white70,
-                                                      fontSize: 10,
-                                                      fontWeight: FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Text(
-                                                    '• ${item.id.startsWith('dm-') ? 'AI Drama' : (item.type == 'tv' ? 'Series' : 'Movie')}',
-                                                    style: const TextStyle(
-                                                      color: AppColors.accentBright,
-                                                      fontSize: 10,
-                                                      fontWeight: FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                  if (item.rating != null && item.rating!.trim().isNotEmpty) ...[
-                                                    const Spacer(),
-                                                    const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 11),
-                                                    const SizedBox(width: 2),
-                                                    Text(
-                                                      item.rating!,
-                                                      style: const TextStyle(
-                                                        color: AppColors.ratingAmber,
-                                                        fontSize: 10,
-                                                        fontWeight: FontWeight.w700,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
                                             ],
-                                          ),
+                                          ],
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              );
-                            },
-                        ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ),
 
@@ -895,7 +1102,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
             top: topPad,
             left: 0,
             right: 0,
-            child: isGlass ? LiquidGlassBatch(child: floatingHeaderRow) : floatingHeaderRow,
+            child: isGlass
+                ? LiquidGlassBatch(child: floatingHeaderRow)
+                : floatingHeaderRow,
           ),
 
           Positioned(

@@ -32,27 +32,36 @@ func NewDailymotionShortProvider() *DailymotionShortProvider {
 }
 
 type dmVideoRow struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Thumbnail   string `json:"thumbnail_720_url"`
-	Duration    int    `json:"duration"`
-	CreatedTime int64  `json:"created_time"`
-	OwnerName   string `json:"owner.screenname"`
-	Channel     string `json:"channel"`
+	ID          string          `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Thumbnail   string          `json:"thumbnail_720_url"`
+	Duration    int             `json:"duration"`
+	CreatedTime int64           `json:"created_time"`
+	OwnerName   string          `json:"owner.screenname"`
+	Channel     string          `json:"channel"`
+	AllowEmbed  bool            `json:"allow_embed"`
+	AccessError json.RawMessage `json:"access_error"`
+}
+
+func hasDMAccessError(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return len(s) > 0 && s != "null" && s != "false" && s != "{}"
 }
 
 var aiShortQueries = []string{
-	"AI drama reborn full",
-	"AI drama superhero full",
-	"AI drama billionaire full",
+	"AI drama reborn",
 	"Short AI Drama",
-	"AI drama werewolf full",
-	"AI drama family full",
-	"Full AI Drama",
-	"AI generated drama full",
-	"AI micro drama",
-	"AI animation story drama",
+	"AI animation story",
+	"AI generated story",
+	"AI short film 3D",
+	"AI drama superhero",
+	"AI drama billionaire",
+	"AI animal story full",
+	"AI cat story drama",
+	"AI fruit story",
+	"AI cartoon drama",
+	"AI drama werewolf",
 }
 
 var blockedDMChannels = map[string]bool{
@@ -63,7 +72,6 @@ var blockedDMChannels = map[string]bool{
 	"travel":     true,
 	"videogames": true,
 	"music":      true,
-	"animals":    true,
 	"school":     true,
 	"webcam":     true,
 }
@@ -153,8 +161,11 @@ func normalizeDramaTitleKey(title string) string {
 	return strings.TrimSpace(reDMNonAlnum.ReplaceAllString(strings.ToLower(title), " "))
 }
 
-func isValidDramaRow(r dmVideoRow, minDurSec, maxDurSec int) bool {
+func isValidDramaRow(r dmVideoRow, minDurSec, maxDurSec int, requireAI bool) bool {
 	if strings.TrimSpace(r.ID) == "" || strings.TrimSpace(r.Title) == "" {
+		return false
+	}
+	if !r.AllowEmbed || hasDMAccessError(r.AccessError) {
 		return false
 	}
 	if r.Duration < minDurSec || r.Duration > maxDurSec {
@@ -170,18 +181,22 @@ func isValidDramaRow(r dmVideoRow, minDurSec, maxDurSec int) bool {
 			return false
 		}
 	}
-	// Require explicit AI indicator in title or description so live-action spam does not leak in.
-	if !reDMWordAI.MatchString(r.Title) && !reDMWordAI.MatchString(r.Description) {
+	// Require explicit AI indicator in title or description when discovering/searching AI dramas.
+	if requireAI && !reDMWordAI.MatchString(r.Title) && !reDMWordAI.MatchString(r.Description) {
 		return false
 	}
 	return cleanDramaTitle(r.Title) != ""
 }
 
 func filterAndDedupeDramaRows(rows []dmVideoRow, minDurSec, maxDurSec int) []dmVideoRow {
+	return filterAndDedupeDramaRowsWithOptions(rows, minDurSec, maxDurSec, true)
+}
+
+func filterAndDedupeDramaRowsWithOptions(rows []dmVideoRow, minDurSec, maxDurSec int, requireAI bool) []dmVideoRow {
 	seen := make(map[string]bool, len(rows))
 	out := make([]dmVideoRow, 0, len(rows))
 	for _, r := range rows {
-		if !isValidDramaRow(r, minDurSec, maxDurSec) {
+		if !isValidDramaRow(r, minDurSec, maxDurSec, requireAI) {
 			continue
 		}
 		cleaned := cleanDramaTitle(r.Title)
@@ -246,6 +261,10 @@ func (p *DailymotionShortProvider) rowToMediaItem(r dmVideoRow) model.MediaItem 
 
 // Search searches public Dailymotion AI vertical dramas & full micro-drama compilations.
 func (p *DailymotionShortProvider) Search(ctx context.Context, query string, limit int) ([]model.MediaItem, error) {
+	return p.searchInternal(ctx, query, limit, true)
+}
+
+func (p *DailymotionShortProvider) searchInternal(ctx context.Context, query string, limit int, requireAI bool) ([]model.MediaItem, error) {
 	if limit <= 0 {
 		limit = 16
 	}
@@ -253,10 +272,14 @@ func (p *DailymotionShortProvider) Search(ctx context.Context, query string, lim
 	if qTrim == "" {
 		qTrim = "dramabox full english"
 	}
+	fetchLimit := limit * 3
+	if fetchLimit > 60 {
+		fetchLimit = 60
+	}
 	endpoint := fmt.Sprintf(
-		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel&limit=%d&sort=relevance",
+		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel,allow_embed,access_error&flags=no_live&limit=%d&sort=relevance",
 		url.QueryEscape(qTrim),
-		limit*2,
+		fetchLimit,
 	)
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
@@ -280,7 +303,7 @@ func (p *DailymotionShortProvider) Search(ctx context.Context, query string, lim
 		return nil, err
 	}
 
-	valid := filterAndDedupeDramaRows(payload.List, 120, 10800)
+	valid := filterAndDedupeDramaRowsWithOptions(payload.List, 60, 10800, requireAI)
 	out := make([]model.MediaItem, 0, len(valid))
 	for _, r := range valid {
 		out = append(out, p.rowToMediaItem(r))
@@ -306,7 +329,7 @@ func (p *DailymotionShortProvider) GetDiscoverShorts(ctx context.Context, page i
 	q := aiShortQueries[(page-1)%len(aiShortQueries)]
 	apiPage := ((page - 1) / len(aiShortQueries)) + 1
 	endpoint := fmt.Sprintf(
-		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel&limit=28&page=%d&sort=relevance",
+		"https://api.dailymotion.com/videos?search=%s&fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel,allow_embed,access_error&flags=no_live&limit=45&page=%d&sort=relevance",
 		url.QueryEscape(q),
 		apiPage,
 	)
@@ -332,7 +355,7 @@ func (p *DailymotionShortProvider) GetDiscoverShorts(ctx context.Context, page i
 		return nil, err
 	}
 
-	valid := filterAndDedupeDramaRows(payload.List, 120, 10800)
+	valid := filterAndDedupeDramaRowsWithOptions(payload.List, 60, 10800, true)
 	out := make([]model.MediaItem, 0, len(valid))
 	for _, r := range valid {
 		out = append(out, p.rowToMediaItem(r))
@@ -369,7 +392,7 @@ func (p *DailymotionShortProvider) GetDetails(ctx context.Context, rawID string)
 	}
 	if row.ID == "" {
 		endpoint := fmt.Sprintf(
-			"https://api.dailymotion.com/video/%s?fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel",
+			"https://api.dailymotion.com/video/%s?fields=id,title,description,thumbnail_720_url,duration,created_time,owner.screenname,channel,allow_embed,access_error",
 			url.PathEscape(vid),
 		)
 		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
@@ -426,9 +449,9 @@ func (p *DailymotionShortProvider) GetServers(episodeID string) []model.Server {
 	}
 }
 
-	// GetStream fetches live player metadata for `dm-<id>` and resolves adaptive `.m3u8` + captions.
-	// Retries once on HTTP 5xx and falls back to an alternate Dailymotion upload matching the cached title.
-	func (p *DailymotionShortProvider) fetchMetadataStream(ctx context.Context, vid string) (*model.StreamResult, int, error) {
+// GetStream fetches live player metadata for `dm-<id>` and resolves adaptive `.m3u8` + captions.
+// Retries once on HTTP 5xx and falls back to an alternate Dailymotion upload matching the cached title.
+func (p *DailymotionShortProvider) fetchMetadataStream(ctx context.Context, vid string) (*model.StreamResult, int, error) {
 	endpoints := []string{
 		fmt.Sprintf("https://www.dailymotion.com/player/metadata/video/%s", url.PathEscape(vid)),
 		fmt.Sprintf("https://www.dailymotion.com/player/metadata/video/%s?embedder=https://www.dailymotion.com&integration=inline", url.PathEscape(vid)),
@@ -558,7 +581,7 @@ func (p *DailymotionShortProvider) GetStream(ctx context.Context, serverID strin
 			}
 		}
 		if cachedTitle != "" {
-			if alts, sErr := p.Search(ctx, cachedTitle, 6); sErr == nil {
+			if alts, sErr := p.searchInternal(ctx, cachedTitle, 8, false); sErr == nil {
 				for _, alt := range alts {
 					altVid := extractDailymotionVideoID(alt.ID)
 					if altVid == "" || altVid == vid {
