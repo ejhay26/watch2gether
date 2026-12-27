@@ -4,10 +4,10 @@ enum UiSurfaceStyle {
   liquidGlass;
 
   String get storageValue => switch (this) {
-        UiSurfaceStyle.solid => 'solid',
-        UiSurfaceStyle.frosted => 'frosted',
-        UiSurfaceStyle.liquidGlass => 'liquid_glass',
-      };
+    UiSurfaceStyle.solid => 'solid',
+    UiSurfaceStyle.frosted => 'frosted',
+    UiSurfaceStyle.liquidGlass => 'liquid_glass',
+  };
 
   static UiSurfaceStyle fromStorage(String? raw, {bool fallbackGlass = true}) {
     switch (raw) {
@@ -58,6 +58,8 @@ class UserSettingsModel {
   final bool showIntimateContent;
   final bool ambientMode;
   final bool preferOfflineDownloads;
+  final bool autoSkipIntro;
+  final bool autoSkipOutro;
 
   const UserSettingsModel({
     this.liquidGlass = true,
@@ -94,6 +96,8 @@ class UserSettingsModel {
     this.showIntimateContent = false,
     this.ambientMode = true,
     this.preferOfflineDownloads = true,
+    this.autoSkipIntro = false,
+    this.autoSkipOutro = false,
   });
 
   factory UserSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -104,7 +108,8 @@ class UserSettingsModel {
     );
     final rawBandCount = (json['eq_band_count'] as num?)?.toInt() ?? 10;
     final bandCount = rawBandCount == 15 ? 15 : 10;
-    final rawBands = (json['eq_band_gains'] as List<dynamic>?)
+    final rawBands =
+        (json['eq_band_gains'] as List<dynamic>?)
             ?.map((e) => ((e as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0))
             .toList() ??
         List<double>.filled(bandCount, 0.0);
@@ -116,33 +121,70 @@ class UserSettingsModel {
       subtitlesEnabled: json['subtitles_enabled'] as bool? ?? true,
       defaultQuality: json['default_quality'] as String? ?? 'Auto',
       seekDurationSeconds: json['seek_duration_seconds'] as int? ?? 10,
-      autoHideControlsSeconds: (json['auto_hide_controls_seconds'] as num?)?.toDouble() ?? 3.5,
+      autoHideControlsSeconds:
+          (json['auto_hide_controls_seconds'] as num?)?.toDouble() ?? 3.5,
       autoPlayNextEpisode: json['auto_play_next_episode'] as bool? ?? true,
-      subtitleFontSize: (json['subtitle_font_size'] as num?)?.toDouble() ?? 30.0,
+      subtitleFontSize:
+          (json['subtitle_font_size'] as num?)?.toDouble() ?? 30.0,
       subtitleTextColor: json['subtitle_text_color'] as int? ?? 0xFFFFFFFF,
-      subtitleBackgroundOpacity: (json['subtitle_background_opacity'] as num?)?.toDouble() ?? 0.5,
-      subtitleBottomPadding: (json['subtitle_bottom_padding'] as num?)?.toDouble() ?? 24.0,
-      subtitleDelaySeconds: (json['subtitle_delay_seconds'] as num?)?.toDouble() ?? 0.0,
+      subtitleBackgroundOpacity:
+          (json['subtitle_background_opacity'] as num?)?.toDouble() ?? 0.5,
+      subtitleBottomPadding:
+          (json['subtitle_bottom_padding'] as num?)?.toDouble() ?? 24.0,
+      subtitleDelaySeconds:
+          (json['subtitle_delay_seconds'] as num?)?.toDouble() ?? 0.0,
       autoPipEnabled: json['auto_pip_enabled'] as bool? ?? true,
       darkMode: json['dark_mode'] as bool? ?? true,
-      liquidGlassBlur: (json['liquid_glass_blur'] as num?)?.toDouble().clamp(0.0, 10.0) ?? 2.2,
-      liquidGlassDepth: (json['liquid_glass_depth'] as num?)?.toDouble().clamp(1.0, 1.5) ?? 1.26,
-      liquidGlassDispersion: (json['liquid_glass_dispersion'] as num?)?.toDouble().clamp(0.0, 8.0) ?? 2.4,
-      liquidGlassMagnification: (json['liquid_glass_magnification'] as num?)?.toDouble().clamp(1.0, 1.15) ?? 1.04,
+      liquidGlassBlur:
+          (json['liquid_glass_blur'] as num?)?.toDouble().clamp(0.0, 10.0) ??
+          2.2,
+      liquidGlassDepth:
+          (json['liquid_glass_depth'] as num?)?.toDouble().clamp(1.0, 1.5) ??
+          1.26,
+      liquidGlassDispersion:
+          (json['liquid_glass_dispersion'] as num?)?.toDouble().clamp(
+            0.0,
+            8.0,
+          ) ??
+          2.4,
+      liquidGlassMagnification:
+          (json['liquid_glass_magnification'] as num?)?.toDouble().clamp(
+            1.0,
+            1.15,
+          ) ??
+          1.04,
       alwaysOnTopMiniPlayer: json['always_on_top_mini_player'] as bool? ?? true,
-      volumeBoostPercent: ((json['volume_boost_percent'] as num?)?.toInt() ?? 100).clamp(100, 250),
+      volumeBoostPercent:
+          ((json['volume_boost_percent'] as num?)?.toInt() ?? 100).clamp(
+            100,
+            250,
+          ),
       eqEnabled: json['eq_enabled'] as bool? ?? false,
       eqBandCount: bandCount,
       eqPreset: (json['eq_preset'] as String?) ?? 'Flat',
-      eqBandGains: rawBands.length == bandCount ? rawBands : List<double>.filled(bandCount, 0.0),
-      bassGainDb: ((json['bass_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
-      midGainDb: ((json['mid_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
-      trebleGainDb: ((json['treble_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(-12.0, 12.0),
+      eqBandGains: rawBands.length == bandCount
+          ? rawBands
+          : List<double>.filled(bandCount, 0.0),
+      bassGainDb: ((json['bass_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(
+        -12.0,
+        12.0,
+      ),
+      midGainDb: ((json['mid_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(
+        -12.0,
+        12.0,
+      ),
+      trebleGainDb: ((json['treble_gain_db'] as num?)?.toDouble() ?? 0.0).clamp(
+        -12.0,
+        12.0,
+      ),
       surroundMode: (json['surround_mode'] as String?) ?? 'off',
-      surroundStrength: ((json['surround_strength'] as num?)?.toDouble() ?? 0.5).clamp(0.0, 1.0),
+      surroundStrength: ((json['surround_strength'] as num?)?.toDouble() ?? 0.5)
+          .clamp(0.0, 1.0),
       showIntimateContent: json['show_intimate_content'] as bool? ?? false,
       ambientMode: json['ambient_mode'] as bool? ?? true,
       preferOfflineDownloads: json['prefer_offline_downloads'] as bool? ?? true,
+      autoSkipIntro: json['auto_skip_intro'] as bool? ?? false,
+      autoSkipOutro: json['auto_skip_outro'] as bool? ?? false,
     );
   }
 
@@ -182,6 +224,8 @@ class UserSettingsModel {
       'show_intimate_content': showIntimateContent,
       'ambient_mode': ambientMode,
       'prefer_offline_downloads': preferOfflineDownloads,
+      'auto_skip_intro': autoSkipIntro,
+      'auto_skip_outro': autoSkipOutro,
     };
   }
 
@@ -220,8 +264,11 @@ class UserSettingsModel {
     bool? showIntimateContent,
     bool? ambientMode,
     bool? preferOfflineDownloads,
+    bool? autoSkipIntro,
+    bool? autoSkipOutro,
   }) {
-    final nextStyle = surfaceStyle ??
+    final nextStyle =
+        surfaceStyle ??
         (liquidGlass != null
             ? (liquidGlass ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid)
             : this.surfaceStyle);
@@ -234,21 +281,39 @@ class UserSettingsModel {
       subtitlesEnabled: subtitlesEnabled ?? this.subtitlesEnabled,
       defaultQuality: defaultQuality ?? this.defaultQuality,
       seekDurationSeconds: seekDurationSeconds ?? this.seekDurationSeconds,
-      autoHideControlsSeconds: autoHideControlsSeconds ?? this.autoHideControlsSeconds,
+      autoHideControlsSeconds:
+          autoHideControlsSeconds ?? this.autoHideControlsSeconds,
       autoPlayNextEpisode: autoPlayNextEpisode ?? this.autoPlayNextEpisode,
       subtitleFontSize: subtitleFontSize ?? this.subtitleFontSize,
       subtitleTextColor: subtitleTextColor ?? this.subtitleTextColor,
-      subtitleBackgroundOpacity: subtitleBackgroundOpacity ?? this.subtitleBackgroundOpacity,
-      subtitleBottomPadding: subtitleBottomPadding ?? this.subtitleBottomPadding,
+      subtitleBackgroundOpacity:
+          subtitleBackgroundOpacity ?? this.subtitleBackgroundOpacity,
+      subtitleBottomPadding:
+          subtitleBottomPadding ?? this.subtitleBottomPadding,
       subtitleDelaySeconds: subtitleDelaySeconds ?? this.subtitleDelaySeconds,
       autoPipEnabled: autoPipEnabled ?? this.autoPipEnabled,
       darkMode: darkMode ?? this.darkMode,
-      liquidGlassBlur: (liquidGlassBlur ?? this.liquidGlassBlur).clamp(0.0, 10.0),
-      liquidGlassDepth: (liquidGlassDepth ?? this.liquidGlassDepth).clamp(1.0, 1.5),
-      liquidGlassDispersion: (liquidGlassDispersion ?? this.liquidGlassDispersion).clamp(0.0, 8.0),
-      liquidGlassMagnification: (liquidGlassMagnification ?? this.liquidGlassMagnification).clamp(1.0, 1.15),
-      alwaysOnTopMiniPlayer: alwaysOnTopMiniPlayer ?? this.alwaysOnTopMiniPlayer,
-      volumeBoostPercent: (volumeBoostPercent ?? this.volumeBoostPercent).clamp(100, 250),
+      liquidGlassBlur: (liquidGlassBlur ?? this.liquidGlassBlur).clamp(
+        0.0,
+        10.0,
+      ),
+      liquidGlassDepth: (liquidGlassDepth ?? this.liquidGlassDepth).clamp(
+        1.0,
+        1.5,
+      ),
+      liquidGlassDispersion:
+          (liquidGlassDispersion ?? this.liquidGlassDispersion).clamp(0.0, 8.0),
+      liquidGlassMagnification:
+          (liquidGlassMagnification ?? this.liquidGlassMagnification).clamp(
+            1.0,
+            1.15,
+          ),
+      alwaysOnTopMiniPlayer:
+          alwaysOnTopMiniPlayer ?? this.alwaysOnTopMiniPlayer,
+      volumeBoostPercent: (volumeBoostPercent ?? this.volumeBoostPercent).clamp(
+        100,
+        250,
+      ),
       eqEnabled: eqEnabled ?? this.eqEnabled,
       eqBandCount: nextBands,
       eqPreset: eqPreset ?? this.eqPreset,
@@ -257,10 +322,16 @@ class UserSettingsModel {
       midGainDb: (midGainDb ?? this.midGainDb).clamp(-12.0, 12.0),
       trebleGainDb: (trebleGainDb ?? this.trebleGainDb).clamp(-12.0, 12.0),
       surroundMode: surroundMode ?? this.surroundMode,
-      surroundStrength: (surroundStrength ?? this.surroundStrength).clamp(0.0, 1.0),
+      surroundStrength: (surroundStrength ?? this.surroundStrength).clamp(
+        0.0,
+        1.0,
+      ),
       showIntimateContent: showIntimateContent ?? this.showIntimateContent,
       ambientMode: ambientMode ?? this.ambientMode,
-      preferOfflineDownloads: preferOfflineDownloads ?? this.preferOfflineDownloads,
+      preferOfflineDownloads:
+          preferOfflineDownloads ?? this.preferOfflineDownloads,
+      autoSkipIntro: autoSkipIntro ?? this.autoSkipIntro,
+      autoSkipOutro: autoSkipOutro ?? this.autoSkipOutro,
     );
   }
 }

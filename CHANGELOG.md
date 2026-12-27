@@ -1,5 +1,10 @@
 # JakiFlix Changelog
 
+## v1.1.66
+- **Persistent Bottom Seekbar Line**: When player controls auto-hide or are dismissed, the thumb circle retracts and the seekbar progress line animates downward flush to the bottom edge of the video player (`2.5px` played + buffered progress), then animates back upward into the controls bar on tap or hover.
+- **Skip Intros, Outros, Recaps & Chapters**: Added `/api/v1/skip-times` backed by TheIntroDB v2 and AniList + AniSkip v2 alongside native embedded MKV/MP4 `chapter-list` reading, seekbar intro/outro spans and chapter divider ticks, a tappable Chapters sheet, a floating frosted `Skip Intro` / `Skip Recap` / `Skip Outro` / `Skip Credits` / `Next Episode` pill, and **Auto-Skip Intros & Recaps** / **Auto-Skip Outros & Credits** toggles in *Settings -> Playback*.
+- **HLS Quality Fallback Fix**: Fixed data-saver bitrate tiers (`720p HD`, `480p Data Saver`, `360p Low Data`) not appearing on HLS streams whose playlist URL omits a literal `.m3u8` extension.
+
 ## v1.1.65
 - **Offline HLS Playback Fix & Storage Visibility**: Added an in-app loopback offline media server (`127.0.0.1`) for AES-128 encrypted local HLS playlists so Windows and desktop offline downloads play cleanly without looping `Failed to recognize file format`, added offline error debouncing, and surfaced the platform Saved Location card with desktop Open Folder and mobile Copy actions under History -> Downloads.
 - **Auto-Play Offline Downloads**: Added top-level Settings toggle `Auto-Play Offline Downloads` (enabled by default) so opening downloaded movies or episodes from Home, Explore, Previews, or player episode switches plays the local offline copy directly when solo.

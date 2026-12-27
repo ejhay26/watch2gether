@@ -18,10 +18,10 @@ class CastMember {
   }
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'character': character,
-        'profile': profile,
-      };
+    'name': name,
+    'character': character,
+    'profile': profile,
+  };
 }
 
 class MediaItem {
@@ -99,7 +99,9 @@ class MediaItem {
       quality: json['quality'] ?? '1080p HD',
       duration: json['duration'],
       overview: json['overview'],
-      genres: (json['genres'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      genres: (json['genres'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
       cast: (json['cast'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       castMembers: (json['cast_members'] as List<dynamic>?)
           ?.whereType<Map<String, dynamic>>()
@@ -110,43 +112,50 @@ class MediaItem {
       status: json['status']?.toString(),
       releaseDate: (json['release_date'] ?? json['releaseDate'])?.toString(),
       studio: json['studio']?.toString(),
-      countries: (json['countries'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
-      spokenLanguages: (json['spoken_languages'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      countries: (json['countries'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
+      spokenLanguages: (json['spoken_languages'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
       voteCount: (json['vote_count'] as num?)?.toInt(),
       totalEpisodes: (json['total_episodes'] as num?)?.toInt(),
-      seasons: (json['seasons'] as List<dynamic>?)?.map((e) => (e as num).toInt()).toList(),
+      seasons: (json['seasons'] as List<dynamic>?)
+          ?.map((e) => (e as num).toInt())
+          .toList(),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'original_title': originalTitle,
-        'original_language': originalLanguage,
-        'type': type,
-        'poster': poster,
-        'banner': banner,
-        'year': year,
-        'rating': rating,
-        'rating_source': ratingSource,
-        'age_rating': ageRating,
-        'quality': quality,
-        'duration': duration,
-        'overview': overview,
-        'genres': genres,
-        if (cast != null) 'cast': cast,
-        if (castMembers != null) 'cast_members': castMembers!.map((e) => e.toJson()).toList(),
-        if (tagline != null) 'tagline': tagline,
-        if (director != null) 'director': director,
-        if (status != null) 'status': status,
-        if (releaseDate != null) 'release_date': releaseDate,
-        if (studio != null) 'studio': studio,
-        if (countries != null) 'countries': countries,
-        if (spokenLanguages != null) 'spoken_languages': spokenLanguages,
-        if (voteCount != null) 'vote_count': voteCount,
-        if (totalEpisodes != null) 'total_episodes': totalEpisodes,
-        'seasons': seasons,
-      };
+    'id': id,
+    'title': title,
+    'original_title': originalTitle,
+    'original_language': originalLanguage,
+    'type': type,
+    'poster': poster,
+    'banner': banner,
+    'year': year,
+    'rating': rating,
+    'rating_source': ratingSource,
+    'age_rating': ageRating,
+    'quality': quality,
+    'duration': duration,
+    'overview': overview,
+    'genres': genres,
+    if (cast != null) 'cast': cast,
+    if (castMembers != null)
+      'cast_members': castMembers!.map((e) => e.toJson()).toList(),
+    if (tagline != null) 'tagline': tagline,
+    if (director != null) 'director': director,
+    if (status != null) 'status': status,
+    if (releaseDate != null) 'release_date': releaseDate,
+    if (studio != null) 'studio': studio,
+    if (countries != null) 'countries': countries,
+    if (spokenLanguages != null) 'spoken_languages': spokenLanguages,
+    if (voteCount != null) 'vote_count': voteCount,
+    if (totalEpisodes != null) 'total_episodes': totalEpisodes,
+    'seasons': seasons,
+  };
 }
 
 class Episode {
@@ -284,12 +293,19 @@ StreamSource pickPreferredQualitySource(
     return StreamSource(url: '', quality: preferredQuality, isM3U8: true);
   }
   final pref = preferredQuality.trim().toLowerCase();
-  final isAutoOrBest = pref.isEmpty || pref == 'auto' || pref.startsWith('best');
-  final concrete = sources.where((s) => !s.quality.toLowerCase().startsWith('auto')).toList();
+  final isAutoOrBest =
+      pref.isEmpty || pref == 'auto' || pref.startsWith('best');
+  final concrete = sources
+      .where((s) => !s.quality.toLowerCase().startsWith('auto'))
+      .toList();
 
   if (isAutoOrBest) {
     if (preferConcrete && concrete.isNotEmpty) {
-      concrete.sort((a, b) => parseSourceResolutionHeight(b.quality).compareTo(parseSourceResolutionHeight(a.quality)));
+      concrete.sort(
+        (a, b) => parseSourceResolutionHeight(
+          b.quality,
+        ).compareTo(parseSourceResolutionHeight(a.quality)),
+      );
       return concrete.first;
     }
     return sources.first;
@@ -304,18 +320,87 @@ StreamSource pickPreferredQualitySource(
       if (parseSourceResolutionHeight(s.quality) == targetH) return s;
     }
     // 2. Highest available at or below target cap (ideal for data-saver)
-    final atOrBelow = pool.where((s) {
-      final h = parseSourceResolutionHeight(s.quality);
-      return h > 0 && h <= targetH;
-    }).toList()
-      ..sort((a, b) => parseSourceResolutionHeight(b.quality).compareTo(parseSourceResolutionHeight(a.quality)));
+    final atOrBelow =
+        pool.where((s) {
+          final h = parseSourceResolutionHeight(s.quality);
+          return h > 0 && h <= targetH;
+        }).toList()..sort(
+          (a, b) => parseSourceResolutionHeight(
+            b.quality,
+          ).compareTo(parseSourceResolutionHeight(a.quality)),
+        );
     if (atOrBelow.isNotEmpty) return atOrBelow.first;
 
     // 3. Lowest available above target
-    final above = pool.where((s) => parseSourceResolutionHeight(s.quality) > targetH).toList()
-      ..sort((a, b) => parseSourceResolutionHeight(a.quality).compareTo(parseSourceResolutionHeight(b.quality)));
+    final above =
+        pool
+            .where((s) => parseSourceResolutionHeight(s.quality) > targetH)
+            .toList()
+          ..sort(
+            (a, b) => parseSourceResolutionHeight(
+              a.quality,
+            ).compareTo(parseSourceResolutionHeight(b.quality)),
+          );
     if (above.isNotEmpty) return above.first;
   }
 
   return pool.first;
+}
+
+class SkipSegment {
+  final String type; // intro, recap, outro, credits, preview
+  final String label;
+  final double startSeconds;
+  final double endSeconds; // 0 means open-ended until end of video
+  final String source;
+
+  const SkipSegment({
+    required this.type,
+    required this.label,
+    required this.startSeconds,
+    this.endSeconds = 0.0,
+    this.source = '',
+  });
+
+  bool get isOutroLike => type == 'outro' || type == 'credits';
+  bool get isIntroLike => type == 'intro' || type == 'recap';
+
+  bool containsPosition(double sec, {double durationSec = 0}) {
+    if (sec < startSeconds) return false;
+    if (endSeconds > startSeconds) {
+      return sec < endSeconds - 0.5;
+    }
+    if (durationSec > 0) {
+      return sec < durationSec - 1.0;
+    }
+    return true;
+  }
+
+  factory SkipSegment.fromJson(Map<String, dynamic> json) {
+    return SkipSegment(
+      type: (json['type'] ?? 'intro').toString(),
+      label: (json['label'] ?? 'Skip Intro').toString(),
+      startSeconds: (json['start_sec'] as num?)?.toDouble() ?? 0.0,
+      endSeconds: (json['end_sec'] as num?)?.toDouble() ?? 0.0,
+      source: (json['source'] ?? '').toString(),
+    );
+  }
+}
+
+class MediaChapter {
+  final String title;
+  final double startSeconds;
+  final double endSeconds;
+
+  const MediaChapter({
+    required this.title,
+    required this.startSeconds,
+    this.endSeconds = 0.0,
+  });
+
+  bool containsPosition(double sec) {
+    if (sec < startSeconds) return false;
+    if (endSeconds > startSeconds) return sec < endSeconds;
+    return true;
+  }
 }

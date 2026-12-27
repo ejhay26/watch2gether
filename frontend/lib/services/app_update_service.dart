@@ -40,11 +40,13 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.65';
-  static const int currentBuildNumber = 65;
+  static const String currentVersion = '1.1.66';
+  static const int currentBuildNumber = 66;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
-  static const MethodChannel _androidChannel = MethodChannel('watch2gether/updater');
+  static const MethodChannel _androidChannel = MethodChannel(
+    'watch2gether/updater',
+  );
 
   String? _downloadedFilePath;
   String? _downloadedVersion;
@@ -82,7 +84,10 @@ class AppUpdateService {
 
       var line = trimmed;
       line = line.replaceAll(RegExp(r'<[^>]+>'), '');
-      line = line.replaceAllMapped(RegExp(r'\[([^\]]+)\]\([^)]+\)'), (m) => m.group(1) ?? '');
+      line = line.replaceAllMapped(
+        RegExp(r'\[([^\]]+)\]\([^)]+\)'),
+        (m) => m.group(1) ?? '',
+      );
       line = line.replaceAll('**', '').replaceAll('__', '').replaceAll('`', '');
       line = line.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
       line = line.replaceFirst(RegExp(r'^[-*]\s+'), '• ');
@@ -104,10 +109,24 @@ class AppUpdateService {
   }
 
   static int compareVersions(String candidate, String baseline) {
-    final cClean = candidate.replaceFirst(RegExp(r'^[vV]'), '').split('+').first.trim();
-    final bClean = baseline.replaceFirst(RegExp(r'^[vV]'), '').split('+').first.trim();
-    final cParts = cClean.split('.').map((p) => int.tryParse(p.replaceAll(RegExp(r'\D'), '')) ?? 0).toList();
-    final bParts = bClean.split('.').map((p) => int.tryParse(p.replaceAll(RegExp(r'\D'), '')) ?? 0).toList();
+    final cClean = candidate
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first
+        .trim();
+    final bClean = baseline
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first
+        .trim();
+    final cParts = cClean
+        .split('.')
+        .map((p) => int.tryParse(p.replaceAll(RegExp(r'\D'), '')) ?? 0)
+        .toList();
+    final bParts = bClean
+        .split('.')
+        .map((p) => int.tryParse(p.replaceAll(RegExp(r'\D'), '')) ?? 0)
+        .toList();
     final len = cParts.length > bParts.length ? cParts.length : bParts.length;
     for (int i = 0; i < len; i++) {
       final cv = i < cParts.length ? cParts[i] : 0;
@@ -129,13 +148,18 @@ class AppUpdateService {
   Future<bool> hasAndroidInstallPermission() async {
     if (kIsWeb || !Platform.isAndroid) return true;
     try {
-      return await _androidChannel.invokeMethod<bool>('canRequestPackageInstalls') ?? false;
+      return await _androidChannel.invokeMethod<bool>(
+            'canRequestPackageInstalls',
+          ) ??
+          false;
     } catch (_) {
       return false;
     }
   }
 
-  Future<AppReleaseInfo?> checkForUpdate({String baselineVersion = currentVersion}) async {
+  Future<AppReleaseInfo?> checkForUpdate({
+    String baselineVersion = currentVersion,
+  }) async {
     final dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 8),
@@ -184,7 +208,8 @@ class AppUpdateService {
         }
       }
       if (pickedUrl.isEmpty && preferred.isNotEmpty) {
-        pickedUrl = 'https://github.com/ejhay26/watch2gether/releases/latest/download/$preferred';
+        pickedUrl =
+            'https://github.com/ejhay26/watch2gether/releases/latest/download/$preferred';
       }
 
       return AppReleaseInfo(
@@ -219,8 +244,14 @@ class AppUpdateService {
           if (newest == null) {
             newest = raw;
           } else {
-            final curTag = raw['tag_name'].toString().replaceFirst(RegExp(r'^[vV]'), '');
-            final bestTag = newest['tag_name'].toString().replaceFirst(RegExp(r'^[vV]'), '');
+            final curTag = raw['tag_name'].toString().replaceFirst(
+              RegExp(r'^[vV]'),
+              '',
+            );
+            final bestTag = newest['tag_name'].toString().replaceFirst(
+              RegExp(r'^[vV]'),
+              '',
+            );
             if (compareVersions(curTag, bestTag) > 0) {
               newest = raw;
             }
@@ -236,21 +267,26 @@ class AppUpdateService {
     final backendInfo = await ApiService().checkAppVersion();
     if (backendInfo != null) {
       final ver = (backendInfo['version']?.toString() ?? '').trim();
-      final hasUpdate = ver.isNotEmpty && compareVersions(ver, baselineVersion) > 0;
+      final hasUpdate =
+          ver.isNotEmpty && compareVersions(ver, baselineVersion) > 0;
       String url = '';
       if (!kIsWeb) {
-        if (Platform.isAndroid) url = backendInfo['android_apk']?.toString() ?? '';
+        if (Platform.isAndroid)
+          url = backendInfo['android_apk']?.toString() ?? '';
         if (Platform.isWindows) {
           url = (backendInfo['windows_setup']?.toString().isNotEmpty == true)
               ? backendInfo['windows_setup'].toString()
               : (backendInfo['windows_exe']?.toString() ?? '');
         }
         if (Platform.isMacOS) url = backendInfo['macos_dmg']?.toString() ?? '';
-        if (Platform.isLinux) url = backendInfo['linux_appimage']?.toString() ?? '';
+        if (Platform.isLinux)
+          url = backendInfo['linux_appimage']?.toString() ?? '';
       }
       return AppReleaseInfo(
         version: ver.isEmpty ? baselineVersion : ver,
-        releaseNotes: sanitizeReleaseNotes(backendInfo['release_notes']?.toString() ?? ''),
+        releaseNotes: sanitizeReleaseNotes(
+          backendInfo['release_notes']?.toString() ?? '',
+        ),
         downloadUrl: url,
         assetName: _preferredAssetName(),
         hasUpdate: hasUpdate,
@@ -307,19 +343,34 @@ class AppUpdateService {
           );
         }
 
-        final req = await client.getUrl(currentUri).timeout(const Duration(seconds: 20));
+        final req = await client
+            .getUrl(currentUri)
+            .timeout(const Duration(seconds: 20));
         req.followRedirects = false;
-        req.headers.set(HttpHeaders.userAgentHeader, 'JakiFlix/$currentVersion');
-        req.headers.set(HttpHeaders.acceptHeader, 'application/octet-stream, */*');
+        req.headers.set(
+          HttpHeaders.userAgentHeader,
+          'JakiFlix/$currentVersion',
+        );
+        req.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/octet-stream, */*',
+        );
 
         final resp = await req.close().timeout(const Duration(seconds: 25));
         final code = resp.statusCode;
 
-        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+        if (code == 301 ||
+            code == 302 ||
+            code == 303 ||
+            code == 307 ||
+            code == 308) {
           final loc = resp.headers.value(HttpHeaders.locationHeader);
           await resp.drain<void>();
           if (loc == null || loc.trim().isEmpty) {
-            throw HttpException('Redirect HTTP $code missing Location header', uri: currentUri);
+            throw HttpException(
+              'Redirect HTTP $code missing Location header',
+              uri: currentUri,
+            );
           }
           currentUri = currentUri.resolve(loc.trim());
           continue;
@@ -327,7 +378,10 @@ class AppUpdateService {
 
         if (code != HttpStatus.ok) {
           await resp.drain<void>();
-          throw HttpException('Release download returned HTTP $code', uri: currentUri);
+          throw HttpException(
+            'Release download returned HTTP $code',
+            uri: currentUri,
+          );
         }
 
         finalResp = resp;
@@ -335,7 +389,10 @@ class AppUpdateService {
       }
 
       if (finalResp == null) {
-        throw HttpException('Too many redirects downloading update', uri: currentUri);
+        throw HttpException(
+          'Too many redirects downloading update',
+          uri: currentUri,
+        );
       }
 
       final totalBytes = finalResp.contentLength;
@@ -355,7 +412,9 @@ class AppUpdateService {
             : 'Downloading installer...',
       );
 
-      await for (final chunk in finalResp.timeout(const Duration(seconds: 30))) {
+      await for (final chunk in finalResp.timeout(
+        const Duration(seconds: 30),
+      )) {
         if (cancelToken?.isCancelled ?? false) {
           throw DioException.requestCancelled(
             requestOptions: RequestOptions(path: currentUri.toString()),
@@ -372,22 +431,32 @@ class AppUpdateService {
         received += chunk.length;
 
         final nowMs = sw.elapsedMilliseconds;
-        if (nowMs - lastEmitMs >= 120 || (totalBytes > 0 && received >= totalBytes)) {
+        if (nowMs - lastEmitMs >= 120 ||
+            (totalBytes > 0 && received >= totalBytes)) {
           final deltaMs = nowMs - lastSpeedSampleMs;
           if (deltaMs >= 300) {
-            final instMbps = ((received - lastSpeedSampleBytes) / (1024 * 1024)) / (deltaMs / 1000.0);
-            smoothedMbps = smoothedMbps <= 0 ? instMbps : (smoothedMbps * 0.65 + instMbps * 0.35);
+            final instMbps =
+                ((received - lastSpeedSampleBytes) / (1024 * 1024)) /
+                (deltaMs / 1000.0);
+            smoothedMbps = smoothedMbps <= 0
+                ? instMbps
+                : (smoothedMbps * 0.65 + instMbps * 0.35);
             lastSpeedSampleBytes = received;
             lastSpeedSampleMs = nowMs;
           }
           lastEmitMs = nowMs;
 
           final mbDone = (received / (1024 * 1024)).toStringAsFixed(1);
-          final speedStr = smoothedMbps >= 0.1 ? ' • ${smoothedMbps.toStringAsFixed(1)} MB/s' : '';
+          final speedStr = smoothedMbps >= 0.1
+              ? ' • ${smoothedMbps.toStringAsFixed(1)} MB/s'
+              : '';
           if (totalBytes > 0) {
             final ratio = (received / totalBytes).clamp(0.0, 1.0);
             final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
-            onProgress?.call(ratio, 'Downloading $mbDone / $mbTotal MB$speedStr');
+            onProgress?.call(
+              ratio,
+              'Downloading $mbDone / $mbTotal MB$speedStr',
+            );
           } else {
             onProgress?.call(0.35, 'Downloading $mbDone MB$speedStr');
           }
@@ -402,18 +471,28 @@ class AppUpdateService {
         throw const HttpException('Downloaded file is empty (0 bytes).');
       }
       if (totalBytes > 0 && received != totalBytes) {
-        throw HttpException('Incomplete download: received $received of $totalBytes bytes.');
+        throw HttpException(
+          'Incomplete download: received $received of $totalBytes bytes.',
+        );
       }
 
       if (verifyBinaryMagic) {
         final lower = savePath.toLowerCase();
         if (lower.endsWith('.apk') &&
-            (magicHead.length < 2 || magicHead[0] != 0x50 || magicHead[1] != 0x4B)) {
-          throw const HttpException('Downloaded APK is corrupted or not a valid Android package.');
+            (magicHead.length < 2 ||
+                magicHead[0] != 0x50 ||
+                magicHead[1] != 0x4B)) {
+          throw const HttpException(
+            'Downloaded APK is corrupted or not a valid Android package.',
+          );
         }
         if (lower.endsWith('.exe') &&
-            (magicHead.length < 2 || magicHead[0] != 0x4D || magicHead[1] != 0x5A)) {
-          throw const HttpException('Downloaded installer is not a valid Windows executable.');
+            (magicHead.length < 2 ||
+                magicHead[0] != 0x4D ||
+                magicHead[1] != 0x5A)) {
+          throw const HttpException(
+            'Downloaded installer is not a valid Windows executable.',
+          );
         }
       }
 
@@ -460,9 +539,12 @@ class AppUpdateService {
         savePath = _downloadedFilePath!;
         onProgress?.call(1.0, 'Installer ready');
       } else {
-        String downloadDirPath = '${Directory.systemTemp.path}${Platform.pathSeparator}tomo_updates';
+        String downloadDirPath =
+            '${Directory.systemTemp.path}${Platform.pathSeparator}tomo_updates';
         if (Platform.isAndroid) {
-          final nativeDir = await _androidChannel.invokeMethod<String>('getDownloadDir');
+          final nativeDir = await _androidChannel.invokeMethod<String>(
+            'getDownloadDir',
+          );
           if (nativeDir != null && nativeDir.isNotEmpty) {
             downloadDirPath = nativeDir;
           }
@@ -479,8 +561,13 @@ class AppUpdateService {
           }
         } catch (_) {}
 
-        final safeName = info.assetName.isNotEmpty ? info.assetName : _preferredAssetName();
-        final versionToken = info.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+        final safeName = info.assetName.isNotEmpty
+            ? info.assetName
+            : _preferredAssetName();
+        final versionToken = info.version.replaceAll(
+          RegExp(r'[^0-9A-Za-z._-]'),
+          '_',
+        );
         final saveName = Platform.isAndroid
             ? 'jakiflix-update-v${versionToken.isEmpty ? "latest" : versionToken}.apk'
             : safeName;
@@ -506,7 +593,8 @@ class AppUpdateService {
           return const InAppUpdateResult(
             launchedInstaller: false,
             needsInstallPermission: true,
-            message: 'Allow "Install unknown apps" for JakiFlix, then return here to install automatically.',
+            message:
+                'Allow "Install unknown apps" for JakiFlix, then return here to install automatically.',
           );
         }
         onProgress?.call(1.0, 'Launching Android package installer...');
@@ -520,9 +608,14 @@ class AppUpdateService {
       if (Platform.isWindows) {
         onProgress?.call(1.0, 'Launching Windows installer...');
         if (savePath.toLowerCase().endsWith('.msi')) {
-          await Process.start('msiexec', ['/i', savePath], mode: ProcessStartMode.detached);
+          await Process.start('msiexec', [
+            '/i',
+            savePath,
+          ], mode: ProcessStartMode.detached);
         } else {
-          await Process.start(savePath, ['/CLOSEAPPLICATIONS'], mode: ProcessStartMode.detached);
+          await Process.start(savePath, [
+            '/CLOSEAPPLICATIONS',
+          ], mode: ProcessStartMode.detached);
         }
         return InAppUpdateResult(
           launchedInstaller: true,
@@ -532,7 +625,9 @@ class AppUpdateService {
 
       if (Platform.isMacOS) {
         onProgress?.call(1.0, 'Mounting macOS disk image...');
-        await Process.start('open', [savePath], mode: ProcessStartMode.detached);
+        await Process.start('open', [
+          savePath,
+        ], mode: ProcessStartMode.detached);
         return InAppUpdateResult(
           launchedInstaller: true,
           message: 'Opened ${info.assetName} to install v${info.version}.',
@@ -585,7 +680,8 @@ class AppUpdateService {
     } on TimeoutException {
       return const InAppUpdateResult(
         launchedInstaller: false,
-        message: 'Download timed out waiting for GitHub CDN. Check your connection and retry.',
+        message:
+            'Download timed out waiting for GitHub CDN. Check your connection and retry.',
       );
     } on HttpException catch (e) {
       return InAppUpdateResult(

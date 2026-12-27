@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ejhay26/watch2gether/backend/internal/engine/catalog"
 	"github.com/ejhay26/watch2gether/backend/internal/engine/subtitle"
 	"github.com/ejhay26/watch2gether/backend/internal/engine/video"
 	"github.com/ejhay26/watch2gether/backend/internal/model"
@@ -36,6 +37,7 @@ func (h *MediaHandler) RegisterRoutes(router fiber.Router) {
 	api.Get("/search", h.Search)
 	api.Get("/details", h.GetDetails)
 	api.Get("/episodes", h.GetEpisodes)
+	api.Get("/skip-times", h.GetSkipTimes)
 	api.Get("/servers", h.GetServers)
 	api.Get("/sources", h.GetSources)
 	api.Get("/sources/tracked", h.GetTrackedSources)
@@ -229,6 +231,29 @@ func (h *MediaHandler) GetEpisodes(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{
 		"episodes": episodes,
+	})
+}
+
+func (h *MediaHandler) GetSkipTimes(c *fiber.Ctx) error {
+	id := strings.TrimSpace(c.Query("id"))
+	title := strings.TrimSpace(c.Query("title"))
+	season, _ := strconv.Atoi(c.Query("season", "1"))
+	if season < 1 {
+		season = 1
+	}
+	episode, _ := strconv.Atoi(c.Query("episode", "1"))
+	if episode < 1 {
+		episode = 1
+	}
+	durSec, _ := strconv.ParseFloat(c.Query("duration", "0"), 64)
+	isAnime := strings.EqualFold(c.Query("anime"), "1") || strings.EqualFold(c.Query("anime"), "true")
+
+	segments := []catalog.SkipSegment{}
+	if mgr, ok := h.scraper.(*scraper.Manager); ok && mgr.GetCatalogEngine() != nil {
+		segments = mgr.GetCatalogEngine().GetSkipTimes(c.Context(), id, title, season, episode, durSec, isAnime)
+	}
+	return c.JSON(fiber.Map{
+		"segments": segments,
 	})
 }
 

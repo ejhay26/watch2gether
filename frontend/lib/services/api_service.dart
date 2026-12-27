@@ -329,6 +329,38 @@ class ApiService {
     }
   }
 
+  Future<List<SkipSegment>> getSkipTimes({
+    required String mediaId,
+    String? title,
+    int season = 1,
+    int episode = 1,
+    double durationSeconds = 0,
+    bool isAnime = false,
+  }) async {
+    try {
+      final res = await _dio.get(
+        '/api/v1/skip-times',
+        queryParameters: {
+          'id': mediaId,
+          if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+          'season': season.toString(),
+          'episode': episode.toString(),
+          if (durationSeconds > 0)
+            'duration': durationSeconds.round().toString(),
+          if (isAnime) 'anime': '1',
+        },
+        options: Options(receiveTimeout: const Duration(seconds: 6)),
+      );
+      final raw = (res.data['segments'] as List<dynamic>?) ?? [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(SkipSegment.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<List<Server>> getServers(String episodeId, {String? title}) async {
     try {
       final queryParams = <String, dynamic>{'episodeId': episodeId};

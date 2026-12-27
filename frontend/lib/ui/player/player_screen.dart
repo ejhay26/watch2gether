@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
@@ -155,7 +156,10 @@ class PlayerScreen extends StatefulWidget {
       ),
       transitionsBuilder: (ctx, animation, secondaryAnimation, child) {
         if (animateFromMiniPlayer || startFromRect != null) return child;
-        final curved = CurvedAnimation(parent: animation, curve: AppMotion.easeOut);
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.easeOut,
+        );
         return FadeTransition(opacity: curved, child: child);
       },
     );
@@ -209,6 +213,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isDetachingMorph = false;
   Rect? _preDetachWindowBounds;
   Duration _buffered = Duration.zero;
+  List<SkipSegment> _remoteSkipSegments = [];
+  List<MediaChapter> _nativeChapters = [];
+  List<MediaChapter> _chapters = [];
+  List<SkipSegment> _mergedSkipSegments = [];
+  final Set<String> _autoSkippedSegmentKeys = {};
+  int _skipLoadToken = 0;
 
   // Per-film transient playback session state (preserved on server switches, reset on film change)
   double _playbackSpeed = 1.0;
@@ -229,6 +239,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (d.isNotEmpty) return d;
     return (widget.poster ?? '').trim();
   }
+
   String? _currentRoomCode;
   String _currentQuality = 'Auto';
   int? _detectedVideoHeight;
@@ -304,7 +315,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   List<MediaItem> _recommended = [];
   int _selectedRightTab = 0; // 0: Episodes/Up Next, 1: Recommended, 2: Chat
 
-  bool get _isDesktop => !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+  bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
   bool get _isOffline =>
       _isLocalFilePath(_currentStreamUrl) ||
       LocalOfflineMediaServer.isLoopbackOfflineUrl(_currentStreamUrl);
@@ -312,7 +324,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     final explicit = (_details?.type ?? widget.mediaType ?? '').toLowerCase();
     if (explicit == 'movie') return false;
     if (explicit == 'tv') return true;
-    if (widget.mediaId.startsWith('dm-') || widget.mediaId.contains('movie')) return false;
+    if (widget.mediaId.startsWith('dm-') || widget.mediaId.contains('movie'))
+      return false;
     if (widget.mediaId.contains('tv')) return true;
     if (widget.mediaId.startsWith('anime-')) {
       if (_details != null &&
@@ -370,14 +383,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_currentServer != null) {
       _serverStatuses[_currentServer!.id] = ServerStateStatus.active;
     }
-    if (_currentStreamResult != null && _currentStreamResult!.sources.isNotEmpty) {
+    if (_currentStreamResult != null &&
+        _currentStreamResult!.sources.isNotEmpty) {
       final matchedSource = _currentStreamResult!.sources.firstWhere(
         (s) => s.url == _currentStreamUrl,
         orElse: () => _currentStreamResult!.sources.first,
       );
       _currentQuality = matchedSource.quality;
     }
-    if (widget.initialAudioTrack != null && widget.initialAudioTrack!.isNotEmpty) {
+    if (widget.initialAudioTrack != null &&
+        widget.initialAudioTrack!.isNotEmpty) {
       _currentAudioTrack = widget.initialAudioTrack!;
     }
 
@@ -391,7 +406,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _player = widget.existingPlayer!;
       _controller = widget.existingController!;
       _playbackSpeed = _player.state.rate;
-      _onVideoHeightDetected(_player.state.height ?? _player.state.track.video.h);
+      _onVideoHeightDetected(
+        _player.state.height ?? _player.state.track.video.h,
+      );
     } else {
       final hwEnabled = _settingsService?.hardwareAccel ?? true;
       _player = Player();
@@ -421,24 +438,35 @@ class _PlayerScreenState extends State<PlayerScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _minimizeController
-            .animateTo(0.0, duration: const Duration(milliseconds: 290), curve: const Cubic(0.22, 1.0, 0.36, 1.0))
+            .animateTo(
+              0.0,
+              duration: const Duration(milliseconds: 290),
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            )
             .whenComplete(() {
-          if (mounted) {
-            setState(() => _isMinimizing = false);
-            WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
-          }
-        });
+              if (mounted) {
+                setState(() => _isMinimizing = false);
+                WidgetsBinding.instance.addPostFrameCallback(
+                  (_) => _reportPipSourceRect(),
+                );
+              }
+            });
       });
     }
 
-    if (widget.localSubtitlePath != null && widget.localSubtitlePath!.isNotEmpty) {
+    if (widget.localSubtitlePath != null &&
+        widget.localSubtitlePath!.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         try {
           final subFile = File(widget.localSubtitlePath!);
           if (await subFile.exists()) {
             final content = await subFile.readAsString();
             if (content.trim().isNotEmpty && mounted) {
-              await _applyUploadedSubtitle('Offline Subtitles', content, silent: true);
+              await _applyUploadedSubtitle(
+                'Offline Subtitles',
+                content,
+                silent: true,
+              );
             }
           }
         } catch (_) {}
@@ -464,14 +492,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     _player.stream.buffer.listen((buf) {
-      if (mounted && (buf - _buffered).abs() >= const Duration(milliseconds: 400)) {
+      if (mounted &&
+          (buf - _buffered).abs() >= const Duration(milliseconds: 400)) {
         setState(() => _buffered = buf);
+      }
+    });
+
+    _player.stream.duration.listen((dur) {
+      if (!mounted || dur <= Duration.zero) return;
+      _refreshNativeChapters();
+      if (_nativeChapters.isEmpty && _remoteSkipSegments.isNotEmpty) {
+        setState(_rebuildSkipSegmentsAndChapters);
       }
     });
 
     _player.stream.buffering.listen((buffering) {
       if (mounted) setState(() => _isBuffering = buffering);
-      if (buffering && !_isOffline && !_isSwitchingSource && !_hasPlayedCurrentSource) {
+      if (buffering &&
+          !_isOffline &&
+          !_isSwitchingSource &&
+          !_hasPlayedCurrentSource) {
         _bufferingWatchdog?.cancel();
         _bufferingWatchdog = Timer(const Duration(seconds: 35), () {
           if (mounted &&
@@ -504,6 +544,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _bufferingWatchdog?.cancel();
         _hasPlayedCurrentSource = true;
         _lastKnownPlaybackPosition = pos;
+        _maybeAutoSkipAt(pos, _player.state.duration);
       }
     });
 
@@ -523,7 +564,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         final now = DateTime.now();
         if (_offlinePlaybackErrorShown ||
             (_lastOfflineErrorAt != null &&
-                now.difference(_lastOfflineErrorAt!) < const Duration(seconds: 3))) {
+                now.difference(_lastOfflineErrorAt!) <
+                    const Duration(seconds: 3))) {
           return;
         }
         _offlinePlaybackErrorShown = true;
@@ -533,12 +575,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                 errLower.contains('failed to open'))) {
           unawaited(_player.stop());
         }
-        AppToast.show(context, 'Offline playback error: $error', type: ToastType.error);
+        AppToast.show(
+          context,
+          'Offline playback error: $error',
+          type: ToastType.error,
+        );
         return;
       }
       if (_isSwitchingSource) return;
       if (_hasPlayedCurrentSource &&
-          (_player.state.playing || _player.state.position > const Duration(seconds: 2))) {
+          (_player.state.playing ||
+              _player.state.position > const Duration(seconds: 2))) {
         return;
       }
       if (_currentServer != null) {
@@ -574,9 +621,12 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _player.stream.tracks.listen((tracks) {
       if (mounted) {
-        _onVideoHeightDetected(_player.state.track.video.h ?? _player.state.height);
+        _onVideoHeightDetected(
+          _player.state.track.video.h ?? _player.state.height,
+        );
         _refreshAudioTracks();
         _refreshQualityOptions();
+        _refreshNativeChapters();
       }
     });
     _player.stream.track.listen((track) {
@@ -630,21 +680,22 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final boostScale = ((_settingsService?.volumeBoostPercent ?? 100) / 100.0).clamp(1.0, 2.5);
-      _baseVolume = ((_player.state.volume / 100.0) / boostScale).clamp(0.0, 1.0);
-      _volumeService = _tryVolumeService(context);
-      _volumeService?.attachPlayerVolumeHandler(
-        (vol) {
-          final clamped = vol.clamp(0.0, 1.0);
-          if (mounted) {
-            setState(() => _baseVolume = clamped);
-          } else {
-            _baseVolume = clamped;
-          }
-          _syncPlayerEffectiveVolume();
-        },
-        initialVolume: _baseVolume,
+      final boostScale = ((_settingsService?.volumeBoostPercent ?? 100) / 100.0)
+          .clamp(1.0, 2.5);
+      _baseVolume = ((_player.state.volume / 100.0) / boostScale).clamp(
+        0.0,
+        1.0,
       );
+      _volumeService = _tryVolumeService(context);
+      _volumeService?.attachPlayerVolumeHandler((vol) {
+        final clamped = vol.clamp(0.0, 1.0);
+        if (mounted) {
+          setState(() => _baseVolume = clamped);
+        } else {
+          _baseVolume = clamped;
+        }
+        _syncPlayerEffectiveVolume();
+      }, initialVolume: _baseVolume);
       _syncPlayerEffectiveVolume();
     });
 
@@ -654,16 +705,24 @@ class _PlayerScreenState extends State<PlayerScreen>
     _loadSeriesData();
     _loadRecommended();
     _loadAvailableServers();
+    _loadSkipTimes();
+    _refreshNativeChapters();
   }
 
   bool _isPlayableMediaUrl(String url) {
     if (url.trim().isEmpty) return false;
     if (_isLocalFilePath(url)) return true;
     final clean = url.trim().toLowerCase();
-    if (clean.contains('.m3u8') || clean.contains('.mp4') || clean.contains('/hls/')) {
+    if (clean.contains('.m3u8') ||
+        clean.contains('.mp4') ||
+        clean.contains('/hls/')) {
       return true;
     }
-    if (clean.endsWith('.html') || clean.endsWith('.htm') || clean.contains('/embed/') || clean.contains('player.php') || clean.contains('iframe')) {
+    if (clean.endsWith('.html') ||
+        clean.endsWith('.htm') ||
+        clean.contains('/embed/') ||
+        clean.contains('player.php') ||
+        clean.contains('iframe')) {
       return false;
     }
     return true;
@@ -674,10 +733,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_player.platform is NativePlayer) {
       try {
         final np = _player.platform as NativePlayer;
-        await np.setProperty(
-          'demuxer-lavf-o',
-          'allowed_extensions=ALL',
-        );
+        await np.setProperty('demuxer-lavf-o', 'allowed_extensions=ALL');
         await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
         final hwEnabled = _settingsService?.hardwareAccel ?? true;
         _lastAppliedHardwareAccel = hwEnabled;
@@ -687,11 +743,14 @@ class _PlayerScreenState extends State<PlayerScreen>
           await np.setProperty('framedrop', 'vo');
         }
         final audioLower = _currentAudioTrack.toLowerCase();
-        final serverIdLower = (_currentServer?.id ?? _currentEpisodeId ?? '').toLowerCase();
-        if (!audioLower.contains('japanese') && !serverIdLower.contains('-srv-dub-')) {
-          final origLang = (widget.originalLanguage ?? _details?.originalLanguage ?? '')
-              .trim()
-              .toLowerCase();
+        final serverIdLower = (_currentServer?.id ?? _currentEpisodeId ?? '')
+            .toLowerCase();
+        if (!audioLower.contains('japanese') &&
+            !serverIdLower.contains('-srv-dub-')) {
+          final origLang =
+              (widget.originalLanguage ?? _details?.originalLanguage ?? '')
+                  .trim()
+                  .toLowerCase();
           final alangOrder = <String>[
             if (origLang.isNotEmpty && origLang != 'en') origLang,
             'en',
@@ -707,7 +766,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _syncPlayerEffectiveVolume() async {
-    final boost = _settingsService?.volumeBoostPercent ?? AudioDsp.minVolumeBoostPercent;
+    final boost =
+        _settingsService?.volumeBoostPercent ?? AudioDsp.minVolumeBoostPercent;
     final effectiveVol = AudioDsp.effectiveMpvVolume(
       baseVolume: _baseVolume,
       volumeBoostPercent: boost,
@@ -762,14 +822,18 @@ class _PlayerScreenState extends State<PlayerScreen>
     final actual = _actualPlayingQualityLabel;
     if (actual == null) return _currentQuality;
     final lower = _currentQuality.toLowerCase().trim();
-    if (lower.isEmpty || lower == 'best' || lower == 'hls' || lower.startsWith('auto')) {
+    if (lower.isEmpty ||
+        lower == 'best' ||
+        lower == 'hls' ||
+        lower.startsWith('auto')) {
       return lower.startsWith('auto') ? 'Auto ($actual)' : actual;
     }
     return _currentQuality;
   }
 
   String get _activeSourceLabel {
-    final resolved = (_currentStreamResult?.provider ?? _currentServer?.name ?? '').trim();
+    final resolved =
+        (_currentStreamResult?.provider ?? _currentServer?.name ?? '').trim();
     if (_isAutoServerMode) {
       return resolved.isNotEmpty ? 'Auto • $resolved' : 'Auto';
     }
@@ -806,7 +870,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final isLocal = _isLocalFilePath(url);
     String openTarget = url;
     if (isLocal && url.trim().toLowerCase().endsWith('.m3u8')) {
-      openTarget = await LocalOfflineMediaServer.instance.registerPlaylistFile(url.trim());
+      openTarget = await LocalOfflineMediaServer.instance.registerPlaylistFile(
+        url.trim(),
+      );
     }
     await _player.open(
       Media(
@@ -822,7 +888,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     if (!mounted) return;
     final roomService = Provider.of<RoomService>(context, listen: false);
-    if (!_isApplyingRemoteMediaChange && roomService.isInParty && roomService.isHost) {
+    if (!_isApplyingRemoteMediaChange &&
+        roomService.isInParty &&
+        roomService.isHost) {
       roomService.sendChangeMedia(
         widget.mediaId,
         _currentTitle,
@@ -831,7 +899,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         headers: headers,
         serverId: _currentServer?.id ?? widget.initialServerId,
         serverName: _currentStreamResult?.provider ?? _currentServer?.name,
-        position: (start?.inMilliseconds ?? _player.state.position.inMilliseconds) / 1000.0,
+        position:
+            (start?.inMilliseconds ?? _player.state.position.inMilliseconds) /
+            1000.0,
       );
     }
   }
@@ -973,8 +1043,301 @@ class _PlayerScreenState extends State<PlayerScreen>
     _lockedNativeAudioTrackLang = null;
     _lockedNativeAudioTrackTitle = null;
     _lastKnownPlaybackPosition = Duration.zero;
+    _remoteSkipSegments = [];
+    _nativeChapters = [];
+    _chapters = [];
+    _mergedSkipSegments = [];
+    _autoSkippedSegmentKeys.clear();
     _zoomController.reset();
     _zoomBadgeText = null;
+  }
+
+  ({int season, int episode}) _parseCurrentSeasonAndEpisode() {
+    int season = _selectedSeason > 0 ? _selectedSeason : 1;
+    int episode = 1;
+    final epId = (_currentEpisodeId ?? widget.episodeId ?? '').trim();
+    final mSeasonEp = RegExp(r'-s(\d+)-e(\d+)').firstMatch(epId);
+    if (mSeasonEp != null) {
+      season = int.tryParse(mSeasonEp.group(1)!) ?? season;
+      episode = int.tryParse(mSeasonEp.group(2)!) ?? episode;
+      return (season: season, episode: episode);
+    }
+    if (epId.isNotEmpty && _episodes.isNotEmpty) {
+      final matched = _episodes.where((e) => e.id == epId).toList();
+      if (matched.isNotEmpty) {
+        season = matched.first.season > 0 ? matched.first.season : season;
+        episode = matched.first.number > 0 ? matched.first.number : episode;
+        return (season: season, episode: episode);
+      }
+    }
+    final mEp = RegExp(r'-ep(\d+)').firstMatch(epId);
+    if (mEp != null) {
+      episode = int.tryParse(mEp.group(1)!) ?? episode;
+    }
+    return (season: season, episode: episode);
+  }
+
+  Episode? get _nextEpisode {
+    if (!_isSeries || _episodes.isEmpty) return null;
+    if (_currentEpisodeId == null || _currentEpisodeId!.isEmpty) {
+      return _episodes.length > 1 ? _episodes[1] : null;
+    }
+    final idx = _episodes.indexWhere((e) => e.id == _currentEpisodeId);
+    if (idx >= 0 && idx + 1 < _episodes.length) {
+      return _episodes[idx + 1];
+    }
+    return null;
+  }
+
+  Future<void> _loadSkipTimes() async {
+    final token = ++_skipLoadToken;
+    final se = _parseCurrentSeasonAndEpisode();
+    final durSec = _player.state.duration.inSeconds.toDouble();
+    final segs = await ApiService().getSkipTimes(
+      mediaId: _currentMediaId,
+      title: _currentTitle,
+      season: se.season,
+      episode: se.episode,
+      durationSeconds: durSec,
+      isAnime: _isAnime,
+    );
+    if (!mounted || token != _skipLoadToken) return;
+    setState(() {
+      _remoteSkipSegments = segs;
+      _rebuildSkipSegmentsAndChapters();
+    });
+  }
+
+  Future<void> _refreshNativeChapters() async {
+    if (_player.platform is! NativePlayer) return;
+    try {
+      final raw = await (_player.platform as NativePlayer).getProperty(
+        'chapter-list',
+      );
+      if (!mounted) return;
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty || trimmed == 'null' || trimmed == '[]') return;
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! List) return;
+      final totalSec = _player.state.duration.inMilliseconds / 1000.0;
+      final parsed = <MediaChapter>[];
+      for (int i = 0; i < decoded.length; i++) {
+        final entry = decoded[i];
+        if (entry is! Map) continue;
+        final start = (entry['time'] as num?)?.toDouble() ?? 0.0;
+        final title = (entry['title'] ?? '').toString().trim();
+        double end = 0.0;
+        if (i + 1 < decoded.length && decoded[i + 1] is Map) {
+          end = ((decoded[i + 1] as Map)['time'] as num?)?.toDouble() ?? 0.0;
+        } else if (totalSec > start) {
+          end = totalSec;
+        }
+        parsed.add(
+          MediaChapter(
+            title: title.isNotEmpty ? title : 'Chapter ${i + 1}',
+            startSeconds: start,
+            endSeconds: end,
+          ),
+        );
+      }
+      if (parsed.isNotEmpty && mounted) {
+        setState(() {
+          _nativeChapters = parsed;
+          _rebuildSkipSegmentsAndChapters();
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _rebuildSkipSegmentsAndChapters() {
+    final merged = <SkipSegment>[..._remoteSkipSegments];
+    final reIntro = RegExp(r'\b(?:intro|opening|op)\b', caseSensitive: false);
+    final reRecap = RegExp(r'\b(?:recap|previously)\b', caseSensitive: false);
+    final reOutro = RegExp(
+      r'\b(?:outro|credits|ending|ed)\b',
+      caseSensitive: false,
+    );
+
+    for (final ch in _nativeChapters) {
+      if (ch.endSeconds <= ch.startSeconds + 8.0) continue;
+      String? type;
+      String? label;
+      if (reIntro.hasMatch(ch.title)) {
+        type = 'intro';
+        label = 'Skip Intro';
+      } else if (reRecap.hasMatch(ch.title)) {
+        type = 'recap';
+        label = 'Skip Recap';
+      } else if (reOutro.hasMatch(ch.title)) {
+        type = 'outro';
+        label = 'Skip Outro';
+      }
+      if (type == null || label == null) continue;
+      final alreadyCovered = merged.any(
+        (m) => m.type == type && (m.startSeconds - ch.startSeconds).abs() < 6.0,
+      );
+      if (!alreadyCovered) {
+        merged.add(
+          SkipSegment(
+            type: type,
+            label: label,
+            startSeconds: ch.startSeconds,
+            endSeconds: ch.endSeconds,
+            source: 'Chapter',
+          ),
+        );
+      }
+    }
+    merged.sort((a, b) => a.startSeconds.compareTo(b.startSeconds));
+    _mergedSkipSegments = merged;
+
+    if (_nativeChapters.isNotEmpty) {
+      _chapters = _nativeChapters;
+      return;
+    }
+    if (merged.isEmpty) {
+      _chapters = [];
+      return;
+    }
+    final durSec = _player.state.duration.inMilliseconds / 1000.0;
+    final synth = <MediaChapter>[];
+    double cursor = 0.0;
+    for (final seg in merged) {
+      if (seg.startSeconds > cursor + 4.0) {
+        synth.add(
+          MediaChapter(
+            title: cursor < 1.0 ? 'Prologue' : 'Main Feature',
+            startSeconds: cursor,
+            endSeconds: seg.startSeconds,
+          ),
+        );
+      }
+      final segEnd = seg.endSeconds > seg.startSeconds
+          ? seg.endSeconds
+          : durSec;
+      final chTitle = switch (seg.type) {
+        'recap' => 'Recap',
+        'intro' => 'Opening Credits',
+        'credits' => 'End Credits',
+        'outro' => 'Ending',
+        _ => 'Chapter',
+      };
+      synth.add(
+        MediaChapter(
+          title: chTitle,
+          startSeconds: seg.startSeconds,
+          endSeconds: segEnd,
+        ),
+      );
+      cursor = segEnd > cursor ? segEnd : cursor;
+    }
+    if (durSec > cursor + 5.0) {
+      synth.add(
+        MediaChapter(
+          title: 'Main Feature',
+          startSeconds: cursor,
+          endSeconds: durSec,
+        ),
+      );
+    }
+    _chapters = synth;
+  }
+
+  SkipSegment? _activeSkipSegmentForHud(Duration pos, Duration dur) {
+    if (_mergedSkipSegments.isEmpty) return null;
+    final posSec = pos.inMilliseconds / 1000.0;
+    final durSec = dur.inMilliseconds / 1000.0;
+    for (final seg in _mergedSkipSegments) {
+      if (seg.containsPosition(posSec, durationSec: durSec)) {
+        if (seg.isOutroLike &&
+            (seg.endSeconds <= 0 ||
+                (durSec > 0 && seg.endSeconds >= durSec - 5.0)) &&
+            _nextEpisode != null) {
+          return SkipSegment(
+            type: seg.type,
+            label: 'Next Episode • E${_nextEpisode!.number}',
+            startSeconds: seg.startSeconds,
+            endSeconds: seg.endSeconds,
+            source: seg.source,
+          );
+        }
+        return seg;
+      }
+    }
+    return null;
+  }
+
+  void _maybeAutoSkipAt(Duration pos, Duration dur) {
+    if (_mergedSkipSegments.isEmpty ||
+        !_player.state.playing ||
+        _isSwitchingSource ||
+        _isApplyingRemoteMediaChange) {
+      return;
+    }
+    final settings = _settingsService;
+    if (settings == null) return;
+    final posSec = pos.inMilliseconds / 1000.0;
+    final durSec = dur.inMilliseconds / 1000.0;
+    for (final seg in _mergedSkipSegments) {
+      if (!seg.containsPosition(posSec, durationSec: durSec)) continue;
+      final segKey =
+          '${_currentEpisodeId ?? _currentMediaId}:${seg.type}:${seg.startSeconds.round()}';
+      if (seg.isIntroLike && settings.autoSkipIntro) {
+        if (_autoSkippedSegmentKeys.add(segKey)) {
+          _executeSkipSegment(seg, autoTriggered: true);
+        }
+        break;
+      }
+      if (seg.isOutroLike && settings.autoSkipOutro) {
+        if (_autoSkippedSegmentKeys.add(segKey)) {
+          _executeSkipSegment(seg, autoTriggered: true);
+        }
+        break;
+      }
+    }
+  }
+
+  Future<void> _executeSkipSegment(
+    SkipSegment seg, {
+    bool autoTriggered = false,
+  }) async {
+    final segKey =
+        '${_currentEpisodeId ?? _currentMediaId}:${seg.type}:${seg.startSeconds.round()}';
+    _autoSkippedSegmentKeys.add(segKey);
+    final durSec = _player.state.duration.inMilliseconds / 1000.0;
+    final nextEp = _nextEpisode;
+    if (seg.isOutroLike &&
+        nextEp != null &&
+        (seg.endSeconds <= 0 ||
+            (durSec > 0 && seg.endSeconds >= durSec - 5.0))) {
+      if (mounted) {
+        AppToast.show(
+          context,
+          autoTriggered
+              ? 'Auto-advancing to Episode ${nextEp.number}'
+              : 'Starting Episode ${nextEp.number}',
+          type: ToastType.info,
+          duration: const Duration(seconds: 2),
+        );
+      }
+      await _selectEpisode(nextEp);
+      return;
+    }
+    double targetSec = seg.endSeconds;
+    if (targetSec <= 0 && durSec > 0) {
+      targetSec = (durSec - 1.5).clamp(0.0, durSec);
+    }
+    if (targetSec > 0) {
+      _seek(Duration(milliseconds: (targetSec * 1000).round()));
+      if (mounted) {
+        AppToast.show(
+          context,
+          autoTriggered ? 'Auto-${seg.label.toLowerCase()}' : seg.label,
+          type: ToastType.info,
+          duration: const Duration(seconds: 2),
+        );
+      }
+    }
   }
 
   /// Switches streams mid-playback (mirror/quality/audio change) while restoring exact
@@ -984,7 +1347,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     Map<String, String>? headers,
   }) async {
     final currentPos = _player.state.position;
-    final savedPos = currentPos > Duration.zero ? currentPos : _lastKnownPlaybackPosition;
+    final savedPos = currentPos > Duration.zero
+        ? currentPos
+        : _lastKnownPlaybackPosition;
     if (savedPos > _lastKnownPlaybackPosition) {
       _lastKnownPlaybackPosition = savedPos;
     }
@@ -1011,7 +1376,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       late StreamSubscription<bool> bufSub;
       late StreamSubscription<Duration> posSub;
       bufSub = _player.stream.buffering.listen((buffering) {
-        if (!buffering && _player.state.duration > Duration.zero && !readyCompleter.isCompleted) {
+        if (!buffering &&
+            _player.state.duration > Duration.zero &&
+            !readyCompleter.isCompleted) {
           readyCompleter.complete();
         }
       });
@@ -1020,7 +1387,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           readyCompleter.complete();
         }
       });
-      await readyCompleter.future.timeout(const Duration(seconds: 4), onTimeout: () {});
+      await readyCompleter.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () {},
+      );
       await bufSub.cancel();
       await posSub.cancel();
       if (!mounted) return;
@@ -1039,7 +1409,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       _refreshAudioTracks();
 
       if (savedUploadName != null && savedUploadContent != null) {
-        await _applyUploadedSubtitle(savedUploadName, savedUploadContent, silent: true);
+        await _applyUploadedSubtitle(
+          savedUploadName,
+          savedUploadContent,
+          silent: true,
+        );
       } else if (savedOnlineSub != null) {
         await _selectOnlineSubtitle(savedOnlineSub, silent: true);
       } else if (savedSubLabel != 'Off' && savedSubLabel.isNotEmpty) {
@@ -1051,7 +1425,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         } else {
           final baseLang = savedSubLabel.split(' ').first.toLowerCase();
           final fallback = _availableSubtitles.firstWhere(
-            (s) => s.toLowerCase() != 'off' && s.toLowerCase().contains(baseLang),
+            (s) =>
+                s.toLowerCase() != 'off' && s.toLowerCase().contains(baseLang),
             orElse: () => '',
           );
           if (fallback.isNotEmpty) {
@@ -1116,24 +1491,34 @@ class _PlayerScreenState extends State<PlayerScreen>
       _currentServer = null;
       _isAutoServerMode = false;
       _currentStreamUrl = path;
-      _currentQuality =
-          offlineTask.resolvedQuality.isNotEmpty ? offlineTask.resolvedQuality : 'Offline';
+      _currentQuality = offlineTask.resolvedQuality.isNotEmpty
+          ? offlineTask.resolvedQuality
+          : 'Offline';
       _currentStreamResult = null;
     });
     await _openMediaPreservingSession(path);
-    if (offlineTask.localSubtitlePath != null && offlineTask.localSubtitlePath!.isNotEmpty) {
+    if (offlineTask.localSubtitlePath != null &&
+        offlineTask.localSubtitlePath!.isNotEmpty) {
       try {
         final subFile = File(offlineTask.localSubtitlePath!);
         if (await subFile.exists()) {
           final content = await subFile.readAsString();
           if (content.trim().isNotEmpty && mounted) {
-            await _applyUploadedSubtitle('Offline Subtitles', content, silent: true);
+            await _applyUploadedSubtitle(
+              'Offline Subtitles',
+              content,
+              silent: true,
+            );
           }
         }
       } catch (_) {}
     }
     if (mounted) {
-      AppToast.show(context, 'Switched to Offline Download', type: ToastType.success);
+      AppToast.show(
+        context,
+        'Switched to Offline Download',
+        type: ToastType.success,
+      );
     }
   }
 
@@ -1149,8 +1534,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     final dlLabel = dl == null
         ? null
         : (dl.serverName != null && dl.serverName!.trim().isNotEmpty
-            ? 'Downloaded from ${dl.serverName!.trim()}'
-            : 'Saved on this device');
+              ? 'Downloaded from ${dl.serverName!.trim()}'
+              : 'Saved on this device');
     return PlayerSettingsModal(
       player: _player,
       title: _currentTitle,
@@ -1171,13 +1556,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       isBottomSheet: isBottomSheet,
       isDrawer: isDrawer,
       isAutoServerMode: _isAutoServerMode,
-      activeAutoProvider: _currentStreamResult?.provider ?? _currentServer?.name,
+      activeAutoProvider:
+          _currentStreamResult?.provider ?? _currentServer?.name,
       isPlayingOffline: _isOffline,
       offlineDownloadLabel: dlLabel,
       offlineServerId: dl?.serverId,
       offlineServerName: dl?.serverName,
-      onSelectOffline: dl != null ? (onSelectOffline ?? _switchToOfflineDownload) : null,
-      onSelectServer: onSelectServer ?? (srv) => _loadServerAndStream(srv, isManualSwitch: true),
+      onSelectOffline: dl != null
+          ? (onSelectOffline ?? _switchToOfflineDownload)
+          : null,
+      onSelectServer:
+          onSelectServer ??
+          (srv) => _loadServerAndStream(srv, isManualSwitch: true),
       onSelectQuality: _switchSource,
       onSelectSubtitle: _switchSubtitle,
       onSelectAudioTrack: _switchAudioTrack,
@@ -1267,7 +1657,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final posMs = _player.state.position.inMilliseconds;
     final wasPlaying = _player.state.playing;
     final volNorm = _baseVolume.clamp(0.0, 1.0);
-    final subUrl = _externalSubtitleUrlMap[_currentSubtitleTrack] ?? widget.localSubtitlePath;
+    final subUrl =
+        _externalSubtitleUrlMap[_currentSubtitleTrack] ??
+        widget.localSubtitlePath;
 
     // Exit OS fullscreen cleanly BEFORE detaching/minimizing so reattaching never sticks in fullscreen
     bool wasOsFullscreen = _isFullscreen;
@@ -1373,7 +1765,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (e) {
       if (mounted) {
         setState(() => _isDetachingMorph = false);
-        AppToast.show(context, 'Failed to launch floating player window: $e', type: ToastType.error);
+        AppToast.show(
+          context,
+          'Failed to launch floating player window: $e',
+          type: ToastType.error,
+        );
       }
     }
   }
@@ -1385,7 +1781,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       builder: (ctx) {
         final mqSize = MediaQuery.of(ctx).size;
         final bool needsVirtualRotate =
-            !_isDesktop && _isFullscreen && !_isNativeMobileLandscape && mqSize.width <= mqSize.height;
+            !_isDesktop &&
+            _isFullscreen &&
+            !_isNativeMobileLandscape &&
+            mqSize.width <= mqSize.height;
         final dialog = Theme(
           data: AppTheme.darkTheme(),
           child: _CastTvDialog(
@@ -1394,16 +1793,26 @@ class _PlayerScreenState extends State<PlayerScreen>
             title: _currentTitle,
             onCastStarted: (tvName) {
               _player.pause();
-              AppToast.show(context, 'Casting to $tvName', type: ToastType.success);
+              AppToast.show(
+                context,
+                'Casting to $tvName',
+                type: ToastType.success,
+              );
             },
           ),
         );
-        return needsVirtualRotate ? RotatedBox(quarterTurns: 1, child: dialog) : dialog;
+        return needsVirtualRotate
+            ? RotatedBox(quarterTurns: 1, child: dialog)
+            : dialog;
       },
     );
   }
 
-  Future<void> _loadServerAndStream(Server srv, {bool isAutoFailover = false, bool isManualSwitch = false}) async {
+  Future<void> _loadServerAndStream(
+    Server srv, {
+    bool isAutoFailover = false,
+    bool isManualSwitch = false,
+  }) async {
     _bufferingWatchdog?.cancel();
     final wasOffline = _isOffline;
     final prevServer = _currentServer;
@@ -1422,11 +1831,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
 
     try {
-      final detailed = await ApiService().getSourcesDetailed(srv.id, title: _currentTitle);
+      final detailed = await ApiService().getSourcesDetailed(
+        srv.id,
+        title: _currentTitle,
+      );
       if (!mounted || loadToken != _serverLoadToken) return;
       final res = detailed.result;
       if (res == null || res.sources.isEmpty) {
-        _lastResolveError = detailed.error ?? 'Server returned 0 playable stream sources.';
+        _lastResolveError =
+            detailed.error ?? 'Server returned 0 playable stream sources.';
         throw Exception(_lastResolveError);
       }
 
@@ -1506,7 +1919,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
       _loadServerAndStream(nextServer, isAutoFailover: true);
     } else {
-      final errDetail = _lastResolveError != null && _lastResolveError!.isNotEmpty
+      final errDetail =
+          _lastResolveError != null && _lastResolveError!.isNotEmpty
           ? 'All sources failed: $_lastResolveError'
           : 'All stream sources exhausted for "$_currentTitle".';
       AppToast.show(
@@ -1524,33 +1938,64 @@ class _PlayerScreenState extends State<PlayerScreen>
     final audioLower = (srv.audio ?? '').toLowerCase();
 
     String? targetLang;
-    if (idLower.contains('dub-tl') || nameLower.contains('tagalog') || nameLower.contains('filipino') || audioLower.contains('tagalog') || audioLower.contains('filipino')) {
+    if (idLower.contains('dub-tl') ||
+        nameLower.contains('tagalog') ||
+        nameLower.contains('filipino') ||
+        audioLower.contains('tagalog') ||
+        audioLower.contains('filipino')) {
       targetLang = 'tl';
-    } else if (idLower.contains('dub-ko') || nameLower.contains('korean') || audioLower.contains('korean')) {
+    } else if (idLower.contains('dub-ko') ||
+        nameLower.contains('korean') ||
+        audioLower.contains('korean')) {
       targetLang = 'ko';
-    } else if (idLower.contains('dub-th') || nameLower.contains('thai') || audioLower.contains('thai')) {
+    } else if (idLower.contains('dub-th') ||
+        nameLower.contains('thai') ||
+        audioLower.contains('thai')) {
       targetLang = 'th';
-    } else if (idLower.contains('dub-zh') || nameLower.contains('chinese') || nameLower.contains('mandarin') || audioLower.contains('chinese') || audioLower.contains('mandarin')) {
+    } else if (idLower.contains('dub-zh') ||
+        nameLower.contains('chinese') ||
+        nameLower.contains('mandarin') ||
+        audioLower.contains('chinese') ||
+        audioLower.contains('mandarin')) {
       targetLang = 'zh';
-    } else if (idLower.contains('dub-id') || nameLower.contains('indonesian') || audioLower.contains('indonesian')) {
+    } else if (idLower.contains('dub-id') ||
+        nameLower.contains('indonesian') ||
+        audioLower.contains('indonesian')) {
       targetLang = 'id';
-    } else if (idLower.contains('dub-vi') || nameLower.contains('vietnamese') || audioLower.contains('vietnamese')) {
+    } else if (idLower.contains('dub-vi') ||
+        nameLower.contains('vietnamese') ||
+        audioLower.contains('vietnamese')) {
       targetLang = 'vi';
-    } else if (idLower.contains('dub-ms') || nameLower.contains('malay') || audioLower.contains('malay')) {
+    } else if (idLower.contains('dub-ms') ||
+        nameLower.contains('malay') ||
+        audioLower.contains('malay')) {
       targetLang = 'ms';
-    } else if (idLower.contains('dub-en') || audioLower.contains('english audio')) {
+    } else if (idLower.contains('dub-en') ||
+        audioLower.contains('english audio')) {
       targetLang = 'en';
-    } else if (idLower.contains('dub-de') || nameLower.contains('killjoy') || audioLower.contains('german')) {
+    } else if (idLower.contains('dub-de') ||
+        nameLower.contains('killjoy') ||
+        audioLower.contains('german')) {
       targetLang = 'de';
-    } else if (idLower.contains('dub-hi') || nameLower.contains('fade') || audioLower.contains('hindi')) {
+    } else if (idLower.contains('dub-hi') ||
+        nameLower.contains('fade') ||
+        audioLower.contains('hindi')) {
       targetLang = 'hi';
-    } else if (idLower.contains('dub-es') || nameLower.contains('omen') || audioLower.contains('spanish')) {
+    } else if (idLower.contains('dub-es') ||
+        nameLower.contains('omen') ||
+        audioLower.contains('spanish')) {
       targetLang = 'es';
-    } else if (idLower.contains('dub-pt') || nameLower.contains('raze') || audioLower.contains('portuguese')) {
+    } else if (idLower.contains('dub-pt') ||
+        nameLower.contains('raze') ||
+        audioLower.contains('portuguese')) {
       targetLang = 'pt';
-    } else if (idLower.contains('dub-fr') || nameLower.contains('chamber') || audioLower.contains('french')) {
+    } else if (idLower.contains('dub-fr') ||
+        nameLower.contains('chamber') ||
+        audioLower.contains('french')) {
       targetLang = 'fr';
-    } else if (idLower.contains('dub-ja') || nameLower.contains('jett') || audioLower.contains('japanese')) {
+    } else if (idLower.contains('dub-ja') ||
+        nameLower.contains('jett') ||
+        audioLower.contains('japanese')) {
       targetLang = 'ja';
     } else if (idLower.contains('dub-it') || audioLower.contains('italian')) {
       targetLang = 'it';
@@ -1570,10 +2015,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   static String? normalizeSubtitleToWebVtt(String raw) {
-    var cleaned = raw.replaceFirst('\uFEFF', '').replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    var cleaned = raw
+        .replaceFirst('\uFEFF', '')
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n');
     final trimmed = cleaned.trim();
     if (trimmed.isEmpty) return null;
-    final sample = trimmed.length > 600 ? trimmed.substring(0, 600).toLowerCase() : trimmed.toLowerCase();
+    final sample = trimmed.length > 600
+        ? trimmed.substring(0, 600).toLowerCase()
+        : trimmed.toLowerCase();
     if (sample.startsWith('<!doctype') ||
         sample.startsWith('<html') ||
         sample.contains('<head>') ||
@@ -1597,7 +2047,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _refreshActiveSubtitleCueImmediately() async {
     if (!mounted || _player.platform is! NativePlayer) return;
     final np = _player.platform as NativePlayer;
-    final baseDelay = _settingsService?.subtitleDelaySeconds ?? _lastAppliedSubDelay;
+    final baseDelay =
+        _settingsService?.subtitleDelaySeconds ?? _lastAppliedSubDelay;
     try {
       await np.setProperty('sub-visibility', 'yes');
       await np.setProperty('sub-delay', (baseDelay + 0.002).toStringAsFixed(3));
@@ -1610,16 +2061,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (_) {}
   }
 
-  Future<void> _applyUploadedSubtitle(String fileName, String content, {bool silent = false}) async {
+  Future<void> _applyUploadedSubtitle(
+    String fileName,
+    String content, {
+    bool silent = false,
+  }) async {
     try {
       final formattedContent = normalizeSubtitleToWebVtt(content);
       if (formattedContent == null) {
         if (mounted && !silent) {
-          AppToast.show(context, 'Selected file has no valid subtitle timing cues', type: ToastType.warning);
+          AppToast.show(
+            context,
+            'Selected file has no valid subtitle timing cues',
+            type: ToastType.warning,
+          );
         }
         return;
       }
-      await _player.setSubtitleTrack(SubtitleTrack.data(formattedContent, title: fileName, language: 'Custom'));
+      await _player.setSubtitleTrack(
+        SubtitleTrack.data(
+          formattedContent,
+          title: fileName,
+          language: 'Custom',
+        ),
+      );
       await _refreshActiveSubtitleCueImmediately();
       if (mounted) {
         setState(() {
@@ -1633,20 +2098,32 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
         });
         if (!silent) {
-          AppToast.show(context, 'Subtitle applied: $fileName', type: ToastType.success);
+          AppToast.show(
+            context,
+            'Subtitle applied: $fileName',
+            type: ToastType.success,
+          );
         }
       }
     } catch (e) {
       if (mounted && !silent) {
-        AppToast.show(context, 'Failed to apply uploaded subtitle', type: ToastType.error);
+        AppToast.show(
+          context,
+          'Failed to apply uploaded subtitle',
+          type: ToastType.error,
+        );
       }
     }
   }
 
-  Future<void> _selectOnlineSubtitle(models.SubtitleTrack item, {bool silent = false}) async {
+  Future<void> _selectOnlineSubtitle(
+    models.SubtitleTrack item, {
+    bool silent = false,
+  }) async {
     String label = item.lang.trim();
     if (label.isEmpty) label = 'External Subtitle';
-    if (_availableSubtitles.contains(label) && !_externalSubtitleUrlMap.containsKey(label)) {
+    if (_availableSubtitles.contains(label) &&
+        !_externalSubtitleUrlMap.containsKey(label)) {
       label = '$label (Online)';
     }
 
@@ -1673,12 +2150,16 @@ class _PlayerScreenState extends State<PlayerScreen>
         ),
       );
 
-      final normalized = resp.data != null ? normalizeSubtitleToWebVtt(resp.data!) : null;
+      final normalized = resp.data != null
+          ? normalizeSubtitleToWebVtt(resp.data!)
+          : null;
       if (normalized == null) {
         throw Exception('Upstream returned invalid or empty subtitle file');
       }
 
-      await _player.setSubtitleTrack(SubtitleTrack.data(normalized, title: label, language: label));
+      await _player.setSubtitleTrack(
+        SubtitleTrack.data(normalized, title: label, language: label),
+      );
       await _refreshActiveSubtitleCueImmediately();
       if (mounted) {
         setState(() {
@@ -1693,13 +2174,21 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
         });
         if (!silent) {
-          AppToast.show(context, 'Subtitles loaded: $label', type: ToastType.success);
+          AppToast.show(
+            context,
+            'Subtitles loaded: $label',
+            type: ToastType.success,
+          );
         }
       }
       return;
     } catch (e) {
       if (mounted && !silent) {
-        AppToast.show(context, 'Subtitle unavailable on that mirror — try another track', type: ToastType.warning);
+        AppToast.show(
+          context,
+          'Subtitle unavailable on that mirror — try another track',
+          type: ToastType.warning,
+        );
       }
       if (!silent) rethrow;
     }
@@ -1716,7 +2205,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     String langName = 'Track ${index + 1}';
     if (lang == 'en' || lang == 'eng') {
       langName = 'English';
-    } else if (lang == 'zh' || lang == 'zho' || lang == 'chi' || lang == 'yue') {
+    } else if (lang == 'zh' ||
+        lang == 'zho' ||
+        lang == 'chi' ||
+        lang == 'yue') {
       langName = 'Chinese / Cantonese';
     } else if (lang == 'ja' || lang == 'jpn') {
       langName = 'Japanese';
@@ -1762,7 +2254,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final audioList = <String>[];
 
     // 1. Native player audio streams
-    final nativeAudio = _player.state.tracks.audio.where((a) => a.id != 'no').toList();
+    final nativeAudio = _player.state.tracks.audio
+        .where((a) => a.id != 'no')
+        .toList();
     for (int i = 0; i < nativeAudio.length; i++) {
       final a = nativeAudio[i];
       final label = _formatAudioTrackName(a, i, nativeAudio.length);
@@ -1776,25 +2270,54 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (nativeAudio.length > 1 &&
         !_userPickedAudioTrack &&
         !(_currentServer?.id.toLowerCase().contains('-srv-dub-') ?? false)) {
-      final origLang = (widget.originalLanguage ?? _details?.originalLanguage ?? '')
-          .trim()
-          .toLowerCase();
-      final isOrigIndian = {'hi', 'ta', 'te', 'ml', 'kn', 'mr', 'bn', 'pa', 'gu'}.contains(origLang);
+      final origLang =
+          (widget.originalLanguage ?? _details?.originalLanguage ?? '')
+              .trim()
+              .toLowerCase();
+      final isOrigIndian = {
+        'hi',
+        'ta',
+        'te',
+        'ml',
+        'kn',
+        'mr',
+        'bn',
+        'pa',
+        'gu',
+      }.contains(origLang);
       bool matchesCode(AudioTrack t, String code) {
         final c = code.trim().toLowerCase();
         if (c.isEmpty) return false;
         final l = (t.language ?? '').trim().toLowerCase();
         final tt = (t.title ?? '').trim().toLowerCase();
         if (c == 'en') {
-          return l == 'en' || l == 'eng' || tt.contains('english') || tt == 'orig' || tt.contains('original');
+          return l == 'en' ||
+              l == 'eng' ||
+              tt.contains('english') ||
+              tt == 'orig' ||
+              tt.contains('original');
         }
         return l == c || l.startsWith(c) || tt.contains(c);
       }
+
       bool isIndianTrack(AudioTrack t) {
         final l = (t.language ?? '').trim().toLowerCase();
         final tt = (t.title ?? '').trim().toLowerCase();
-        for (final ind in ['hi', 'hin', 'hindi', 'ta', 'tamil', 'te', 'telugu', 'ml', 'malayalam', 'kn', 'kannada']) {
-          if (l == ind || tt == ind || (ind.length >= 4 && tt.contains(ind))) return true;
+        for (final ind in [
+          'hi',
+          'hin',
+          'hindi',
+          'ta',
+          'tamil',
+          'te',
+          'telugu',
+          'ml',
+          'malayalam',
+          'kn',
+          'kannada',
+        ]) {
+          if (l == ind || tt == ind || (ind.length >= 4 && tt.contains(ind)))
+            return true;
         }
         return false;
       }
@@ -1828,11 +2351,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       final activeNative = _player.state.track.audio;
       if (preferredNative != null && activeNative.id != preferredNative.id) {
         if ((isIndianTrack(activeNative) && !isOrigIndian) ||
-            (!matchesCode(activeNative, origLang) && !matchesCode(activeNative, 'en'))) {
+            (!matchesCode(activeNative, origLang) &&
+                !matchesCode(activeNative, 'en'))) {
           _applyLockedNativeAudio(preferredNative);
           final pickedIdx = nativeAudio.indexOf(preferredNative);
           if (pickedIdx >= 0) {
-            _currentAudioTrack = _formatAudioTrackName(preferredNative, pickedIdx, nativeAudio.length);
+            _currentAudioTrack = _formatAudioTrackName(
+              preferredNative,
+              pickedIdx,
+              nativeAudio.length,
+            );
           }
         }
       }
@@ -1847,7 +2375,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
         final lockedIdx = nativeAudio.indexOf(locked);
         if (lockedIdx >= 0) {
-          _currentAudioTrack = _formatAudioTrackName(locked, lockedIdx, nativeAudio.length);
+          _currentAudioTrack = _formatAudioTrackName(
+            locked,
+            lockedIdx,
+            nativeAudio.length,
+          );
         }
       }
     }
@@ -1865,12 +2397,16 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (!audioList.contains(dubLabel)) audioList.add(dubLabel);
       } else if (up.contains('[SUB]') && !hasSubServer) {
         hasSubServer = true;
-        final subLabel = _isAnime ? '[SUB] Japanese Audio (Server)' : '[SUB] Original Audio (Server)';
+        final subLabel = _isAnime
+            ? '[SUB] Japanese Audio (Server)'
+            : '[SUB] Original Audio (Server)';
         _serverAudioTrackMap[subLabel] = s;
         if (!audioList.contains(subLabel)) audioList.add(subLabel);
       } else if (idLower.contains('-srv-dub-')) {
         final cleanName = s.name.trim();
-        final dubLabel = cleanName.toLowerCase().contains('dub') ? cleanName : '$cleanName (Dub)';
+        final dubLabel = cleanName.toLowerCase().contains('dub')
+            ? cleanName
+            : '$cleanName (Dub)';
         if (!_serverAudioTrackMap.containsKey(dubLabel)) {
           _serverAudioTrackMap[dubLabel] = s;
           if (!audioList.contains(dubLabel)) audioList.add(dubLabel);
@@ -1886,7 +2422,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final subList = <String>['Off'];
 
     // Native embedded subtitle tracks
-    final nativeSubs = _player.state.tracks.subtitle.where((s) => s.id != 'no').toList();
+    final nativeSubs = _player.state.tracks.subtitle
+        .where((s) => s.id != 'no')
+        .toList();
     for (int i = 0; i < nativeSubs.length; i++) {
       final s = nativeSubs[i];
       String label = s.title?.trim() ?? '';
@@ -1907,7 +2445,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     // External WebVTT / SRT subtitles from stream result
     if (_currentStreamResult != null) {
       for (final extSub in _currentStreamResult!.subtitles) {
-        if (extSub.url.trim().isEmpty || extSub.lang.toLowerCase() == 'off') continue;
+        if (extSub.url.trim().isEmpty || extSub.lang.toLowerCase() == 'off')
+          continue;
         String label = extSub.lang.trim();
         if (subList.contains(label)) {
           label = '$label (External)';
@@ -1923,14 +2462,19 @@ class _PlayerScreenState extends State<PlayerScreen>
       _availableAudioTracks = audioList;
       _availableSubtitles = subList;
       final activeSrv = _currentServer;
-      if (_currentAudioTrack == 'Default' && activeSrv != null && activeSrv.id.toLowerCase().contains('-srv-dub-')) {
+      if (_currentAudioTrack == 'Default' &&
+          activeSrv != null &&
+          activeSrv.id.toLowerCase().contains('-srv-dub-')) {
         final cleanName = activeSrv.name.trim();
-        final dubLabel = cleanName.toLowerCase().contains('dub') ? cleanName : '$cleanName (Dub)';
+        final dubLabel = cleanName.toLowerCase().contains('dub')
+            ? cleanName
+            : '$cleanName (Dub)';
         if (_availableAudioTracks.contains(dubLabel)) {
           _currentAudioTrack = dubLabel;
         }
       }
-      if ((_currentAudioTrack == 'Default' || !_availableAudioTracks.contains(_currentAudioTrack)) &&
+      if ((_currentAudioTrack == 'Default' ||
+              !_availableAudioTracks.contains(_currentAudioTrack)) &&
           audioList.isNotEmpty) {
         final activeNativeId = _player.state.track.audio.id;
         String? matchedLabel;
@@ -1946,20 +2490,25 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   AudioTrack? _findLockedNativeAudioTrack() {
-    final tracks = _player.state.tracks.audio.where((a) => a.id != 'no').toList();
+    final tracks = _player.state.tracks.audio
+        .where((a) => a.id != 'no')
+        .toList();
     if (tracks.isEmpty) return null;
-    if (_lockedNativeAudioTrackId != null && _lockedNativeAudioTrackId!.isNotEmpty) {
+    if (_lockedNativeAudioTrackId != null &&
+        _lockedNativeAudioTrackId!.isNotEmpty) {
       for (final t in tracks) {
         if (t.id == _lockedNativeAudioTrackId) return t;
       }
     }
-    if (_lockedNativeAudioTrackTitle != null && _lockedNativeAudioTrackTitle!.trim().isNotEmpty) {
+    if (_lockedNativeAudioTrackTitle != null &&
+        _lockedNativeAudioTrackTitle!.trim().isNotEmpty) {
       final wantTitle = _lockedNativeAudioTrackTitle!.trim().toLowerCase();
       for (final t in tracks) {
         if ((t.title ?? '').trim().toLowerCase() == wantTitle) return t;
       }
     }
-    if (_lockedNativeAudioTrackLang != null && _lockedNativeAudioTrackLang!.trim().isNotEmpty) {
+    if (_lockedNativeAudioTrackLang != null &&
+        _lockedNativeAudioTrackLang!.trim().isNotEmpty) {
       final wantLang = _lockedNativeAudioTrackLang!.trim().toLowerCase();
       for (final t in tracks) {
         if ((t.language ?? '').trim().toLowerCase() == wantLang) return t;
@@ -1972,7 +2521,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     unawaited(_player.setAudioTrack(track));
     if (_player.platform is NativePlayer) {
       try {
-        unawaited((_player.platform as NativePlayer).setProperty('aid', track.id));
+        unawaited(
+          (_player.platform as NativePlayer).setProperty('aid', track.id),
+        );
       } catch (_) {}
     }
   }
@@ -1996,7 +2547,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           _refreshAudioTracks();
         }
       }
-      final eps = await ApiService().getEpisodes(widget.mediaId, season: _selectedSeason);
+      final eps = await ApiService().getEpisodes(
+        widget.mediaId,
+        season: _selectedSeason,
+      );
       if (mounted) {
         setState(() {
           _episodes = eps;
@@ -2026,32 +2580,49 @@ class _PlayerScreenState extends State<PlayerScreen>
     final preferOffline = _settingsService?.preferOfflineDownloads ?? true;
     final dlSvc = _tryDownloadService(context, listen: false);
     if (preferOffline && !roomService.isInParty && dlSvc != null) {
-      final offlineTask = dlSvc.findCompleted(_currentMediaId, episodeId: ep.id);
+      final offlineTask = dlSvc.findCompleted(
+        _currentMediaId,
+        episodeId: ep.id,
+      );
       if (offlineTask != null && offlineTask.localVideoPath != null) {
         _resetPerFilmSessionState();
         setState(() {
           _currentTitle = widget.title;
-          _currentSubtitle = ep.title.isNotEmpty ? ep.title : 'Episode ${ep.number}';
+          _currentSubtitle = ep.title.isNotEmpty
+              ? ep.title
+              : 'Episode ${ep.number}';
           _currentEpisodeId = ep.id;
           _currentStreamUrl = offlineTask.localVideoPath!;
-          _currentQuality =
-              offlineTask.resolvedQuality.isNotEmpty ? offlineTask.resolvedQuality : 'Offline';
+          _currentQuality = offlineTask.resolvedQuality.isNotEmpty
+              ? offlineTask.resolvedQuality
+              : 'Offline';
           _currentStreamResult = null;
         });
         await _openMedia(offlineTask.localVideoPath!);
-        if (offlineTask.localSubtitlePath != null && offlineTask.localSubtitlePath!.isNotEmpty) {
+        _refreshNativeChapters();
+        _loadSkipTimes();
+        if (offlineTask.localSubtitlePath != null &&
+            offlineTask.localSubtitlePath!.isNotEmpty) {
           try {
             final subFile = File(offlineTask.localSubtitlePath!);
             if (await subFile.exists()) {
               final content = await subFile.readAsString();
               if (content.trim().isNotEmpty && mounted) {
-                await _applyUploadedSubtitle('Offline Subtitles', content, silent: true);
+                await _applyUploadedSubtitle(
+                  'Offline Subtitles',
+                  content,
+                  silent: true,
+                );
               }
             }
           } catch (_) {}
         }
         if (mounted) {
-          AppToast.show(context, 'Playing offline download', type: ToastType.success);
+          AppToast.show(
+            context,
+            'Playing offline download',
+            type: ToastType.success,
+          );
         }
         return;
       }
@@ -2065,7 +2636,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
 
     try {
-      final servers = await ApiService().getServers(ep.id, title: _currentTitle);
+      final servers = await ApiService().getServers(
+        ep.id,
+        title: _currentTitle,
+      );
       if (servers.isEmpty) {
         throw Exception('No streaming servers available for this episode.');
       }
@@ -2084,18 +2658,26 @@ class _PlayerScreenState extends State<PlayerScreen>
         );
       }
 
-      final streamRes = await ApiService().getSources(srv.id, title: _currentTitle);
+      final streamRes = await ApiService().getSources(
+        srv.id,
+        title: _currentTitle,
+      );
       if (streamRes == null || streamRes.sources.isEmpty) {
         throw Exception('Episode stream could not be resolved.');
       }
 
       final preferredQuality = _settingsService?.defaultQuality ?? 'Auto';
-      final src = pickPreferredQualitySource(streamRes.sources, preferredQuality);
+      final src = pickPreferredQualitySource(
+        streamRes.sources,
+        preferredQuality,
+      );
       if (mounted) {
         _resetPerFilmSessionState();
         setState(() {
           _currentTitle = widget.title;
-          _currentSubtitle = ep.title.isNotEmpty ? ep.title : 'Episode ${ep.number}';
+          _currentSubtitle = ep.title.isNotEmpty
+              ? ep.title
+              : 'Episode ${ep.number}';
           _currentEpisodeId = ep.id;
           _currentStreamUrl = src.url;
           _currentQuality = src.quality;
@@ -2103,6 +2685,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         });
         _openMedia(src.url, headers: streamRes.headers);
         _loadAvailableServers();
+        _loadSkipTimes();
+        _refreshNativeChapters();
       }
     } catch (e) {
       if (mounted) {
@@ -2119,7 +2703,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final roomService = Provider.of<RoomService>(context, listen: false);
     final localStore = Provider.of<LocalStoreService>(context, listen: false);
 
-    if (_currentRoomCode != null && _currentRoomCode!.isNotEmpty && !roomService.isConnected) {
+    if (_currentRoomCode != null &&
+        _currentRoomCode!.isNotEmpty &&
+        !roomService.isConnected) {
       roomService.connect(
         roomId: _currentRoomCode!,
         userId: localStore.peerId,
@@ -2129,7 +2715,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     // If host enters player and room is already connected, broadcast media immediately!
-    if (roomService.isInParty && roomService.isHost && _currentStreamUrl.isNotEmpty) {
+    if (roomService.isInParty &&
+        roomService.isHost &&
+        _currentStreamUrl.isNotEmpty) {
       roomService.sendChangeMedia(
         widget.mediaId,
         _currentTitle,
@@ -2145,20 +2733,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     // Handlers for incoming sync events (respecting _isPartySynced)
     roomService.onRoomStateReceived = (roomState) {
       if (!mounted || !_isPartySynced) return;
-      if (roomState.serverId != null && roomState.serverId!.isNotEmpty && _currentServer?.id != roomState.serverId) {
-        final matched = _availableServers.where((s) => s.id == roomState.serverId).toList();
+      if (roomState.serverId != null &&
+          roomState.serverId!.isNotEmpty &&
+          _currentServer?.id != roomState.serverId) {
+        final matched = _availableServers
+            .where((s) => s.id == roomState.serverId)
+            .toList();
         _currentServer = matched.isNotEmpty
             ? matched.first
-            : Server(id: roomState.serverId!, name: roomState.serverName ?? 'Synced Server');
+            : Server(
+                id: roomState.serverId!,
+                name: roomState.serverName ?? 'Synced Server',
+              );
       }
-      if (roomState.streamUrl.isNotEmpty && roomState.streamUrl != _currentStreamUrl) {
+      if (roomState.streamUrl.isNotEmpty &&
+          roomState.streamUrl != _currentStreamUrl) {
         setState(() {
           _currentTitle = roomState.title;
           _currentStreamUrl = roomState.streamUrl;
           _isAutoServerMode = false;
         });
         _player.stop();
-        _player.open(Media(roomState.streamUrl, httpHeaders: roomState.headers));
+        _player.open(
+          Media(roomState.streamUrl, httpHeaders: roomState.headers),
+        );
       }
       final currentPos = roomState.currentPosition;
       if (currentPos > 0) {
@@ -2200,70 +2798,82 @@ class _PlayerScreenState extends State<PlayerScreen>
       _player.seek(Duration(milliseconds: (position * 1000).toInt()));
     };
 
-    roomService.onMediaChangedReceived = (
-      mediaId,
-      title,
-      streamUrl, {
-      String? serverId,
-      String? serverName,
-      double? position,
-    }) async {
-      if (!mounted || !_isPartySynced) return;
-      final bool isSameMediaServerSwitch = mediaId == _currentMediaId;
-      Server? nextSrv;
-      if (serverId != null && serverId.isNotEmpty) {
-        final matched = _availableServers.where((s) => s.id == serverId).toList();
-        nextSrv = matched.isNotEmpty
-            ? matched.first
-            : Server(id: serverId, name: (serverName != null && serverName.isNotEmpty) ? serverName : 'Synced Server');
-      }
-      setState(() {
-        _currentTitle = title;
-        _currentStreamUrl = streamUrl;
-        _isAutoServerMode = false;
-        if (nextSrv != null) {
-          _currentServer = nextSrv;
-          _serverStatuses[nextSrv.id] = ServerStateStatus.active;
-        }
-      });
-      roomService.localActiveMediaId = mediaId;
-      final headers = roomService.state?.headers;
-      _isApplyingRemoteMediaChange = true;
-      try {
-        if (isSameMediaServerSwitch) {
-          if (position != null && position > 0) {
-            _lastKnownPlaybackPosition = Duration(milliseconds: (position * 1000).round());
+    roomService.onMediaChangedReceived =
+        (
+          mediaId,
+          title,
+          streamUrl, {
+          String? serverId,
+          String? serverName,
+          double? position,
+        }) async {
+          if (!mounted || !_isPartySynced) return;
+          final bool isSameMediaServerSwitch = mediaId == _currentMediaId;
+          Server? nextSrv;
+          if (serverId != null && serverId.isNotEmpty) {
+            final matched = _availableServers
+                .where((s) => s.id == serverId)
+                .toList();
+            nextSrv = matched.isNotEmpty
+                ? matched.first
+                : Server(
+                    id: serverId,
+                    name: (serverName != null && serverName.isNotEmpty)
+                        ? serverName
+                        : 'Synced Server',
+                  );
           }
-          await _openMediaPreservingSession(streamUrl, headers: headers);
-          if (mounted) {
-            AppToast.show(
-              context,
-              'Party switched source: ${serverName ?? nextSrv?.name ?? 'Synced Server'}',
-              type: ToastType.info,
-            );
+          setState(() {
+            _currentTitle = title;
+            _currentStreamUrl = streamUrl;
+            _isAutoServerMode = false;
+            if (nextSrv != null) {
+              _currentServer = nextSrv;
+              _serverStatuses[nextSrv.id] = ServerStateStatus.active;
+            }
+          });
+          roomService.localActiveMediaId = mediaId;
+          final headers = roomService.state?.headers;
+          _isApplyingRemoteMediaChange = true;
+          try {
+            if (isSameMediaServerSwitch) {
+              if (position != null && position > 0) {
+                _lastKnownPlaybackPosition = Duration(
+                  milliseconds: (position * 1000).round(),
+                );
+              }
+              await _openMediaPreservingSession(streamUrl, headers: headers);
+              if (mounted) {
+                AppToast.show(
+                  context,
+                  'Party switched source: ${serverName ?? nextSrv?.name ?? 'Synced Server'}',
+                  type: ToastType.info,
+                );
+              }
+            } else {
+              await _player.stop();
+              await _player.open(
+                Media(
+                  streamUrl,
+                  httpHeaders: headers,
+                  start: (position != null && position > 0)
+                      ? Duration(milliseconds: (position * 1000).round())
+                      : null,
+                ),
+              );
+              await _player.play();
+              if (mounted) {
+                AppToast.show(
+                  context,
+                  'Now playing with party: $title',
+                  type: ToastType.info,
+                );
+              }
+            }
+          } finally {
+            _isApplyingRemoteMediaChange = false;
           }
-        } else {
-          await _player.stop();
-          await _player.open(
-            Media(
-              streamUrl,
-              httpHeaders: headers,
-              start: (position != null && position > 0) ? Duration(milliseconds: (position * 1000).round()) : null,
-            ),
-          );
-          await _player.play();
-          if (mounted) {
-            AppToast.show(
-              context,
-              'Now playing with party: $title',
-              type: ToastType.info,
-            );
-          }
-        }
-      } finally {
-        _isApplyingRemoteMediaChange = false;
-      }
-    };
+        };
 
     // Continuous Sync Drift Guard: Checks every 4 seconds to correct drift > 2.5s
     _syncCheckTimer?.cancel();
@@ -2315,7 +2925,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
 
     if (room.currentPosition > 0) {
-      _player.seek(Duration(milliseconds: (room.currentPosition * 1000).round()));
+      _player.seek(
+        Duration(milliseconds: (room.currentPosition * 1000).round()),
+      );
     }
 
     AppToast.show(
@@ -2360,8 +2972,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       final bucket = h >= 2000
           ? 2160
           : (h >= 1350
-              ? 1440
-              : (h >= 960 ? 1080 : (h >= 640 ? 720 : (h >= 420 ? 480 : 360))));
+                ? 1440
+                : (h >= 960
+                      ? 1080
+                      : (h >= 640 ? 720 : (h >= 420 ? 480 : 360))));
       final existing = tierByHeight[bucket];
       if (existing == null || (vt.bitrate ?? 0) > (existing.bitrate ?? 0)) {
         tierByHeight[bucket] = vt;
@@ -2376,11 +2990,16 @@ class _PlayerScreenState extends State<PlayerScreen>
       _nativeVideoTrackMap[autoLabel] = VideoTrack.auto();
       opts.add(StreamSource(url: baseUrl, quality: autoLabel, isM3U8: true));
 
-      final heights = tierByHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+      final heights = tierByHeight.keys.toList()
+        ..sort((a, b) => b.compareTo(a));
       for (final h in heights) {
         final label = h >= 2160
             ? '2160p 4K'
-            : (h >= 1440 ? '1440p QHD' : (h >= 960 ? '1080p HD' : (h >= 640 ? '720p HD' : '${h}p SD')));
+            : (h >= 1440
+                  ? '1440p QHD'
+                  : (h >= 960
+                        ? '1080p HD'
+                        : (h >= 640 ? '720p HD' : '${h}p SD')));
         _nativeVideoTrackMap[label] = tierByHeight[h]!;
         opts.add(StreamSource(url: baseUrl, quality: label, isM3U8: true));
       }
@@ -2401,9 +3020,17 @@ class _PlayerScreenState extends State<PlayerScreen>
       final exact = rawSources.where((s) => s.quality == _currentQuality);
       preferredMatch = exact.isNotEmpty
           ? exact.first.quality
-          : rawSources.firstWhere((s) => s.url == baseUrl, orElse: () => rawSources.first).quality;
-    } else if (baseUrl.toLowerCase().contains('.m3u8')) {
-      final baseLabel = rawSources.isNotEmpty ? rawSources.first.quality : 'Auto (Best)';
+          : rawSources
+                .firstWhere(
+                  (s) => s.url == baseUrl,
+                  orElse: () => rawSources.first,
+                )
+                .quality;
+    } else if (baseUrl.toLowerCase().contains('.m3u8') ||
+        rawSources.any((s) => s.isM3U8)) {
+      final baseLabel = rawSources.isNotEmpty
+          ? rawSources.first.quality
+          : 'Auto (Best)';
       final tiers = <(String, int)>[
         (baseLabel, -1),
         ('720p HD', 2400000),
@@ -2414,7 +3041,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         _hlsBitrateTierMap[t.$1] = t.$2;
         opts.add(StreamSource(url: baseUrl, quality: t.$1, isM3U8: true));
       }
-      preferredMatch = opts.any((o) => o.quality == _currentQuality) ? _currentQuality : baseLabel;
+      preferredMatch = opts.any((o) => o.quality == _currentQuality)
+          ? _currentQuality
+          : baseLabel;
     } else if (rawSources.isNotEmpty) {
       opts.addAll(rawSources);
       preferredMatch = rawSources.first.quality;
@@ -2433,7 +3062,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _switchSource(StreamSource source) async {
     if (source.quality == _currentQuality) {
       if (mounted) {
-        AppToast.show(context, 'Already playing ${source.quality}', type: ToastType.info);
+        AppToast.show(
+          context,
+          'Already playing ${source.quality}',
+          type: ToastType.info,
+        );
       }
       return;
     }
@@ -2441,13 +3074,20 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_nativeVideoTrackMap.containsKey(source.quality)) {
       if (_player.platform is NativePlayer) {
         try {
-          await (_player.platform as NativePlayer).setProperty('hls-bitrate', 'max');
+          await (_player.platform as NativePlayer).setProperty(
+            'hls-bitrate',
+            'max',
+          );
         } catch (_) {}
       }
       await _player.setVideoTrack(_nativeVideoTrackMap[source.quality]!);
       if (mounted) {
         setState(() => _currentQuality = source.quality);
-        AppToast.show(context, 'Quality: ${source.quality}', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Quality: ${source.quality}',
+          type: ToastType.success,
+        );
       }
       return;
     }
@@ -2464,7 +3104,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       if (mounted) {
         setState(() => _currentQuality = source.quality);
-        AppToast.show(context, 'Quality: ${source.quality}', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Quality: ${source.quality}',
+          type: ToastType.success,
+        );
       }
       return;
     }
@@ -2492,11 +3136,18 @@ class _PlayerScreenState extends State<PlayerScreen>
       await _player.setAudioTrack(targetTrack);
       if (_player.platform is NativePlayer) {
         try {
-          await (_player.platform as NativePlayer).setProperty('aid', targetTrack.id);
+          await (_player.platform as NativePlayer).setProperty(
+            'aid',
+            targetTrack.id,
+          );
         } catch (_) {}
       }
       if (mounted) {
-        AppToast.show(context, 'Audio switched: $trackLabel', type: ToastType.info);
+        AppToast.show(
+          context,
+          'Audio switched: $trackLabel',
+          type: ToastType.info,
+        );
       }
       return;
     }
@@ -2507,7 +3158,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       final res = await ApiService().getSources(srv.id, title: _currentTitle);
       if (res != null && res.sources.isNotEmpty && mounted) {
         final preferredQuality = _settingsService?.defaultQuality ?? 'Auto';
-        final picked = pickPreferredQualitySource(res.sources, preferredQuality);
+        final picked = pickPreferredQualitySource(
+          res.sources,
+          preferredQuality,
+        );
         setState(() {
           _currentServer = srv;
           _currentStreamUrl = picked.url;
@@ -2518,11 +3172,19 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (!mounted) return;
         _autoSelectLanguageAudio(srv);
         _refreshAudioTracks();
-        AppToast.show(context, 'Audio feed switched: $trackLabel', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Audio feed switched: $trackLabel',
+          type: ToastType.success,
+        );
         return;
       }
       if (mounted) {
-        AppToast.show(context, '$trackLabel is unavailable for this title.', type: ToastType.warning);
+        AppToast.show(
+          context,
+          '$trackLabel is unavailable for this title.',
+          type: ToastType.warning,
+        );
       }
       return;
     }
@@ -2591,12 +3253,16 @@ class _PlayerScreenState extends State<PlayerScreen>
             receiveTimeout: const Duration(seconds: 10),
           ),
         );
-        final normalized = resp.data != null ? normalizeSubtitleToWebVtt(resp.data!) : null;
+        final normalized = resp.data != null
+            ? normalizeSubtitleToWebVtt(resp.data!)
+            : null;
         if (normalized == null) {
           throw Exception('Empty or invalid subtitle file');
         }
         _lastActiveSubtitleTrack = sub;
-        await _player.setSubtitleTrack(SubtitleTrack.data(normalized, title: sub, language: sub));
+        await _player.setSubtitleTrack(
+          SubtitleTrack.data(normalized, title: sub, language: sub),
+        );
         await _refreshActiveSubtitleCueImmediately();
         if (mounted && !silent) {
           AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
@@ -2620,8 +3286,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     // Fallback: scan tracks
     final tracks = _player.state.tracks.subtitle;
     for (final t in tracks) {
-      if ((t.language != null && t.language!.toLowerCase() == sub.toLowerCase()) ||
-          (t.title != null && t.title!.toLowerCase().contains(sub.toLowerCase()))) {
+      if ((t.language != null &&
+              t.language!.toLowerCase() == sub.toLowerCase()) ||
+          (t.title != null &&
+              t.title!.toLowerCase().contains(sub.toLowerCase()))) {
         _lastActiveSubtitleTrack = sub;
         await _player.setSubtitleTrack(t);
         await _refreshActiveSubtitleCueImmediately();
@@ -2648,24 +3316,30 @@ class _PlayerScreenState extends State<PlayerScreen>
     } else {
       target = _availableSubtitles.firstWhere(
         (s) => s != 'Off' && s.toLowerCase().contains('english'),
-        orElse: () => _availableSubtitles.firstWhere(
-          (s) => s != 'Off',
-          orElse: () => '',
-        ),
+        orElse: () =>
+            _availableSubtitles.firstWhere((s) => s != 'Off', orElse: () => ''),
       );
     }
 
     if (target == null || target.isEmpty) {
       if (mounted) {
         _openPlayerSettings(PlayerSettingsTab.subs);
-        AppToast.show(context, 'Search or load a subtitle track', type: ToastType.info);
+        AppToast.show(
+          context,
+          'Search or load a subtitle track',
+          type: ToastType.info,
+        );
       }
       return;
     }
 
     await _switchSubtitle(target, silent: true);
     if (mounted && _currentSubtitleTrack != 'Off') {
-      AppToast.show(context, 'Subtitles: $_currentSubtitleTrack (C)', type: ToastType.success);
+      AppToast.show(
+        context,
+        'Subtitles: $_currentSubtitleTrack (C)',
+        type: ToastType.success,
+      );
     }
   }
 
@@ -2684,7 +3358,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     final ctx = _videoBoundsKey.currentContext;
     if (ctx != null) {
       final ro = ctx.findRenderObject();
-      if (ro is RenderBox && ro.hasSize && ro.size.width > 0 && ro.size.height > 0) {
+      if (ro is RenderBox &&
+          ro.hasSize &&
+          ro.size.width > 0 &&
+          ro.size.height > 0) {
         final topLeft = ro.localToGlobal(Offset.zero);
         return topLeft & ro.size;
       }
@@ -2697,7 +3374,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     Rect? customStartRect,
     bool forceStart = false,
   }) async {
-    if (_isFullscreen == enter || (_isFullscreenMorphActive && !forceStart) || _isMinimizing) {
+    if (_isFullscreen == enter ||
+        (_isFullscreenMorphActive && !forceStart) ||
+        _isMinimizing) {
       return;
     }
     final screenSize = MediaQuery.of(context).size;
@@ -2776,7 +3455,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (!mounted) return;
 
       bool enteredNativeLandscape = false;
-      if (_useHybridOsLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      if (_useHybridOsLandscape &&
+          !kIsWeb &&
+          (Platform.isAndroid || Platform.isIOS)) {
         await _setAndroidRotationAnimation('jumpcut');
         try {
           await SystemChrome.setPreferredOrientations([
@@ -2784,7 +3465,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             DeviceOrientation.landscapeRight,
           ]);
         } catch (_) {}
-        enteredNativeLandscape = await _waitForMobileOrientation(landscape: true);
+        enteredNativeLandscape = await _waitForMobileOrientation(
+          landscape: true,
+        );
         if (!mounted) return;
       }
 
@@ -2798,11 +3481,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       } catch (_) {}
       if (!mounted) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _reportPipSourceRect(),
+      );
     } else {
       _savedPortraitVideoRect ??= _computeNonFullscreenPlayerRect(context);
       final mqSize = MediaQuery.of(context).size;
-      final bool wasNativeLandscape = _isNativeMobileLandscape || mqSize.width > mqSize.height;
+      final bool wasNativeLandscape =
+          _isNativeMobileLandscape || mqSize.width > mqSize.height;
 
       _fullscreenAnimController.value = 1.0;
       setState(() {
@@ -2816,7 +3502,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       });
       _syncVolumeOrientationState();
 
-      if (_useHybridOsLandscape && wasNativeLandscape && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      if (_useHybridOsLandscape &&
+          wasNativeLandscape &&
+          !kIsWeb &&
+          (Platform.isAndroid || Platform.isIOS)) {
         await _setAndroidRotationAnimation('jumpcut');
         try {
           await SystemChrome.setPreferredOrientations([
@@ -2839,12 +3528,17 @@ class _PlayerScreenState extends State<PlayerScreen>
           _isNativeMobileLandscape = false;
         });
         _syncVolumeOrientationState();
-        WidgetsBinding.instance.addPostFrameCallback((_) => _reportPipSourceRect());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _reportPipSourceRect(),
+        );
       }
     }
   }
 
-  VolumeControlService? _tryVolumeService(BuildContext ctx, {bool listen = false}) {
+  VolumeControlService? _tryVolumeService(
+    BuildContext ctx, {
+    bool listen = false,
+  }) {
     try {
       return Provider.of<VolumeControlService>(ctx, listen: listen);
     } catch (_) {
@@ -2854,11 +3548,14 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _syncVolumeOrientationState() {
     if (!mounted) return;
-    final virtualLand = !_isDesktop &&
+    final virtualLand =
+        !_isDesktop &&
         _isFullscreen &&
         !_isNativeMobileLandscape &&
         MediaQuery.of(context).size.width < MediaQuery.of(context).size.height;
-    (_volumeService ?? _tryVolumeService(context))?.setVirtualLandscape(virtualLand);
+    (_volumeService ?? _tryVolumeService(context))?.setVirtualLandscape(
+      virtualLand,
+    );
   }
 
   void _handleDoubleTapSeek(bool isLeft) {
@@ -2923,12 +3620,21 @@ class _PlayerScreenState extends State<PlayerScreen>
               duration: const Duration(milliseconds: 160),
               curve: AppMotion.easeOut,
               child: Container(
-                key: Key(_seekFeedbackIsLeft ? 'seek_indicator_left' : 'seek_indicator_right'),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                key: Key(
+                  _seekFeedbackIsLeft
+                      ? 'seek_indicator_left'
+                      : 'seek_indicator_right',
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 11,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.74),
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.accent.withValues(alpha: 0.22),
@@ -2940,7 +3646,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      _seekFeedbackIcon(_seekFeedbackIsLeft, _seekFeedbackStepSeconds),
+                      _seekFeedbackIcon(
+                        _seekFeedbackIsLeft,
+                        _seekFeedbackStepSeconds,
+                      ),
                       color: AppColors.accentBright,
                       size: 22,
                     ),
@@ -3028,7 +3737,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           final roomService = Provider.of<RoomService>(context, listen: false);
           roomService.connect(
             roomId: roomCode,
-            userId: auth.userId ?? 'user_${DateTime.now().millisecondsSinceEpoch}',
+            userId:
+                auth.userId ?? 'user_${DateTime.now().millisecondsSinceEpoch}',
             username: auth.username ?? 'Host',
           );
           AppToast.show(
@@ -3082,16 +3792,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_player.state.playing && mounted) {
       double durSecs = 3.5;
       try {
-        durSecs = Provider.of<SettingsService>(context, listen: false).autoHideControlsSeconds;
+        durSecs = Provider.of<SettingsService>(
+          context,
+          listen: false,
+        ).autoHideControlsSeconds;
       } catch (_) {}
       if (durSecs <= 0) {
         return; // 'Never' option selected
       }
-      _hideControlsTimer = Timer(Duration(milliseconds: (durSecs * 1000).round()), () {
-        if (mounted && _player.state.playing) {
-          setState(() => _controlsVisible = false);
-        }
-      });
+      _hideControlsTimer = Timer(
+        Duration(milliseconds: (durSecs * 1000).round()),
+        () {
+          if (mounted && _player.state.playing) {
+            setState(() => _controlsVisible = false);
+          }
+        },
+      );
     }
   }
 
@@ -3134,7 +3850,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
 
-    if ((event.logicalKey == LogicalKeyboardKey.keyF || event.logicalKey == LogicalKeyboardKey.f11) && !isRepeat) {
+    if ((event.logicalKey == LogicalKeyboardKey.keyF ||
+            event.logicalKey == LogicalKeyboardKey.f11) &&
+        !isRepeat) {
       _toggleFullscreen();
       return true;
     } else if (event.logicalKey == LogicalKeyboardKey.keyC && !isRepeat) {
@@ -3231,7 +3949,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted) return;
 
     // Hand off seamlessly into FloatingMiniPlayer while keeping Android Auto-PiP armed.
-    final playbackService = Provider.of<PlaybackService>(context, listen: false);
+    final playbackService = Provider.of<PlaybackService>(
+      context,
+      listen: false,
+    );
     _disposedForPiP = true;
     _readyToPop = true;
     playbackService.startFloating(
@@ -3272,7 +3993,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             _isEpisodesOpen) {
           setState(_dismissOverlaysForPip);
         }
-      } else if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
+      } else if (state == AppLifecycleState.resumed &&
+          _waitingForPipSettingsReturn) {
         _waitingForPipSettingsReturn = false;
         _checkAndEnterPipOnReturn();
       }
@@ -3281,15 +4003,24 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _checkAndEnterPipOnReturn() async {
     try {
-      final allowed = await _pipChannel.invokeMethod<bool>('checkPipPermission') ?? false;
+      final allowed =
+          await _pipChannel.invokeMethod<bool>('checkPipPermission') ?? false;
       if (allowed) {
         if (mounted) {
           _syncAutoPip();
-          AppToast.show(context, 'Picture-in-Picture enabled!', type: ToastType.success);
+          AppToast.show(
+            context,
+            'Picture-in-Picture enabled!',
+            type: ToastType.success,
+          );
         }
         await _pipChannel.invokeMethod('enterPip');
       } else if (mounted) {
-        AppToast.show(context, 'Picture-in-Picture permission is still off', type: ToastType.warning);
+        AppToast.show(
+          context,
+          'Picture-in-Picture permission is still off',
+          type: ToastType.warning,
+        );
       }
     } catch (_) {}
   }
@@ -3386,7 +4117,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Size _currentViewportSize(BuildContext ctx) {
     final ro = _videoBoundsKey.currentContext?.findRenderObject();
-    if (ro is RenderBox && ro.hasSize && ro.size.width > 0 && ro.size.height > 0) {
+    if (ro is RenderBox &&
+        ro.hasSize &&
+        ro.size.width > 0 &&
+        ro.size.height > 0) {
       return ro.size;
     }
     return MediaQuery.of(ctx).size;
@@ -3422,13 +4156,24 @@ class _PlayerScreenState extends State<PlayerScreen>
                   wordSpacing: 1.0,
                   color: Color(settings.subtitleTextColor),
                   fontWeight: FontWeight.bold,
-                  backgroundColor: Colors.black.withValues(alpha: settings.subtitleBackgroundOpacity),
+                  backgroundColor: Colors.black.withValues(
+                    alpha: settings.subtitleBackgroundOpacity,
+                  ),
                   shadows: const [
-                    Shadow(color: Colors.black, blurRadius: 4, offset: Offset(0, 1.5)),
+                    Shadow(
+                      color: Colors.black,
+                      blurRadius: 4,
+                      offset: Offset(0, 1.5),
+                    ),
                   ],
                 ),
                 textAlign: TextAlign.center,
-                padding: EdgeInsets.fromLTRB(24, 16, 24, settings.subtitleBottomPadding),
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  16,
+                  24,
+                  settings.subtitleBottomPadding,
+                ),
               ),
             ),
           ),
@@ -3450,8 +4195,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           return videoWidget;
         }
 
-        final bool usesPortraitMinimizeWrapper = !_isFullscreen && !_isFullscreenMorphActive && !_isDesktop;
-        final bool disableEdgeVolumeHud = usesPortraitMinimizeWrapper || _isDesktop;
+        final bool usesPortraitMinimizeWrapper =
+            !_isFullscreen && !_isFullscreenMorphActive && !_isDesktop;
+        final bool disableEdgeVolumeHud =
+            usesPortraitMinimizeWrapper || _isDesktop;
 
         void handleZoomStart() => _zoomController.beginPinch();
         void handleZoomUpdate(double gestureScale) {
@@ -3462,7 +4209,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
           if (mounted) {
             setState(() {});
-            _showZoomBadge(step.label, haptic: step.justSnapped || step.justUnlocked);
+            _showZoomBadge(
+              step.label,
+              haptic: step.justSnapped || step.justUnlocked,
+            );
           }
         }
 
@@ -3484,10 +4234,12 @@ class _PlayerScreenState extends State<PlayerScreen>
           onDoubleTapRight: () => _handleDoubleTapSeek(false),
           onVolumeSwipeStart: disableEdgeVolumeHud
               ? null
-              : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+              : () =>
+                    (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
           onVolumeSwipeUpdate: disableEdgeVolumeHud
               ? null
-              : (delta) => (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+              : (delta) => (_volumeService ?? _tryVolumeService(context))
+                    ?.updateDragDelta(delta),
           onVolumeSwipeEnd: disableEdgeVolumeHud
               ? null
               : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
@@ -3512,7 +4264,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                         _controlsVisible = false;
                       });
                     }
-                    _minimizeController.value = (_minimizeDragAccum / 230.0).clamp(0.0, 1.0);
+                    _minimizeController.value = (_minimizeDragAccum / 230.0)
+                        .clamp(0.0, 1.0);
                   }
                 }
               : null,
@@ -3523,10 +4276,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                     _minimizeToMiniPlayerAnimated();
                   } else {
                     _minimizeController
-                        .animateTo(0.0, duration: const Duration(milliseconds: 180), curve: AppMotion.easeOut)
+                        .animateTo(
+                          0.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: AppMotion.easeOut,
+                        )
                         .whenComplete(() {
-                      if (mounted) setState(() => _isMinimizing = false);
-                    });
+                          if (mounted) setState(() => _isMinimizing = false);
+                        });
                   }
                 }
               : null,
@@ -3543,7 +4300,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.55),
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.15),
+                      ),
                     ),
                     child: const CircularProgressIndicator(
                       color: AppColors.accentBright,
@@ -3579,17 +4338,25 @@ class _PlayerScreenState extends State<PlayerScreen>
         if (usesPortraitMinimizeWrapper) {
           return LayoutBuilder(
             builder: (ctx, boxConstraints) {
-              final width = boxConstraints.maxWidth > 0 ? boxConstraints.maxWidth : MediaQuery.of(ctx).size.width;
-              final height = boxConstraints.maxHeight > 0 ? boxConstraints.maxHeight : 220.0;
+              final width = boxConstraints.maxWidth > 0
+                  ? boxConstraints.maxWidth
+                  : MediaQuery.of(ctx).size.width;
+              final height = boxConstraints.maxHeight > 0
+                  ? boxConstraints.maxHeight
+                  : 220.0;
               return MobileGesturesOverlay(
                 seekDurationSeconds: settings.seekDurationSeconds,
                 showBuiltinIndicator: false,
                 onTap: _handleBackgroundTap,
                 onDoubleTapLeft: () => _handleDoubleTapSeek(true),
                 onDoubleTapRight: () => _handleDoubleTapSeek(false),
-                onVolumeSwipeStart: () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
-                onVolumeSwipeUpdate: (delta) => (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
-                onVolumeSwipeEnd: () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+                onVolumeSwipeStart: () =>
+                    (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+                onVolumeSwipeUpdate: (delta) =>
+                    (_volumeService ?? _tryVolumeService(context))
+                        ?.updateDragDelta(delta),
+                onVolumeSwipeEnd: () =>
+                    (_volumeService ?? _tryVolumeService(context))?.endDrag(),
                 onZoomStart: handleZoomStart,
                 onZoomUpdate: handleZoomUpdate,
                 onZoomEnd: handleZoomEnd,
@@ -3608,19 +4375,27 @@ class _PlayerScreenState extends State<PlayerScreen>
                         _controlsVisible = false;
                       });
                     }
-                    _minimizeController.value = (_minimizeDragAccum / (height > 0 ? height : 230.0)).clamp(0.0, 1.0);
+                    _minimizeController.value =
+                        (_minimizeDragAccum / (height > 0 ? height : 230.0))
+                            .clamp(0.0, 1.0);
                   }
                 },
                 onMinimizeDragEnd: (vel) {
                   if (!_isMinimizing) return;
-                  if (vel > 450.0 || _minimizeController.value >= 0.28 || width < 0) {
+                  if (vel > 450.0 ||
+                      _minimizeController.value >= 0.28 ||
+                      width < 0) {
                     _minimizeToMiniPlayerAnimated();
                   } else {
                     _minimizeController
-                        .animateTo(0.0, duration: const Duration(milliseconds: 180), curve: AppMotion.easeOut)
+                        .animateTo(
+                          0.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: AppMotion.easeOut,
+                        )
                         .whenComplete(() {
-                      if (mounted) setState(() => _isMinimizing = false);
-                    });
+                          if (mounted) setState(() => _isMinimizing = false);
+                        });
                   }
                 },
                 child: Stack(
@@ -3636,7 +4411,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.55),
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.15),
+                            ),
                           ),
                           child: const CircularProgressIndicator(
                             color: AppColors.accentBright,
@@ -3693,15 +4470,25 @@ class _PlayerScreenState extends State<PlayerScreen>
                     builder: (context, snapshotPos) {
                       final position = snapshotPos.data ?? Duration.zero;
                       final volSvc = _tryVolumeService(context, listen: true);
-                      final boostPct = _settingsService?.volumeBoostPercent ?? 100;
-                      final double volume = (!kIsWeb && Platform.isAndroid && volSvc != null)
+                      final boostPct =
+                          _settingsService?.volumeBoostPercent ?? 100;
+                      final double volume =
+                          (!kIsWeb && Platform.isAndroid && volSvc != null)
                           ? volSvc.volume
-                          : (_baseVolume < 0.999 ? _baseVolume.clamp(0.0, 1.0) : (boostPct / 100.0).clamp(1.0, 2.5));
+                          : (_baseVolume < 0.999
+                                ? _baseVolume.clamp(0.0, 1.0)
+                                : (boostPct / 100.0).clamp(1.0, 2.5));
+                      final activeSkipSeg = _activeSkipSegmentForHud(
+                        position,
+                        duration,
+                      );
 
                       return DesktopHUD(
                         isVisible: _controlsVisible,
                         title: _currentTitle,
-                        subtitle: _currentSubtitle != null && _currentSubtitle!.isNotEmpty
+                        subtitle:
+                            _currentSubtitle != null &&
+                                _currentSubtitle!.isNotEmpty
                             ? '$_currentSubtitle • $_activeSourceLabel'
                             : (_isFullscreen ? _activeSourceLabel : null),
                         isPlaying: isPlaying,
@@ -3709,15 +4496,32 @@ class _PlayerScreenState extends State<PlayerScreen>
                         position: position,
                         buffered: _buffered,
                         duration: duration,
+                        skipSegments: _mergedSkipSegments,
+                        activeSkipSegment: activeSkipSeg,
+                        onSkipActiveSegment: activeSkipSeg == null
+                            ? null
+                            : () => _executeSkipSegment(activeSkipSeg),
+                        chapters: _chapters,
+                        onSelectChapter: (ch) {
+                          _seek(
+                            Duration(
+                              milliseconds: (ch.startSeconds * 1000).round(),
+                            ),
+                          );
+                          _onUserInteraction();
+                        },
                         volume: volume,
                         isMuted: volume == 0.0,
                         isFullscreen: _isFullscreen,
                         isOffline: _isOffline,
                         isRoom: isRoomActive,
                         roomCode: _currentRoomCode ?? roomService.currentRoomId,
-                        participantCount: roomService.state?.participants.length ?? 1,
+                        participantCount:
+                            roomService.state?.participants.length ?? 1,
                         isPartySynced: _isPartySynced,
-                        onTogglePartySync: isRoomActive ? _togglePartySync : null,
+                        onTogglePartySync: isRoomActive
+                            ? _togglePartySync
+                            : null,
                         isChatOpen: _isChatOpen,
                         hasEpisodes: _isSeries,
                         isEpisodesOpen: _isEpisodesOpen,
@@ -3733,12 +4537,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onPlayPause: _togglePlayPause,
                         onSeek: _seek,
                         onVolumeChange: (val) {
-                          final volSvc = _volumeService ?? _tryVolumeService(context);
+                          final volSvc =
+                              _volumeService ?? _tryVolumeService(context);
                           if (!kIsWeb && Platform.isAndroid && volSvc != null) {
-                            volSvc.setVolume(val.clamp(0.0, 1.0), showHud: true);
+                            volSvc.setVolume(
+                              val.clamp(0.0, 1.0),
+                              showHud: true,
+                            );
                           } else if (val <= 1.0) {
                             final clamped = val.clamp(0.0, 1.0);
-                            if ((_settingsService?.volumeBoostPercent ?? 100) != 100) {
+                            if ((_settingsService?.volumeBoostPercent ?? 100) !=
+                                100) {
                               _settingsService?.setVolumeBoostPercent(100);
                             }
                             setState(() => _baseVolume = clamped);
@@ -3750,29 +4559,37 @@ class _PlayerScreenState extends State<PlayerScreen>
                           } else {
                             setState(() => _baseVolume = 1.0);
                             volSvc?.setVolume(1.0, showHud: false);
-                            _settingsService?.setVolumeBoostPercent((val * 100).round().clamp(100, 250));
+                            _settingsService?.setVolumeBoostPercent(
+                              (val * 100).round().clamp(100, 250),
+                            );
                             _applyAudioDsp();
                           }
                           _onUserInteraction();
                         },
                         onToggleMute: () {
-                          final volSvc = _volumeService ?? _tryVolumeService(context);
+                          final volSvc =
+                              _volumeService ?? _tryVolumeService(context);
                           if (volSvc != null) {
                             volSvc.toggleMute();
                           } else {
-                            setState(() => _baseVolume = _baseVolume > 0 ? 0.0 : 1.0);
+                            setState(
+                              () => _baseVolume = _baseVolume > 0 ? 0.0 : 1.0,
+                            );
                             _syncPlayerEffectiveVolume();
                           }
                           _onUserInteraction();
                         },
                         onToggleFullscreen: _toggleFullscreen,
                         onToggleChat: () {
-                          final isMobile = MediaQuery.of(context).size.width < 700;
+                          final isMobile =
+                              MediaQuery.of(context).size.width < 700;
                           if (isMobile && !_isFullscreen) {
                             _openMobileChatSheet(roomService);
                           } else if (!_isFullscreen && _isDesktop) {
                             setState(() {
-                              _selectedRightTab = (_selectedRightTab == 2 ? 1 : 2);
+                              _selectedRightTab = (_selectedRightTab == 2
+                                  ? 1
+                                  : 2);
                             });
                           } else {
                             setState(() {
@@ -3801,19 +4618,25 @@ class _PlayerScreenState extends State<PlayerScreen>
                         onOpenVolumeHud: _isDesktop
                             ? null
                             : () {
-                                (_volumeService ?? _tryVolumeService(context))?.showExpanded();
+                                (_volumeService ?? _tryVolumeService(context))
+                                    ?.showExpanded();
                                 _onUserInteraction();
                               },
                         onVolumeSwipeStart: _isDesktop
                             ? null
-                            : () => (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
+                            : () =>
+                                  (_volumeService ?? _tryVolumeService(context))
+                                      ?.beginDrag(),
                         onVolumeSwipeUpdate: _isDesktop
                             ? null
                             : (delta) =>
-                                (_volumeService ?? _tryVolumeService(context))?.updateDragDelta(delta),
+                                  (_volumeService ?? _tryVolumeService(context))
+                                      ?.updateDragDelta(delta),
                         onVolumeSwipeEnd: _isDesktop
                             ? null
-                            : () => (_volumeService ?? _tryVolumeService(context))?.endDrag(),
+                            : () =>
+                                  (_volumeService ?? _tryVolumeService(context))
+                                      ?.endDrag(),
                         isZoomed: _zoomController.isZoomed,
                         onZoomStart: () => _zoomController.beginPinch(),
                         onZoomUpdate: (gestureScale) {
@@ -3824,7 +4647,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                           );
                           if (mounted) {
                             setState(() {});
-                            _showZoomBadge(step.label, haptic: step.justSnapped || step.justUnlocked);
+                            _showZoomBadge(
+                              step.label,
+                              haptic: step.justSnapped || step.justUnlocked,
+                            );
                           }
                         },
                         onZoomEnd: () {
@@ -3832,7 +4658,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                           if (mounted) setState(() {});
                         },
                         onZoomPanUpdate: (delta) {
-                          _zoomController.updatePan(delta, _currentViewportSize(context));
+                          _zoomController.updatePan(
+                            delta,
+                            _currentViewportSize(context),
+                          );
                           if (mounted) setState(() {});
                         },
                       );
@@ -3842,7 +4671,8 @@ class _PlayerScreenState extends State<PlayerScreen>
               );
             },
           ),
-          if (_zoomBadgeText != null || (_zoomController.isZoomed && _controlsVisible))
+          if (_zoomBadgeText != null ||
+              (_zoomController.isZoomed && _controlsVisible))
             Positioned(
               top: MediaQuery.of(context).padding.top + 52,
               left: 0,
@@ -3858,16 +4688,25 @@ class _PlayerScreenState extends State<PlayerScreen>
                     _showZoomBadge('Original');
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.72),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.55)),
+                      border: Border.all(
+                        color: AppColors.accentBright.withValues(alpha: 0.55),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.zoom_out_map_rounded, color: AppColors.accentBright, size: 15),
+                        const Icon(
+                          Icons.zoom_out_map_rounded,
+                          color: AppColors.accentBright,
+                          size: 15,
+                        ),
                         const SizedBox(width: 6),
                         Text(
                           _zoomBadgeText ??
@@ -3890,16 +4729,21 @@ class _PlayerScreenState extends State<PlayerScreen>
               child: Builder(
                 builder: (drawerCtx) {
                   final screenWidth = MediaQuery.of(drawerCtx).size.width;
-                  final drawerWidth = (_isDesktop ? 360.0 : (screenWidth * 0.48)).clamp(280.0, 380.0);
-                  final slideAnim = Tween<Offset>(
-                    begin: const Offset(1.0, 0.0),
-                    end: Offset.zero,
-                  ).animate(
-                    CurvedAnimation(
-                      parent: _settingsDrawerController,
-                      curve: AppMotion.easeDrawer,
-                    ),
-                  );
+                  final drawerWidth =
+                      (_isDesktop ? 360.0 : (screenWidth * 0.48)).clamp(
+                        280.0,
+                        380.0,
+                      );
+                  final slideAnim =
+                      Tween<Offset>(
+                        begin: const Offset(1.0, 0.0),
+                        end: Offset.zero,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: _settingsDrawerController,
+                          curve: AppMotion.easeDrawer,
+                        ),
+                      );
                   return Stack(
                     children: [
                       Positioned.fill(
@@ -3908,7 +4752,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                           onTap: _closePlayerSettings,
                           child: FadeTransition(
                             opacity: _settingsDrawerController,
-                            child: Container(color: Colors.black.withValues(alpha: 0.50)),
+                            child: Container(
+                              color: Colors.black.withValues(alpha: 0.50),
+                            ),
                           ),
                         ),
                       ),
@@ -4047,7 +4893,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         return;
       }
       final srv = servers.first;
-      final streamRes = await ApiService().getSources(srv.id, title: item.title);
+      final streamRes = await ApiService().getSources(
+        srv.id,
+        title: item.title,
+      );
       if (streamRes == null || streamRes.sources.isEmpty) {
         if (mounted) {
           AppToast.show(
@@ -4061,7 +4910,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
       if (!mounted) return;
       final preferredQuality = _settingsService?.defaultQuality ?? 'Auto';
-      final picked = pickPreferredQualitySource(streamRes.sources, preferredQuality);
+      final picked = pickPreferredQualitySource(
+        streamRes.sources,
+        preferredQuality,
+      );
       _resetPerFilmSessionState();
       setState(() {
         _currentTitle = item.title;
@@ -4124,7 +4976,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                       ? Image.network(
                           item.poster,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Icon(Icons.movie_rounded, color: Colors.white24),
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.movie_rounded,
+                            color: Colors.white24,
+                          ),
                         )
                       : const Icon(Icons.movie_rounded, color: Colors.white24),
                 ),
@@ -4150,19 +5005,29 @@ class _PlayerScreenState extends State<PlayerScreen>
                         if (item.year != null)
                           Text(
                             item.year!,
-                            style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11),
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.5),
+                              fontSize: 11,
+                            ),
                           ),
                         if (item.year != null) const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.surfaceBorder,
                             borderRadius: BorderRadius.circular(3),
                           ),
-                            child: Text(
-                              item.quality ?? 'HD',
-                              style: const TextStyle(color: AppColors.accentBright, fontSize: 10, fontWeight: FontWeight.bold),
+                          child: Text(
+                            item.quality ?? 'HD',
+                            style: const TextStyle(
+                              color: AppColors.accentBright,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
                             ),
+                          ),
                         ),
                       ],
                     ),
@@ -4185,7 +5050,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   ) {
     final showChat = isRoomActive && _isChatOpen;
     final showEpisodes = _isEpisodesOpen;
-    final hasSidebar = !_isFullscreenMorphActive && _isFullscreen && (showChat || showEpisodes);
+    final hasSidebar =
+        !_isFullscreenMorphActive &&
+        _isFullscreen &&
+        (showChat || showEpisodes);
     final logicalWidth = MediaQuery.of(stageCtx).size.width;
 
     return Stack(
@@ -4211,7 +5079,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             child: Container(
               decoration: BoxDecoration(
                 color: AppColors.surface.withValues(alpha: 0.96),
-                border: const Border(left: BorderSide(color: AppColors.surfaceBorder)),
+                border: const Border(
+                  left: BorderSide(color: AppColors.surfaceBorder),
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.6),
@@ -4249,7 +5119,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       return Stack(
         children: [
           Positioned.fill(
-            child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
+            child:
+                videoSlot ??
+                _buildVideoPlayerWithHUD(roomService, isRoomActive),
           ),
           if (hasSidebar) ...[
             Positioned.fill(
@@ -4270,7 +5142,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               child: Container(
                 decoration: BoxDecoration(
                   color: AppColors.surface.withValues(alpha: 0.96),
-                  border: const Border(left: BorderSide(color: AppColors.surfaceBorder)),
+                  border: const Border(
+                    left: BorderSide(color: AppColors.surfaceBorder),
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.6),
@@ -4295,7 +5169,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     return Row(
       children: [
         Expanded(
-          child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
+          child:
+              videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
         ),
         AnimatedContainer(
           duration: const Duration(milliseconds: 420),
@@ -4312,11 +5187,11 @@ class _PlayerScreenState extends State<PlayerScreen>
               alignment: Alignment.topRight,
               child: hasSidebar
                   ? (showEpisodes
-                      ? _buildEpisodesDrawer()
-                      : RoomChatDrawer(
-                          roomService: roomService,
-                          onClose: () => setState(() => _isChatOpen = false),
-                        ))
+                        ? _buildEpisodesDrawer()
+                        : RoomChatDrawer(
+                            roomService: roomService,
+                            onClose: () => setState(() => _isChatOpen = false),
+                          ))
                   : const SizedBox.shrink(),
             ),
           ),
@@ -4340,7 +5215,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     return _episodes.where((ep) {
       final numStr = ep.number.toString();
       if (qNum.isNotEmpty && numStr == qNum) return true;
-      if (qNum.isNotEmpty && numStr.contains(qNum) && (qRaw == numStr || qRaw.startsWith('ep') || qRaw.startsWith('e$qNum'))) {
+      if (qNum.isNotEmpty &&
+          numStr.contains(qNum) &&
+          (qRaw == numStr ||
+              qRaw.startsWith('ep') ||
+              qRaw.startsWith('e$qNum'))) {
         return true;
       }
       return ep.title.toLowerCase().contains(qRaw) ||
@@ -4349,7 +5228,12 @@ class _PlayerScreenState extends State<PlayerScreen>
     }).toList();
   }
 
-  Widget _buildEpisodeGridSearchBar({EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 20, vertical: 6)}) {
+  Widget _buildEpisodeGridSearchBar({
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
+      horizontal: 20,
+      vertical: 6,
+    ),
+  }) {
     if (_episodes.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: padding,
@@ -4360,10 +5244,18 @@ class _PlayerScreenState extends State<PlayerScreen>
         decoration: InputDecoration(
           hintText: 'Search episode number or title...',
           hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
-          prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 17),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Colors.white54,
+            size: 17,
+          ),
           suffixIcon: _episodeGridQuery.isNotEmpty
               ? IconButton(
-                  icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 16),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white54,
+                    size: 16,
+                  ),
                   onPressed: () {
                     _episodeGridSearchCtrl.clear();
                     setState(() => _episodeGridQuery = '');
@@ -4373,7 +5265,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           isDense: true,
           filled: true,
           fillColor: Colors.white.withValues(alpha: 0.06),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 8,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: AppColors.surfaceBorder),
@@ -4395,7 +5290,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     final dlSvc = _tryDownloadService(context, listen: false);
     if (dlSvc == null || kIsWeb || _isOffline) return;
 
-    final item = _details ??
+    final item =
+        _details ??
         MediaItem(
           id: _currentMediaId,
           title: _currentTitle,
@@ -4410,7 +5306,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         : null;
 
     final defaultPref = _settingsService?.defaultQuality ?? 'Best';
-    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? 'Best' : defaultPref;
+    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty)
+        ? 'Best'
+        : defaultPref;
 
     final autoOpt = Server(id: '__auto__', name: 'Auto (Best)', badge: 'Best');
     final serverChoices = <Server>[
@@ -4427,126 +5325,184 @@ class _PlayerScreenState extends State<PlayerScreen>
       serverChoices.insert(1, selectedDlServer);
     }
 
-    final chosen = await showAppGlassSheet<({String quality, String? serverId, String serverName})>(
-      context: context,
-      isScrollControlled: true,
-      grabber: true,
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final palette = AppColors.of(ctx);
-          const options = [
-            (key: 'Best', desc: 'Highest available bitrate'),
-            (key: '1080p', desc: 'Full HD (1080p)'),
-            (key: '720p', desc: 'HD balanced size (720p)'),
-            (key: '480p', desc: 'Data saver (480p SD)'),
-            (key: '360p', desc: 'Smallest & fastest (360p)'),
-          ];
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                activeEp != null ? 'Download E${activeEp.number} • $_currentTitle' : 'Download "$_currentTitle"',
-                style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Source: ${selectedDlServer.id == _currentServer?.id ? '${selectedDlServer.name} (Currently Playing)' : selectedDlServer.name}',
-                style: TextStyle(color: palette.accentBright, fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: serverChoices.map((srv) {
-                    final sel = srv.id == selectedDlServer.id;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        onTap: () => setSheetState(() => selectedDlServer = srv),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: sel
-                                ? AppColors.accent.withValues(alpha: palette.isDark ? 0.52 : 0.85)
-                                : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+    final chosen =
+        await showAppGlassSheet<
+          ({String quality, String? serverId, String serverName})
+        >(
+          context: context,
+          isScrollControlled: true,
+          grabber: true,
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final palette = AppColors.of(ctx);
+              const options = [
+                (key: 'Best', desc: 'Highest available bitrate'),
+                (key: '1080p', desc: 'Full HD (1080p)'),
+                (key: '720p', desc: 'HD balanced size (720p)'),
+                (key: '480p', desc: 'Data saver (480p SD)'),
+                (key: '360p', desc: 'Smallest & fastest (360p)'),
+              ];
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    activeEp != null
+                        ? 'Download E${activeEp.number} • $_currentTitle'
+                        : 'Download "$_currentTitle"',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Source: ${selectedDlServer.id == _currentServer?.id ? '${selectedDlServer.name} (Currently Playing)' : selectedDlServer.name}',
+                    style: TextStyle(
+                      color: palette.accentBright,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: serverChoices.map((srv) {
+                        final sel = srv.id == selectedDlServer.id;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(AppRadii.pill),
-                            border: Border.all(
-                              color: sel ? AppColors.accentBright : palette.surfaceBorder,
+                            onTap: () =>
+                                setSheetState(() => selectedDlServer = srv),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: sel
+                                    ? AppColors.accent.withValues(
+                                        alpha: palette.isDark ? 0.52 : 0.85,
+                                      )
+                                    : (palette.isDark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.pill,
+                                ),
+                                border: Border.all(
+                                  color: sel
+                                      ? AppColors.accentBright
+                                      : palette.surfaceBorder,
+                                ),
+                              ),
+                              child: Text(
+                                srv.name,
+                                style: TextStyle(
+                                  color: sel
+                                      ? Colors.white
+                                      : palette.textSecondary,
+                                  fontSize: 11.5,
+                                  fontWeight: sel
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
                             ),
                           ),
-                          child: Text(
-                            srv.name,
-                            style: TextStyle(
-                              color: sel ? Colors.white : palette.textSecondary,
-                              fontSize: 11.5,
-                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ...options.map((opt) {
+                    final sel =
+                        selectedQuality.toLowerCase() == opt.key.toLowerCase();
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: sel
+                            ? AppColors.accent.withValues(alpha: 0.28)
+                            : (palette.isDark ? Colors.white : Colors.black)
+                                  .withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: sel
+                              ? AppColors.accentBright
+                              : palette.glassBorder,
                         ),
                       ),
+                      child: ListTile(
+                        dense: true,
+                        title: Text(
+                          opt.key,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        subtitle: Text(
+                          opt.desc,
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        trailing: sel
+                            ? const Icon(
+                                Icons.check_circle_rounded,
+                                color: AppColors.accentBright,
+                                size: 19,
+                              )
+                            : null,
+                        onTap: () =>
+                            setSheetState(() => selectedQuality = opt.key),
+                      ),
                     );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...options.map((opt) {
-                final sel = selectedQuality.toLowerCase() == opt.key.toLowerCase();
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: sel
-                        ? AppColors.accent.withValues(alpha: 0.28)
-                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: sel ? AppColors.accentBright : palette.glassBorder),
-                  ),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(
-                      opt.key,
-                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5),
+                  }),
+                  const SizedBox(height: 8),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                    subtitle: Text(
-                      opt.desc,
-                      style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                    icon: const Icon(Icons.download_rounded, size: 19),
+                    label: Text(
+                      'Start Download ($selectedQuality)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                      ),
                     ),
-                    trailing: sel ? const Icon(Icons.check_circle_rounded, color: AppColors.accentBright, size: 19) : null,
-                    onTap: () => setSheetState(() => selectedQuality = opt.key),
+                    onPressed: () => Navigator.of(ctx).pop((
+                      quality: selectedQuality,
+                      serverId: selectedDlServer.id == '__auto__'
+                          ? null
+                          : selectedDlServer.id,
+                      serverName: selectedDlServer.name,
+                    )),
                   ),
-                );
-              }),
-              const SizedBox(height: 8),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.download_rounded, size: 19),
-                label: Text(
-                  'Start Download ($selectedQuality)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                ),
-                onPressed: () => Navigator.of(ctx).pop((
-                  quality: selectedQuality,
-                  serverId: selectedDlServer.id == '__auto__' ? null : selectedDlServer.id,
-                  serverName: selectedDlServer.name,
-                )),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+                ],
+              );
+            },
+          ),
+        );
 
     if (chosen == null || !mounted) return;
-    final usePreResolved = chosen.serverId != null && chosen.serverId == _currentServer?.id;
+    final usePreResolved =
+        chosen.serverId != null && chosen.serverId == _currentServer?.id;
     if (activeEp != null) {
       await dlSvc.enqueueEpisodeDownload(
         item: item,
@@ -4556,7 +5512,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         serverName: chosen.serverId == null ? null : chosen.serverName,
       );
       if (mounted) {
-        AppToast.show(context, 'Downloading E${activeEp.number} (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Downloading E${activeEp.number} (${chosen.quality} • ${chosen.serverName})',
+          type: ToastType.success,
+        );
       }
     } else {
       await dlSvc.enqueueMovieDownload(
@@ -4567,7 +5527,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         preResolvedStream: usePreResolved ? _currentStreamResult : null,
       );
       if (mounted) {
-        AppToast.show(context, 'Downloading "$_currentTitle" (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Downloading "$_currentTitle" (${chosen.quality} • ${chosen.serverName})',
+          type: ToastType.success,
+        );
       }
     }
   }
@@ -4609,11 +5573,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                       aspectRatio: 16 / 9,
                       child: Container(
                         color: Colors.black,
-                        child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
+                        child:
+                            videoSlot ??
+                            _buildVideoPlayerWithHUD(roomService, isRoomActive),
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 16,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -4643,19 +5612,31 @@ class _PlayerScreenState extends State<PlayerScreen>
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
                                 decoration: BoxDecoration(
                                   color: AppColors.accent.withOpacity(0.28),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  _isOffline ? 'Offline Ready' : _effectiveQualityDisplay,
-                                  style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
+                                  _isOffline
+                                      ? 'Offline Ready'
+                                      : _effectiveQualityDisplay,
+                                  style: const TextStyle(
+                                    color: AppColors.accentBright,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                               if (!_isOffline)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: Colors.white.withValues(alpha: 0.08),
                                     borderRadius: BorderRadius.circular(6),
@@ -4663,74 +5644,141 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   ),
                                   child: Text(
                                     _activeSourceLabel,
-                                    style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               if (!_isOffline && !kIsWeb)
                                 Builder(
                                   builder: (ctx) {
                                     final dlSvc = _tryDownloadService(ctx);
-                                    if (dlSvc == null) return const SizedBox.shrink();
-                                    final task = dlSvc.findTask(_currentMediaId, episodeId: _currentEpisodeId);
-                                    final isDone = task?.status == DownloadStatus.completed && task?.localVideoPath != null;
+                                    if (dlSvc == null)
+                                      return const SizedBox.shrink();
+                                    final task = dlSvc.findTask(
+                                      _currentMediaId,
+                                      episodeId: _currentEpisodeId,
+                                    );
+                                    final isDone =
+                                        task?.status ==
+                                            DownloadStatus.completed &&
+                                        task?.localVideoPath != null;
                                     final isActive = task?.isActive ?? false;
                                     return OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
-                                        foregroundColor: isDone ? Colors.greenAccent : Colors.white,
+                                        foregroundColor: isDone
+                                            ? Colors.greenAccent
+                                            : Colors.white,
                                         backgroundColor: isDone
-                                            ? Colors.greenAccent.withValues(alpha: 0.14)
-                                            : Colors.white.withValues(alpha: 0.06),
+                                            ? Colors.greenAccent.withValues(
+                                                alpha: 0.14,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: 0.06,
+                                              ),
                                         side: BorderSide(
-                                          color: isDone ? Colors.greenAccent.withValues(alpha: 0.5) : AppColors.surfaceBorder,
+                                          color: isDone
+                                              ? Colors.greenAccent.withValues(
+                                                  alpha: 0.5,
+                                                )
+                                              : AppColors.surfaceBorder,
                                         ),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
                                       ),
                                       icon: isActive
                                           ? const SizedBox(
                                               width: 14,
                                               height: 14,
-                                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright),
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: AppColors.accentBright,
+                                              ),
                                             )
-                                          : Icon(isDone ? Icons.offline_pin_rounded : Icons.download_rounded, size: 17),
+                                          : Icon(
+                                              isDone
+                                                  ? Icons.offline_pin_rounded
+                                                  : Icons.download_rounded,
+                                              size: 17,
+                                            ),
                                       label: Text(
-                                        isDone ? 'Downloaded' : (isActive ? '${((task?.progress ?? 0) * 100).round()}%' : 'Download'),
-                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                        isDone
+                                            ? 'Downloaded'
+                                            : (isActive
+                                                  ? '${((task?.progress ?? 0) * 100).round()}%'
+                                                  : 'Download'),
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
-                                      onPressed: isDone || isActive ? null : _openInPlayerDownloadSheet,
+                                      onPressed: isDone || isActive
+                                          ? null
+                                          : _openInPlayerDownloadSheet,
                                     );
                                   },
                                 ),
-                              if (Theme.of(context).brightness == Brightness.dark)
+                              if (Theme.of(context).brightness ==
+                                  Brightness.dark)
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: settings.ambientMode ? AppColors.accentBright : Colors.white70,
+                                    foregroundColor: settings.ambientMode
+                                        ? AppColors.accentBright
+                                        : Colors.white70,
                                     backgroundColor: settings.ambientMode
-                                        ? AppColors.accent.withValues(alpha: 0.20)
+                                        ? AppColors.accent.withValues(
+                                            alpha: 0.20,
+                                          )
                                         : Colors.white.withValues(alpha: 0.05),
                                     side: BorderSide(
                                       color: settings.ambientMode
-                                          ? AppColors.accentBright.withValues(alpha: 0.55)
+                                          ? AppColors.accentBright.withValues(
+                                              alpha: 0.55,
+                                            )
                                           : AppColors.surfaceBorder,
                                     ),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
                                   ),
-                                  icon: const Icon(Icons.blur_on_rounded, size: 17),
+                                  icon: const Icon(
+                                    Icons.blur_on_rounded,
+                                    size: 17,
+                                  ),
                                   label: const Text(
                                     'Ambient',
-                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                  onPressed: () => settings.setAmbientMode(!settings.ambientMode),
+                                  onPressed: () => settings.setAmbientMode(
+                                    !settings.ambientMode,
+                                  ),
                                 ),
                               if (!isRoomActive && !_isOffline)
                                 ElevatedButton.icon(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.accent.withOpacity(0.28),
+                                    backgroundColor: AppColors.accent
+                                        .withOpacity(0.28),
                                     foregroundColor: Colors.white,
                                     elevation: 0,
-                                    side: const BorderSide(color: AppColors.accentMid),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                    side: const BorderSide(
+                                      color: AppColors.accentMid,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
                                   ),
-                                  icon: const Icon(Icons.group_add_rounded, size: 18),
+                                  icon: const Icon(
+                                    Icons.group_add_rounded,
+                                    size: 18,
+                                  ),
                                   label: const Text('Watch Party'),
                                   onPressed: _createRoomOnDemand,
                                 ),
@@ -4744,16 +5792,26 @@ class _PlayerScreenState extends State<PlayerScreen>
                     if (_isSeries) ...[
                       const Divider(color: Colors.white10),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
                         child: Row(
                           children: [
                             const Text(
                               'Seasons & Episodes',
-                              style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             const SizedBox(width: 16),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: AppColors.surfaceElevated,
                                 borderRadius: BorderRadius.circular(8),
@@ -4763,8 +5821,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 child: DropdownButton<int>(
                                   value: _selectedSeason,
                                   dropdownColor: AppColors.surfaceElevated,
-                                  icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                  icon: const Icon(
+                                    Icons.arrow_drop_down,
+                                    color: AppColors.accent,
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
                                   items: _availableSeasons.map((s) {
                                     return DropdownMenuItem<int>(
                                       value: s,
@@ -4783,59 +5848,87 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ],
                         ),
                       ),
-                      _buildEpisodeGridSearchBar(padding: const EdgeInsets.fromLTRB(20, 0, 20, 10)),
+                      _buildEpisodeGridSearchBar(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: _loadingEpisodes
                             ? const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 12),
-                                child: EpisodeGridSkeleton(crossAxisCount: 6, count: 12),
+                                child: EpisodeGridSkeleton(
+                                  crossAxisCount: 6,
+                                  count: 12,
+                                ),
                               )
                             : _episodes.isEmpty
-                                ? const Padding(padding: EdgeInsets.all(16), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
-                                : filteredEps.isEmpty
-                                    ? Padding(
-                                        padding: const EdgeInsets.all(16),
-                                        child: Text('No episodes match "$_episodeGridQuery".', style: const TextStyle(color: AppColors.textSecondary)),
-                                      )
-                                    : GridView.builder(
-                                        shrinkWrap: true,
-                                        physics: const NeverScrollableScrollPhysics(),
-                                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                          crossAxisCount: 6,
-                                          childAspectRatio: 1.4,
-                                          crossAxisSpacing: 8,
-                                          mainAxisSpacing: 8,
+                            ? const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text(
+                                  'No episodes found.',
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              )
+                            : filteredEps.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(
+                                  'No episodes match "$_episodeGridQuery".',
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              )
+                            : GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 6,
+                                      childAspectRatio: 1.4,
+                                      crossAxisSpacing: 8,
+                                      mainAxisSpacing: 8,
+                                    ),
+                                itemCount: filteredEps.length,
+                                itemBuilder: (ctx, idx) {
+                                  final ep = filteredEps[idx];
+                                  final isPlaying =
+                                      ep.id == _currentEpisodeId ||
+                                      (_currentEpisodeId == null &&
+                                          idx == 0 &&
+                                          _episodeGridQuery.isEmpty);
+                                  return InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => _selectEpisode(ep),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: isPlaying
+                                            ? AppColors.accent
+                                            : AppColors.surfaceElevated,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: isPlaying
+                                              ? AppColors.accent
+                                              : Colors.white12,
                                         ),
-                                        itemCount: filteredEps.length,
-                                        itemBuilder: (ctx, idx) {
-                                          final ep = filteredEps[idx];
-                                          final isPlaying = ep.id == _currentEpisodeId ||
-                                              (_currentEpisodeId == null && idx == 0 && _episodeGridQuery.isEmpty);
-                                          return InkWell(
-                                            borderRadius: BorderRadius.circular(8),
-                                            onTap: () => _selectEpisode(ep),
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                color: isPlaying ? AppColors.accent : AppColors.surfaceElevated,
-                                                borderRadius: BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: isPlaying ? AppColors.accent : Colors.white12,
-                                                ),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                'EP ${ep.number}',
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontWeight: isPlaying ? FontWeight.bold : FontWeight.normal,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        },
                                       ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        'EP ${ep.number}',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: isPlaying
+                                              ? FontWeight.bold
+                                              : FontWeight.normal,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                       ),
                       const SizedBox(height: 24),
                     ],
@@ -4849,14 +5942,18 @@ class _PlayerScreenState extends State<PlayerScreen>
               width: 360,
               decoration: const BoxDecoration(
                 color: AppColors.surface,
-                border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
+                border: Border(
+                  left: BorderSide(color: AppColors.surfaceBorder),
+                ),
               ),
               child: Column(
                 children: [
                   Container(
                     height: 48,
                     decoration: const BoxDecoration(
-                      border: Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
+                      border: Border(
+                        bottom: BorderSide(color: AppColors.surfaceBorder),
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -4868,7 +5965,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                               decoration: BoxDecoration(
                                 border: Border(
                                   bottom: BorderSide(
-                                    color: _selectedRightTab == 1 ? AppColors.accent : Colors.transparent,
+                                    color: _selectedRightTab == 1
+                                        ? AppColors.accent
+                                        : Colors.transparent,
                                     width: 2,
                                   ),
                                 ),
@@ -4876,7 +5975,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                               child: Text(
                                 'Recommended',
                                 style: TextStyle(
-                                  color: _selectedRightTab == 1 ? AppColors.accentBright : Colors.white70,
+                                  color: _selectedRightTab == 1
+                                      ? AppColors.accentBright
+                                      : Colors.white70,
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -4887,13 +5988,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                         if (isRoomActive)
                           Expanded(
                             child: InkWell(
-                              onTap: () => setState(() => _selectedRightTab = 2),
+                              onTap: () =>
+                                  setState(() => _selectedRightTab = 2),
                               child: Container(
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   border: Border(
                                     bottom: BorderSide(
-                                      color: _selectedRightTab == 2 ? AppColors.accent : Colors.transparent,
+                                      color: _selectedRightTab == 2
+                                          ? AppColors.accent
+                                          : Colors.transparent,
                                       width: 2,
                                     ),
                                   ),
@@ -4901,7 +6005,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 child: Text(
                                   'Chat',
                                   style: TextStyle(
-                                    color: _selectedRightTab == 2 ? AppColors.accentBright : Colors.white70,
+                                    color: _selectedRightTab == 2
+                                        ? AppColors.accentBright
+                                        : Colors.white70,
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -4918,12 +6024,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                     child: _selectedRightTab == 2 && isRoomActive
                         ? RoomChatDrawer(
                             roomService: roomService,
-                            onClose: () => setState(() => _selectedRightTab = 1),
+                            onClose: () =>
+                                setState(() => _selectedRightTab = 1),
                           )
                         : ListView.builder(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             itemCount: _recommended.length,
-                            itemBuilder: (context, i) => _buildRecommendedItemCard(_recommended[i]),
+                            itemBuilder: (context, i) =>
+                                _buildRecommendedItemCard(_recommended[i]),
                           ),
                   ),
                 ],
@@ -4978,7 +6086,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                 aspectRatio: 16 / 9,
                 child: Container(
                   color: Colors.black,
-                  child: videoSlot ?? _buildVideoPlayerWithHUD(roomService, isRoomActive),
+                  child:
+                      videoSlot ??
+                      _buildVideoPlayerWithHUD(roomService, isRoomActive),
                 ),
               ),
 
@@ -5005,7 +6115,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                               const SizedBox(height: 4),
                               Text(
                                 _currentSubtitle!,
-                                style: const TextStyle(color: AppColors.accentBright, fontSize: 13),
+                                style: const TextStyle(
+                                  color: AppColors.accentBright,
+                                  fontSize: 13,
+                                ),
                               ),
                             ],
                             const SizedBox(height: 10),
@@ -5015,49 +6128,90 @@ class _PlayerScreenState extends State<PlayerScreen>
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.accent.withValues(alpha: 0.25),
+                                    color: AppColors.accent.withValues(
+                                      alpha: 0.25,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    _isOffline ? 'Offline Ready' : _effectiveQualityDisplay,
-                                    style: const TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
+                                    _isOffline
+                                        ? 'Offline Ready'
+                                        : _effectiveQualityDisplay,
+                                    style: const TextStyle(
+                                      color: AppColors.accentBright,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                                 if (!_isOffline)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.08),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.08,
+                                      ),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(color: Colors.white12),
                                     ),
                                     child: Text(
                                       _activeSourceLabel,
-                                      style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 if (!_isOffline && !kIsWeb)
                                   Builder(
                                     builder: (ctx) {
                                       final dlSvc = _tryDownloadService(ctx);
-                                      if (dlSvc == null) return const SizedBox.shrink();
-                                      final task = dlSvc.findTask(_currentMediaId, episodeId: _currentEpisodeId);
-                                      final isDone = task?.status == DownloadStatus.completed && task?.localVideoPath != null;
+                                      if (dlSvc == null)
+                                        return const SizedBox.shrink();
+                                      final task = dlSvc.findTask(
+                                        _currentMediaId,
+                                        episodeId: _currentEpisodeId,
+                                      );
+                                      final isDone =
+                                          task?.status ==
+                                              DownloadStatus.completed &&
+                                          task?.localVideoPath != null;
                                       final isActive = task?.isActive ?? false;
                                       return InkWell(
                                         borderRadius: BorderRadius.circular(18),
-                                        onTap: isDone || isActive ? null : _openInPlayerDownloadSheet,
+                                        onTap: isDone || isActive
+                                            ? null
+                                            : _openInPlayerDownloadSheet,
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: isDone
-                                                ? Colors.greenAccent.withValues(alpha: 0.14)
-                                                : Colors.white.withValues(alpha: 0.08),
-                                            borderRadius: BorderRadius.circular(18),
+                                                ? Colors.greenAccent.withValues(
+                                                    alpha: 0.14,
+                                                  )
+                                                : Colors.white.withValues(
+                                                    alpha: 0.08,
+                                                  ),
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
                                             border: Border.all(
-                                              color: isDone ? Colors.greenAccent.withValues(alpha: 0.5) : AppColors.surfaceBorder,
+                                              color: isDone
+                                                  ? Colors.greenAccent
+                                                        .withValues(alpha: 0.5)
+                                                  : AppColors.surfaceBorder,
                                             ),
                                           ),
                                           child: Row(
@@ -5067,19 +6221,35 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                 const SizedBox(
                                                   width: 12,
                                                   height: 12,
-                                                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright),
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                        color: AppColors
+                                                            .accentBright,
+                                                      ),
                                                 )
                                               else
                                                 Icon(
-                                                  isDone ? Icons.offline_pin_rounded : Icons.download_rounded,
-                                                  color: isDone ? Colors.greenAccent : Colors.white,
+                                                  isDone
+                                                      ? Icons
+                                                            .offline_pin_rounded
+                                                      : Icons.download_rounded,
+                                                  color: isDone
+                                                      ? Colors.greenAccent
+                                                      : Colors.white,
                                                   size: 15,
                                                 ),
                                               const SizedBox(width: 5),
                                               Text(
-                                                isDone ? 'Saved' : (isActive ? '${((task?.progress ?? 0) * 100).round()}%' : 'Download'),
+                                                isDone
+                                                    ? 'Saved'
+                                                    : (isActive
+                                                          ? '${((task?.progress ?? 0) * 100).round()}%'
+                                                          : 'Download'),
                                                 style: TextStyle(
-                                                  color: isDone ? Colors.greenAccent : Colors.white,
+                                                  color: isDone
+                                                      ? Colors.greenAccent
+                                                      : Colors.white,
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w600,
                                                 ),
@@ -5090,20 +6260,31 @@ class _PlayerScreenState extends State<PlayerScreen>
                                       );
                                     },
                                   ),
-                                if (Theme.of(context).brightness == Brightness.dark)
+                                if (Theme.of(context).brightness ==
+                                    Brightness.dark)
                                   InkWell(
                                     borderRadius: BorderRadius.circular(18),
-                                    onTap: () => settings.setAmbientMode(!settings.ambientMode),
+                                    onTap: () => settings.setAmbientMode(
+                                      !settings.ambientMode,
+                                    ),
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: settings.ambientMode
-                                            ? AppColors.accent.withValues(alpha: 0.22)
-                                            : Colors.white.withValues(alpha: 0.06),
+                                            ? AppColors.accent.withValues(
+                                                alpha: 0.22,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: 0.06,
+                                              ),
                                         borderRadius: BorderRadius.circular(18),
                                         border: Border.all(
                                           color: settings.ambientMode
-                                              ? AppColors.accentBright.withValues(alpha: 0.55)
+                                              ? AppColors.accentBright
+                                                    .withValues(alpha: 0.55)
                                               : AppColors.surfaceBorder,
                                         ),
                                       ),
@@ -5112,14 +6293,18 @@ class _PlayerScreenState extends State<PlayerScreen>
                                         children: [
                                           Icon(
                                             Icons.blur_on_rounded,
-                                            color: settings.ambientMode ? AppColors.accentBright : Colors.white70,
+                                            color: settings.ambientMode
+                                                ? AppColors.accentBright
+                                                : Colors.white70,
                                             size: 15,
                                           ),
                                           const SizedBox(width: 5),
                                           Text(
                                             'Ambient',
                                             style: TextStyle(
-                                              color: settings.ambientMode ? AppColors.accentBright : Colors.white70,
+                                              color: settings.ambientMode
+                                                  ? AppColors.accentBright
+                                                  : Colors.white70,
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w600,
                                             ),
@@ -5137,29 +6322,56 @@ class _PlayerScreenState extends State<PlayerScreen>
                       // Live Chat Bar on Mobile if Room is Active
                       if (isRoomActive)
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 4,
+                          ),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
                             onTap: () => _openMobileChatSheet(roomService),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
                               decoration: BoxDecoration(
                                 color: AppColors.surfaceElevated,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppColors.surfaceBorder),
+                                border: Border.all(
+                                  color: AppColors.surfaceBorder,
+                                ),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.accentBright, size: 16),
+                                  const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    color: AppColors.accentBright,
+                                    size: 16,
+                                  ),
                                   const SizedBox(width: 8),
                                   Text(
                                     'Watch Party Chat (${roomService.state?.recentChat.length ?? 0})',
-                                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                   const Spacer(),
-                                  const Text('Open', style: TextStyle(color: AppColors.accentBright, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  const Text(
+                                    'Open',
+                                    style: TextStyle(
+                                      color: AppColors.accentBright,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                   const SizedBox(width: 4),
-                                  const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.accentBright, size: 12),
+                                  const Icon(
+                                    Icons.arrow_forward_ios_rounded,
+                                    color: AppColors.accentBright,
+                                    size: 12,
+                                  ),
                                 ],
                               ),
                             ),
@@ -5169,17 +6381,27 @@ class _PlayerScreenState extends State<PlayerScreen>
                       // Seasons & Episodes Grid (Inline below player - NO modal)
                       if (_isSeries) ...[
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               const Text(
                                 'Episodes',
-                                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                               if (_availableSeasons.isNotEmpty)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: AppColors.surfaceElevated,
                                     borderRadius: BorderRadius.circular(8),
@@ -5189,8 +6411,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     child: DropdownButton<int>(
                                       value: _selectedSeason,
                                       dropdownColor: AppColors.surfaceElevated,
-                                      icon: const Icon(Icons.arrow_drop_down, color: AppColors.accent),
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                      icon: const Icon(
+                                        Icons.arrow_drop_down,
+                                        color: AppColors.accent,
+                                      ),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                      ),
                                       items: _availableSeasons.map((s) {
                                         return DropdownMenuItem<int>(
                                           value: s,
@@ -5198,7 +6427,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                                         );
                                       }).toList(),
                                       onChanged: (val) {
-                                        if (val != null && val != _selectedSeason) {
+                                        if (val != null &&
+                                            val != _selectedSeason) {
                                           setState(() => _selectedSeason = val);
                                           _loadSeriesData();
                                         }
@@ -5209,75 +6439,113 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ],
                           ),
                         ),
-                        _buildEpisodeGridSearchBar(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8)),
+                        _buildEpisodeGridSearchBar(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: _loadingEpisodes
                               ? const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 8),
-                                  child: EpisodeGridSkeleton(crossAxisCount: 5, count: 10),
+                                  child: EpisodeGridSkeleton(
+                                    crossAxisCount: 5,
+                                    count: 10,
+                                  ),
                                 )
                               : _episodes.isEmpty
-                                  ? const Padding(padding: EdgeInsets.all(12), child: Text('No episodes found.', style: TextStyle(color: AppColors.textSecondary)))
-                                  : filteredEps.isEmpty
-                                      ? Padding(
-                                          padding: const EdgeInsets.all(12),
-                                          child: Text('No episodes match "$_episodeGridQuery".', style: const TextStyle(color: AppColors.textSecondary)),
-                                        )
-                                      : GridView.builder(
-                                          shrinkWrap: true,
-                                          physics: const NeverScrollableScrollPhysics(),
-                                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                            crossAxisCount: 5,
-                                            childAspectRatio: 1.3,
-                                            crossAxisSpacing: 8,
-                                            mainAxisSpacing: 8,
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: Text(
+                                    'No episodes found.',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                )
+                              : filteredEps.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    'No episodes match "$_episodeGridQuery".',
+                                    style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                )
+                              : GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: 5,
+                                        childAspectRatio: 1.3,
+                                        crossAxisSpacing: 8,
+                                        mainAxisSpacing: 8,
+                                      ),
+                                  itemCount: filteredEps.length,
+                                  itemBuilder: (ctx, idx) {
+                                    final ep = filteredEps[idx];
+                                    final isPlaying =
+                                        ep.id == _currentEpisodeId ||
+                                        (_currentEpisodeId == null &&
+                                            idx == 0 &&
+                                            _episodeGridQuery.isEmpty);
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () => _selectEpisode(ep),
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: isPlaying
+                                              ? AppColors.accent
+                                              : AppColors.surfaceElevated,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
                                           ),
-                                          itemCount: filteredEps.length,
-                                          itemBuilder: (ctx, idx) {
-                                            final ep = filteredEps[idx];
-                                            final isPlaying = ep.id == _currentEpisodeId ||
-                                                (_currentEpisodeId == null && idx == 0 && _episodeGridQuery.isEmpty);
-                                            return InkWell(
-                                              borderRadius: BorderRadius.circular(8),
-                                              onTap: () => _selectEpisode(ep),
-                                              child: Container(
-                                                decoration: BoxDecoration(
-                                                  color: isPlaying ? AppColors.accent : AppColors.surfaceElevated,
-                                                  borderRadius: BorderRadius.circular(8),
-                                                  border: Border.all(
-                                                    color: isPlaying ? AppColors.accent : Colors.white12,
-                                                  ),
-                                                ),
-                                                alignment: Alignment.center,
-                                                child: Text(
-                                                  'EP ${ep.number}',
-                                                  style: TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: isPlaying ? FontWeight.bold : FontWeight.w600,
-                                                    fontSize: 12.5,
-                                                  ),
-                                                ),
-                                              ),
-                                            );
-                                          },
+                                          border: Border.all(
+                                            color: isPlaying
+                                                ? AppColors.accent
+                                                : Colors.white12,
+                                          ),
                                         ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'EP ${ep.number}',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: isPlaying
+                                                ? FontWeight.bold
+                                                : FontWeight.w600,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
                       ],
 
                       const SizedBox(height: 16),
                       const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
                         child: Text(
                           'Recommended',
-                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                       ListView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _recommended.length,
-                        itemBuilder: (context, i) => _buildRecommendedItemCard(_recommended[i]),
+                        itemBuilder: (context, i) =>
+                            _buildRecommendedItemCard(_recommended[i]),
                       ),
                     ],
                   ),
@@ -5294,7 +6562,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Widget build(BuildContext context) {
     final roomService = Provider.of<RoomService>(context);
     final playbackService = Provider.of<PlaybackService>(context);
-    final isRoomActive = roomService.isConnected || (_currentRoomCode != null && _currentRoomCode!.isNotEmpty);
+    final isRoomActive =
+        roomService.isConnected ||
+        (_currentRoomCode != null && _currentRoomCode!.isNotEmpty);
 
     if (!kIsWeb && Platform.isAndroid && playbackService.isInAndroidPip) {
       if (playbackService.effectivePipController == _controller) {
@@ -5305,7 +6575,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       return Scaffold(
         backgroundColor: Colors.black,
-        body: _buildVideoPlayerWithHUD(roomService, isRoomActive, isAndroidPip: true),
+        body: _buildVideoPlayerWithHUD(
+          roomService,
+          isRoomActive,
+          isAndroidPip: true,
+        ),
       );
     }
 
@@ -5325,19 +6599,32 @@ class _PlayerScreenState extends State<PlayerScreen>
                       decoration: BoxDecoration(
                         color: AppColors.accent.withValues(alpha: 0.22),
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                        border: Border.all(
+                          color: AppColors.accentBright.withValues(alpha: 0.45),
+                        ),
                       ),
-                      child: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white, size: 28),
+                      child: const Icon(
+                        Icons.picture_in_picture_alt_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
                     ),
                     const SizedBox(height: 14),
                     const Text(
                       'Playing in Detached Window',
-                      style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'Video is floating above all windows.',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12.5),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: 12.5,
+                      ),
                     ),
                     const SizedBox(height: 18),
                     Wrap(
@@ -5349,19 +6636,34 @@ class _PlayerScreenState extends State<PlayerScreen>
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accent,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
-                          icon: const Icon(Icons.open_in_full_rounded, size: 18),
+                          icon: const Icon(
+                            Icons.open_in_full_rounded,
+                            size: 18,
+                          ),
                           label: const Text('Return to Main Window'),
                           onPressed: _togglePinOnTop,
                         ),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
-                            side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.25),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
                           icon: const Icon(Icons.close_rounded, size: 18),
                           label: const Text('Close Detached'),
@@ -5404,27 +6706,40 @@ class _PlayerScreenState extends State<PlayerScreen>
                 : _buildVideoPlayerWithHUD(roomService, isRoomActive),
           );
 
-    final bool isMinimizingOrRestoring = _isMinimizing || _minimizeController.value > 0.0;
+    final bool isMinimizingOrRestoring =
+        _isMinimizing || _minimizeController.value > 0.0;
 
     Widget buildNonFullscreenBody({Widget? slot}) {
       return LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= 950) {
-            return _buildYouTubeDesktopLayout(roomService, isRoomActive, videoSlot: slot);
+            return _buildYouTubeDesktopLayout(
+              roomService,
+              isRoomActive,
+              videoSlot: slot,
+            );
           }
-          return _buildYouTubeMobileLayout(roomService, isRoomActive, videoSlot: slot);
+          return _buildYouTubeMobileLayout(
+            roomService,
+            isRoomActive,
+            videoSlot: slot,
+          );
         },
       );
     }
 
     final mqBuild = MediaQuery.of(context);
-    final bool isHardwareLandscape = !_isDesktop && mqBuild.size.width > mqBuild.size.height;
+    final bool isHardwareLandscape =
+        !_isDesktop && mqBuild.size.width > mqBuild.size.height;
 
     Widget bodyContent;
     if (isMinimizingOrRestoring) {
       final mq = MediaQuery.of(context);
       final screenSize = mq.size;
-      final targets = FloatingMiniPlayer.computeTargetRects(screenSize, mq.padding);
+      final targets = FloatingMiniPlayer.computeTargetRects(
+        screenSize,
+        mq.padding,
+      );
       final nonFsRect = _computeNonFullscreenPlayerRect(context);
 
       bodyContent = AnimatedBuilder(
@@ -5432,7 +6747,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         builder: (context, _) {
           final t = _minimizeController.value.clamp(0.0, 1.0);
           final startRect = _minimizeStartRect ?? nonFsRect;
-          final currentRect = Rect.lerp(startRect, targets.videoRect, t) ?? startRect;
+          final currentRect =
+              Rect.lerp(startRect, targets.videoRect, t) ?? startRect;
           final bgOpacity = (1.0 - t * 1.4).clamp(0.0, 1.0);
           final barReveal = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
 
@@ -5446,7 +6762,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     color: Colors.black,
                     child: Transform.translate(
                       offset: Offset(0, 26.0 * t),
-                      child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
+                      child: buildNonFullscreenBody(
+                        slot: const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),
@@ -5460,7 +6778,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                       borderRadius: targets.barHeight / 2.0,
                       height: targets.barHeight,
                       child: Padding(
-                        padding: EdgeInsets.fromLTRB(targets.thumbWidth + 14, 10, 16, 10),
+                        padding: EdgeInsets.fromLTRB(
+                          targets.thumbWidth + 14,
+                          10,
+                          16,
+                          10,
+                        ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -5475,7 +6798,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            if (_currentSubtitle != null && _currentSubtitle!.isNotEmpty)
+                            if (_currentSubtitle != null &&
+                                _currentSubtitle!.isNotEmpty)
                               Text(
                                 _currentSubtitle!,
                                 maxLines: 1,
@@ -5506,9 +6830,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     } else if (_isDesktop && _isFullscreenMorphActive) {
       // Desktop fullscreen uses the single-step _windowCover blackout instead of a double morph.
       bodyContent = _isFullscreen
-          ? _buildFullscreenLayout(roomService, isRoomActive, videoSlot: videoPlayerBox)
+          ? _buildFullscreenLayout(
+              roomService,
+              isRoomActive,
+              videoSlot: videoPlayerBox,
+            )
           : buildNonFullscreenBody(slot: videoPlayerBox);
-    } else if (!_isDesktop && !isHardwareLandscape && (_isFullscreenMorphActive || (_isFullscreen && !_isNativeMobileLandscape))) {
+    } else if (!_isDesktop &&
+        !isHardwareLandscape &&
+        (_isFullscreenMorphActive ||
+            (_isFullscreen && !_isNativeMobileLandscape))) {
       // First hybrid implementation: virtual landscape morph stage before OS jumpcut completes
       final mq = mqBuild;
       final screenSize = mq.size;
@@ -5517,22 +6848,36 @@ class _PlayerScreenState extends State<PlayerScreen>
       bodyContent = AnimatedBuilder(
         animation: _fullscreenAnimController,
         builder: (context, _) {
-          final rawT = _isFullscreenMorphActive ? _fullscreenAnimController.value.clamp(0.0, 1.0) : 1.0;
+          final rawT = _isFullscreenMorphActive
+              ? _fullscreenAnimController.value.clamp(0.0, 1.0)
+              : 1.0;
           final t = const Cubic(0.22, 1.0, 0.36, 1.0).transform(rawT);
           final startR = _fullscreenMorphEntering
               ? (_morphStartRect ?? nonFsRect)
               : (_savedPortraitVideoRect ?? nonFsRect);
-          final targetCenter = Offset(screenSize.width / 2.0, screenSize.height / 2.0);
-          final curCenter = Offset.lerp(startR.center, targetCenter, t) ?? targetCenter;
-          final curW = lerpDouble(startR.width, screenSize.height, t) ?? screenSize.height;
-          final curH = lerpDouble(startR.height, screenSize.width, t) ?? screenSize.width;
+          final targetCenter = Offset(
+            screenSize.width / 2.0,
+            screenSize.height / 2.0,
+          );
+          final curCenter =
+              Offset.lerp(startR.center, targetCenter, t) ?? targetCenter;
+          final curW =
+              lerpDouble(startR.width, screenSize.height, t) ??
+              screenSize.height;
+          final curH =
+              lerpDouble(startR.height, screenSize.width, t) ??
+              screenSize.width;
           final angle = (math.pi / 2.0) * t;
-          final liftingFromMini = _fullscreenMorphEntering && widget.startFromRect != null;
+          final liftingFromMini =
+              _fullscreenMorphEntering && widget.startFromRect != null;
           final cornerRadius = liftingFromMini ? 13.0 * (1.0 - t) : 0.0;
           final detailsOpacity = (1.0 - t * 1.8).clamp(0.0, 1.0);
           final landscapePadding = EdgeInsets.lerp(
             EdgeInsets.zero,
-            EdgeInsets.only(left: mq.viewPadding.top, right: mq.viewPadding.bottom),
+            EdgeInsets.only(
+              left: mq.viewPadding.top,
+              right: mq.viewPadding.bottom,
+            ),
             t,
           )!;
 
@@ -5542,7 +6887,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               if (liftingFromMini)
                 IgnorePointer(
                   child: Container(
-                    color: Colors.black.withValues(alpha: (t * 1.4).clamp(0.0, 1.0)),
+                    color: Colors.black.withValues(
+                      alpha: (t * 1.4).clamp(0.0, 1.0),
+                    ),
                   ),
                 )
               else ...[
@@ -5551,7 +6898,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                   IgnorePointer(
                     child: Opacity(
                       opacity: detailsOpacity,
-                      child: buildNonFullscreenBody(slot: const SizedBox.shrink()),
+                      child: buildNonFullscreenBody(
+                        slot: const SizedBox.shrink(),
+                      ),
                     ),
                   ),
               ],
@@ -5570,7 +6919,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                     child: Builder(
                       builder: (stageCtx) => ClipRRect(
                         borderRadius: BorderRadius.circular(cornerRadius),
-                        child: _buildMobileRotatedStage(stageCtx, roomService, isRoomActive, videoPlayerBox),
+                        child: _buildMobileRotatedStage(
+                          stageCtx,
+                          roomService,
+                          isRoomActive,
+                          videoPlayerBox,
+                        ),
                       ),
                     ),
                   ),
@@ -5580,8 +6934,13 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         },
       );
-    } else if (_isFullscreen || (!_isDesktop && isHardwareLandscape && _isFullscreenMorphActive)) {
-      bodyContent = _buildFullscreenLayout(roomService, isRoomActive, videoSlot: videoPlayerBox);
+    } else if (_isFullscreen ||
+        (!_isDesktop && isHardwareLandscape && _isFullscreenMorphActive)) {
+      bodyContent = _buildFullscreenLayout(
+        roomService,
+        isRoomActive,
+        videoSlot: videoPlayerBox,
+      );
     } else {
       bodyContent = buildNonFullscreenBody(slot: videoPlayerBox);
     }
@@ -5593,7 +6952,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         await _handleBack();
       },
       child: Scaffold(
-        backgroundColor: (isMinimizingOrRestoring || (_fullscreenMorphEntering && _isFullscreenMorphActive && widget.startFromRect != null))
+        backgroundColor:
+            (isMinimizingOrRestoring ||
+                (_fullscreenMorphEntering &&
+                    _isFullscreenMorphActive &&
+                    widget.startFromRect != null))
             ? Colors.transparent
             : Colors.black,
         body: Stack(
@@ -5683,16 +7046,30 @@ class _CastTvDialogState extends State<_CastTvDialog> {
       width: 340,
       title: Row(
         children: [
-          const Icon(Icons.cast_connected_rounded, color: AppColors.accentBright, size: 22),
+          const Icon(
+            Icons.cast_connected_rounded,
+            color: AppColors.accentBright,
+            size: 22,
+          ),
           const SizedBox(width: 10),
           const Expanded(
-            child: Text('Cast to TV', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            child: Text(
+              'Cast to TV',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
           if (_scanning)
             const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.accentBright,
+              ),
             ),
         ],
       ),
@@ -5707,7 +7084,9 @@ class _CastTvDialogState extends State<_CastTvDialog> {
               decoration: BoxDecoration(
                 color: AppColors.accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColors.accent.withValues(alpha: 0.3),
+                ),
               ),
               child: const Text(
                 'macOS Tip: You can also use Control Center -> Screen Mirroring / AirPlay for Apple TV.',
@@ -5727,7 +7106,10 @@ class _CastTvDialogState extends State<_CastTvDialog> {
           else
             ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: (MediaQuery.of(context).size.height * 0.42).clamp(110.0, 240.0),
+                maxHeight: (MediaQuery.of(context).size.height * 0.42).clamp(
+                  110.0,
+                  240.0,
+                ),
               ),
               child: ListView.separated(
                 shrinkWrap: true,
@@ -5736,7 +7118,9 @@ class _CastTvDialogState extends State<_CastTvDialog> {
                 itemBuilder: (ctx, idx) {
                   final key = entries[idx].key;
                   final dev = entries[idx].value;
-                  final name = dev.info.friendlyName.isNotEmpty ? dev.info.friendlyName : key;
+                  final name = dev.info.friendlyName.isNotEmpty
+                      ? dev.info.friendlyName
+                      : key;
                   final isConnecting = _connectingId == key;
                   return Container(
                     decoration: BoxDecoration(
@@ -5746,25 +7130,60 @@ class _CastTvDialogState extends State<_CastTvDialog> {
                     ),
                     child: ListTile(
                       dense: true,
-                      leading: const Icon(Icons.tv_rounded, color: AppColors.accentBright, size: 20),
-                      title: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
-                      subtitle: Text(dev.info.deviceType, style: const TextStyle(color: Colors.white38, fontSize: 11), overflow: TextOverflow.ellipsis),
+                      leading: const Icon(
+                        Icons.tv_rounded,
+                        color: AppColors.accentBright,
+                        size: 20,
+                      ),
+                      title: Text(
+                        name,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        dev.info.deviceType,
+                        style: const TextStyle(
+                          color: Colors.white38,
+                          fontSize: 11,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       trailing: isConnecting
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accentBright))
-                          : const Icon(Icons.play_arrow_rounded, color: Colors.white70),
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.accentBright,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white70,
+                            ),
                       onTap: isConnecting
                           ? null
                           : () async {
                               setState(() => _connectingId = key);
                               try {
-                                await dev.setUrl(widget.streamUrl, title: widget.title);
+                                await dev.setUrl(
+                                  widget.streamUrl,
+                                  title: widget.title,
+                                );
                                 await dev.play();
                                 if (ctx.mounted) Navigator.of(ctx).pop();
                                 widget.onCastStarted(name);
                               } catch (e) {
                                 if (mounted) {
                                   setState(() => _connectingId = null);
-                                  AppToast.show(context, 'Cast failed: $e', type: ToastType.error);
+                                  AppToast.show(
+                                    context,
+                                    'Cast failed: $e',
+                                    type: ToastType.error,
+                                  );
                                 }
                               }
                             },

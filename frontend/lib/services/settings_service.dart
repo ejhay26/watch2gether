@@ -27,7 +27,8 @@ class SettingsService extends ChangeNotifier {
   static const String _keyLgDepth = 'settings_lg_depth';
   static const String _keyLgDispersion = 'settings_lg_dispersion';
   static const String _keyLgMagnification = 'settings_lg_magnification';
-  static const String _keyAlwaysOnTopMiniPlayer = 'settings_always_on_top_mini_player';
+  static const String _keyAlwaysOnTopMiniPlayer =
+      'settings_always_on_top_mini_player';
   static const String _keyVolumeBoost = 'settings_audio_volume_boost';
   static const String _keyEqEnabled = 'settings_audio_eq_enabled';
   static const String _keyEqBandCount = 'settings_audio_eq_bands';
@@ -38,9 +39,13 @@ class SettingsService extends ChangeNotifier {
   static const String _keyTrebleGain = 'settings_audio_treble_db';
   static const String _keySurroundMode = 'settings_audio_surround_mode';
   static const String _keySurroundStrength = 'settings_audio_surround_strength';
-  static const String _keyShowIntimateContent = 'settings_show_intimate_content';
+  static const String _keyShowIntimateContent =
+      'settings_show_intimate_content';
   static const String _keyAmbientMode = 'settings_ambient_mode';
-  static const String _keyPreferOfflineDownloads = 'settings_prefer_offline_downloads';
+  static const String _keyPreferOfflineDownloads =
+      'settings_prefer_offline_downloads';
+  static const String _keyAutoSkipIntro = 'settings_auto_skip_intro';
+  static const String _keyAutoSkipOutro = 'settings_auto_skip_outro';
 
   static const double defaultLiquidGlassBlur = 2.2;
   static const double defaultLiquidGlassDepth = 1.26;
@@ -80,6 +85,8 @@ class SettingsService extends ChangeNotifier {
   bool _showIntimateContent = false;
   bool _ambientMode = true;
   bool _preferOfflineDownloads = true;
+  bool _autoSkipIntro = false;
+  bool _autoSkipOutro = false;
   bool _isLoaded = false;
 
   UiSurfaceStyle get surfaceStyle => _surfaceStyle;
@@ -118,6 +125,8 @@ class SettingsService extends ChangeNotifier {
   bool get showIntimateContent => _showIntimateContent;
   bool get ambientMode => _ambientMode;
   bool get preferOfflineDownloads => _preferOfflineDownloads;
+  bool get autoSkipIntro => _autoSkipIntro;
+  bool get autoSkipOutro => _autoSkipOutro;
   bool get isLoaded => _isLoaded;
 
   @override
@@ -139,7 +148,8 @@ class SettingsService extends ChangeNotifier {
     }
     if (initialSurfaceStyle != null) {
       _surfaceStyle = initialSurfaceStyle;
-      AppColors.glassContrast = initialSurfaceStyle == UiSurfaceStyle.liquidGlass;
+      AppColors.glassContrast =
+          initialSurfaceStyle == UiSurfaceStyle.liquidGlass;
     }
     if (initialLiquidGlassBlur != null) {
       _liquidGlassBlur = initialLiquidGlassBlur.clamp(0.0, 10.0);
@@ -151,7 +161,10 @@ class SettingsService extends ChangeNotifier {
       _liquidGlassDispersion = initialLiquidGlassDispersion.clamp(0.0, 8.0);
     }
     if (initialLiquidGlassMagnification != null) {
-      _liquidGlassMagnification = initialLiquidGlassMagnification.clamp(1.0, 1.15);
+      _liquidGlassMagnification = initialLiquidGlassMagnification.clamp(
+        1.0,
+        1.15,
+      );
     }
     _loadSettings();
   }
@@ -178,25 +191,49 @@ class SettingsService extends ChangeNotifier {
       _subtitleDelaySeconds = prefs.getDouble(_keySubDelaySeconds) ?? 0.0;
       _autoPipEnabled = prefs.getBool(_keyAutoPipEnabled) ?? true;
       _darkMode = prefs.getBool(_keyDarkMode) ?? true;
-      _liquidGlassBlur = (prefs.getDouble(_keyLgBlur) ?? defaultLiquidGlassBlur).clamp(0.0, 10.0);
-      _liquidGlassDepth = (prefs.getDouble(_keyLgDepth) ?? defaultLiquidGlassDepth).clamp(1.0, 1.5);
-      _liquidGlassDispersion = (prefs.getDouble(_keyLgDispersion) ?? defaultLiquidGlassDispersion).clamp(0.0, 8.0);
+      _liquidGlassBlur = (prefs.getDouble(_keyLgBlur) ?? defaultLiquidGlassBlur)
+          .clamp(0.0, 10.0);
+      _liquidGlassDepth =
+          (prefs.getDouble(_keyLgDepth) ?? defaultLiquidGlassDepth).clamp(
+            1.0,
+            1.5,
+          );
+      _liquidGlassDispersion =
+          (prefs.getDouble(_keyLgDispersion) ?? defaultLiquidGlassDispersion)
+              .clamp(0.0, 8.0);
       _liquidGlassMagnification =
-          (prefs.getDouble(_keyLgMagnification) ?? defaultLiquidGlassMagnification).clamp(1.0, 1.15);
+          (prefs.getDouble(_keyLgMagnification) ??
+                  defaultLiquidGlassMagnification)
+              .clamp(1.0, 1.15);
       _alwaysOnTopMiniPlayer = prefs.getBool(_keyAlwaysOnTopMiniPlayer) ?? true;
-      _volumeBoostPercent = (prefs.getInt(_keyVolumeBoost) ?? 100).clamp(100, 250);
+      _volumeBoostPercent = (prefs.getInt(_keyVolumeBoost) ?? 100).clamp(
+        100,
+        250,
+      );
       _eqEnabled = prefs.getBool(_keyEqEnabled) ?? false;
       _eqBandCount = (prefs.getInt(_keyEqBandCount) ?? 10) == 15 ? 15 : 10;
       _eqPreset = prefs.getString(_keyEqPreset) ?? 'Flat';
-      _eqBandGains = _decodeBandGains(prefs.getString(_keyEqBandGains), _eqBandCount);
+      _eqBandGains = _decodeBandGains(
+        prefs.getString(_keyEqBandGains),
+        _eqBandCount,
+      );
       _bassGainDb = (prefs.getDouble(_keyBassGain) ?? 0.0).clamp(-12.0, 12.0);
       _midGainDb = (prefs.getDouble(_keyMidGain) ?? 0.0).clamp(-12.0, 12.0);
-      _trebleGainDb = (prefs.getDouble(_keyTrebleGain) ?? 0.0).clamp(-12.0, 12.0);
+      _trebleGainDb = (prefs.getDouble(_keyTrebleGain) ?? 0.0).clamp(
+        -12.0,
+        12.0,
+      );
       _surroundMode = prefs.getString(_keySurroundMode) ?? 'off';
-      _surroundStrength = (prefs.getDouble(_keySurroundStrength) ?? 0.5).clamp(0.0, 1.0);
+      _surroundStrength = (prefs.getDouble(_keySurroundStrength) ?? 0.5).clamp(
+        0.0,
+        1.0,
+      );
       _showIntimateContent = prefs.getBool(_keyShowIntimateContent) ?? false;
       _ambientMode = prefs.getBool(_keyAmbientMode) ?? true;
-      _preferOfflineDownloads = prefs.getBool(_keyPreferOfflineDownloads) ?? true;
+      _preferOfflineDownloads =
+          prefs.getBool(_keyPreferOfflineDownloads) ?? true;
+      _autoSkipIntro = prefs.getBool(_keyAutoSkipIntro) ?? false;
+      _autoSkipOutro = prefs.getBool(_keyAutoSkipOutro) ?? false;
       ApiService().setIncludeIntimateContent(_showIntimateContent);
       _isLoaded = true;
       notifyListeners();
@@ -236,11 +273,16 @@ class SettingsService extends ChangeNotifier {
         _showIntimateContent = remote.showIntimateContent;
         _ambientMode = remote.ambientMode;
         _preferOfflineDownloads = remote.preferOfflineDownloads;
+        _autoSkipIntro = remote.autoSkipIntro;
+        _autoSkipOutro = remote.autoSkipOutro;
         ApiService().setIncludeIntimateContent(_showIntimateContent);
 
         // Cache locally
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_keyLiquidGlass, _surfaceStyle != UiSurfaceStyle.solid);
+        await prefs.setBool(
+          _keyLiquidGlass,
+          _surfaceStyle != UiSurfaceStyle.solid,
+        );
         await prefs.setString(_keyUiSurfaceStyle, _surfaceStyle.storageValue);
         await prefs.setBool(_keyAutoSyncParty, _autoSyncParty);
         await prefs.setBool(_keyHardwareAccel, _hardwareAccel);
@@ -262,7 +304,12 @@ class SettingsService extends ChangeNotifier {
         await prefs.setDouble(_keyLgMagnification, _liquidGlassMagnification);
         await prefs.setBool(_keyShowIntimateContent, _showIntimateContent);
         await prefs.setBool(_keyAmbientMode, _ambientMode);
-        await prefs.setBool(_keyPreferOfflineDownloads, _preferOfflineDownloads);
+        await prefs.setBool(
+          _keyPreferOfflineDownloads,
+          _preferOfflineDownloads,
+        );
+        await prefs.setBool(_keyAutoSkipIntro, _autoSkipIntro);
+        await prefs.setBool(_keyAutoSkipOutro, _autoSkipOutro);
 
         notifyListeners();
       }
@@ -282,7 +329,9 @@ class SettingsService extends ChangeNotifier {
   }
 
   Future<void> setLiquidGlass(bool value) async {
-    await setSurfaceStyle(value ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid);
+    await setSurfaceStyle(
+      value ? UiSurfaceStyle.frosted : UiSurfaceStyle.solid,
+    );
   }
 
   Future<void> setAutoSyncParty(bool value) async {
@@ -473,7 +522,12 @@ class SettingsService extends ChangeNotifier {
     try {
       final decoded = jsonDecode(raw) as List<dynamic>;
       final list = decoded
-          .map((e) => ((e as num?)?.toDouble() ?? 0.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb))
+          .map(
+            (e) => ((e as num?)?.toDouble() ?? 0.0).clamp(
+              AudioDsp.minGainDb,
+              AudioDsp.maxGainDb,
+            ),
+          )
           .toList();
       return AudioDsp.resampleEqBands(list, bandCount);
     } catch (_) {
@@ -490,7 +544,10 @@ class SettingsService extends ChangeNotifier {
   }
 
   Future<void> setVolumeBoostPercent(int value) async {
-    final clamped = value.clamp(AudioDsp.minVolumeBoostPercent, AudioDsp.maxVolumeBoostPercent);
+    final clamped = value.clamp(
+      AudioDsp.minVolumeBoostPercent,
+      AudioDsp.maxVolumeBoostPercent,
+    );
     if (_volumeBoostPercent == clamped) return;
     _volumeBoostPercent = clamped;
     notifyListeners();
@@ -538,7 +595,10 @@ class SettingsService extends ChangeNotifier {
   Future<void> setEqBandGain(int index, double db) async {
     final padded = AudioDsp.resampleEqBands(_eqBandGains, _eqBandCount);
     if (index < 0 || index >= padded.length) return;
-    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    final snapped = ((db * 2.0).round() / 2.0).clamp(
+      AudioDsp.minGainDb,
+      AudioDsp.maxGainDb,
+    );
     if ((padded[index] - snapped).abs() < 0.01 && _eqEnabled) return;
     padded[index] = snapped;
     _eqBandGains = padded;
@@ -567,7 +627,10 @@ class SettingsService extends ChangeNotifier {
   }
 
   Future<void> setBassGainDb(double db) async {
-    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    final snapped = ((db * 2.0).round() / 2.0).clamp(
+      AudioDsp.minGainDb,
+      AudioDsp.maxGainDb,
+    );
     if ((_bassGainDb - snapped).abs() < 0.01) return;
     _bassGainDb = snapped;
     notifyListeners();
@@ -576,7 +639,10 @@ class SettingsService extends ChangeNotifier {
   }
 
   Future<void> setMidGainDb(double db) async {
-    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    final snapped = ((db * 2.0).round() / 2.0).clamp(
+      AudioDsp.minGainDb,
+      AudioDsp.maxGainDb,
+    );
     if ((_midGainDb - snapped).abs() < 0.01) return;
     _midGainDb = snapped;
     notifyListeners();
@@ -585,7 +651,10 @@ class SettingsService extends ChangeNotifier {
   }
 
   Future<void> setTrebleGainDb(double db) async {
-    final snapped = ((db * 2.0).round() / 2.0).clamp(AudioDsp.minGainDb, AudioDsp.maxGainDb);
+    final snapped = ((db * 2.0).round() / 2.0).clamp(
+      AudioDsp.minGainDb,
+      AudioDsp.maxGainDb,
+    );
     if ((_trebleGainDb - snapped).abs() < 0.01) return;
     _trebleGainDb = snapped;
     notifyListeners();
@@ -633,6 +702,22 @@ class SettingsService extends ChangeNotifier {
     _preferOfflineDownloads = value;
     notifyListeners();
     await _persistLocally(_keyPreferOfflineDownloads, value);
+    _pushToRemote();
+  }
+
+  Future<void> setAutoSkipIntro(bool value) async {
+    if (_autoSkipIntro == value) return;
+    _autoSkipIntro = value;
+    notifyListeners();
+    await _persistLocally(_keyAutoSkipIntro, value);
+    _pushToRemote();
+  }
+
+  Future<void> setAutoSkipOutro(bool value) async {
+    if (_autoSkipOutro == value) return;
+    _autoSkipOutro = value;
+    notifyListeners();
+    await _persistLocally(_keyAutoSkipOutro, value);
     _pushToRemote();
   }
 
@@ -700,6 +785,8 @@ class SettingsService extends ChangeNotifier {
       showIntimateContent: _showIntimateContent,
       ambientMode: _ambientMode,
       preferOfflineDownloads: _preferOfflineDownloads,
+      autoSkipIntro: _autoSkipIntro,
+      autoSkipOutro: _autoSkipOutro,
     );
     ApiService().saveUserSettings(model);
   }
