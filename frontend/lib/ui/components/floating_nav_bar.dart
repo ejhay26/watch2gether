@@ -1,4 +1,4 @@
-﻿import 'dart:io' show Platform;
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -96,10 +96,14 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
     final screenWidth = mq.size.width;
     final isMobile = screenWidth < 600;
     final isDesktop =
-        !isMobile && (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
+        !isMobile &&
+        (!kIsWeb &&
+            (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
     final palette = AppColors.of(context);
 
-    final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
+    final double navWidth = isDesktop
+        ? 260.0
+        : (screenWidth - 32).clamp(240.0, 310.0);
     final double navHeight = isDesktop ? 60.0 : 66.0;
     final activeIdx = widget.currentIndex.clamp(0, _navItemsSpec.length - 1);
 
@@ -133,10 +137,12 @@ class _LiquidGlassNavHostState extends State<_LiquidGlassNavHost> {
         releaseDamping: 13,
       ),
       itemStyle: LiquidGlassTabItemStyle(
-        selectedColor: palette.isDark ? const Color(0xFFFF8CE3) : AppColors.accent,
+        selectedColor: palette.isDark
+            ? const Color(0xFFFF7AA8)
+            : AppColors.accent,
         unselectedColor: palette.isDark
             ? Colors.white.withValues(alpha: 0.88)
-            : const Color(0xFF2B1C35).withValues(alpha: 0.88),
+            : const Color(0xFF331824).withValues(alpha: 0.88),
         iconSize: isDesktop ? 19.0 : 21.0,
         underGlassIconSize: isDesktop ? 21.5 : 23.5,
         labelFontSize: 10.5,
@@ -218,10 +224,14 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 600;
     final isDesktop =
-        !isMobile && (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
+        !isMobile &&
+        (!kIsWeb &&
+            (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
     final palette = AppColors.of(context);
 
-    final double navWidth = isDesktop ? 260.0 : (screenWidth - 32).clamp(240.0, 310.0);
+    final double navWidth = isDesktop
+        ? 260.0
+        : (screenWidth - 32).clamp(240.0, 310.0);
     final double navHeight = isDesktop ? 60.0 : 66.0;
     final double borderRadius = navHeight / 2.0;
     final double iconSize = isDesktop ? 19.0 : 21.0;
@@ -258,10 +268,12 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
           width: navWidth,
           height: navHeight,
           itemStyle: LiquidGlassTabItemStyle(
-            selectedColor: palette.isDark ? const Color(0xFFFF8CE3) : AppColors.accent,
+            selectedColor: palette.isDark
+                ? const Color(0xFFFF7AA8)
+                : AppColors.accent,
             unselectedColor: palette.isDark
                 ? Colors.white.withValues(alpha: 0.88)
-                : const Color(0xFF2B1C35).withValues(alpha: 0.86),
+                : const Color(0xFF331824).withValues(alpha: 0.86),
             iconSize: iconSize,
             labelFontSize: fontSize,
             iconLabelGap: itemSpacing,
@@ -291,7 +303,10 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
         ? Colors.white.withValues(alpha: palette.isDark ? 0.22 : 0.80)
         : AppColors.accentBright.withValues(alpha: 0.55);
 
-    final pillAlignment = Alignment(-1.0 + (2.0 * activeIdx / (_navItemsSpec.length - 1)), 0.0);
+    final pillAlignment = Alignment(
+      -1.0 + (2.0 * activeIdx / (_navItemsSpec.length - 1)),
+      0.0,
+    );
 
     return Center(
       child: SizedBox(
@@ -318,10 +333,7 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                     decoration: BoxDecoration(
                       color: pillColor,
                       borderRadius: BorderRadius.circular(pillRadius),
-                      border: Border.all(
-                        color: pillBorderColor,
-                        width: 0.9,
-                      ),
+                      border: Border.all(color: pillBorderColor, width: 0.9),
                     ),
                   ),
                 ),
@@ -364,18 +376,20 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
     final isPressed = _pressedIndex == index;
     final palette = AppColors.of(context);
     final selectedFgColor = isFrosted
-        ? (palette.isDark ? const Color(0xFFFF8CE3) : AppColors.accent)
+        ? (palette.isDark ? const Color(0xFFFF7AA8) : AppColors.accent)
         : Colors.white;
     final unselectedColor = isFrosted
         ? (palette.isDark
-            ? Colors.white.withValues(alpha: 0.88)
-            : palette.textPrimary.withValues(alpha: 0.84))
+              ? Colors.white.withValues(alpha: 0.88)
+              : palette.textPrimary.withValues(alpha: 0.84))
         : (palette.isDark
-            ? Colors.white.withValues(alpha: 0.78)
-            : palette.textPrimary.withValues(alpha: 0.74));
+              ? Colors.white.withValues(alpha: 0.78)
+              : palette.textPrimary.withValues(alpha: 0.74));
     final fgShadows = (isFrosted && isSelected)
         ? null
-        : ((isSelected || palette.isDark) ? AppColors.frostedTextShadows : null);
+        : ((isSelected || palette.isDark)
+              ? AppColors.frostedTextShadows
+              : null);
 
     return Expanded(
       child: GestureDetector(
@@ -394,7 +408,9 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
             margin: itemMargin,
             decoration: BoxDecoration(
               color: isPressed
-                  ? (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05)
+                  ? (palette.isDark ? Colors.white : Colors.black).withValues(
+                      alpha: 0.05,
+                    )
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(pillRadius),
             ),
@@ -422,7 +438,9 @@ class _FloatingNavBarState extends State<FloatingNavBar> {
                       style: TextStyle(
                         fontSize: fontSize,
                         height: 1.1,
-                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         color: isSelected ? selectedFgColor : unselectedColor,
                         shadows: fgShadows,
                         letterSpacing: 0.2,
@@ -481,34 +499,55 @@ class _BouncyNavGlyphState extends State<_BouncyNavGlyph>
 
     _scaleAnim = TweenSequence<double>([
       TweenSequenceItem(
-        tween: Tween(begin: 1.0, end: 0.80).chain(CurveTween(curve: Curves.easeOut)),
+        tween: Tween(
+          begin: 1.0,
+          end: 0.80,
+        ).chain(CurveTween(curve: Curves.easeOut)),
         weight: 14,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 0.80, end: 1.24).chain(CurveTween(curve: Curves.easeOutCubic)),
+        tween: Tween(
+          begin: 0.80,
+          end: 1.24,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
         weight: 34,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 1.24, end: 0.94).chain(CurveTween(curve: Curves.easeInOut)),
+        tween: Tween(
+          begin: 1.24,
+          end: 0.94,
+        ).chain(CurveTween(curve: Curves.easeInOut)),
         weight: 24,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 0.94, end: 1.0).chain(CurveTween(curve: Curves.easeOut)),
+        tween: Tween(
+          begin: 0.94,
+          end: 1.0,
+        ).chain(CurveTween(curve: Curves.easeOut)),
         weight: 28,
       ),
     ]).animate(_controller);
 
     _dyAnim = TweenSequence<double>([
       TweenSequenceItem(
-        tween: Tween(begin: 0.0, end: -4.5).chain(CurveTween(curve: Curves.easeOutCubic)),
+        tween: Tween(
+          begin: 0.0,
+          end: -4.5,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
         weight: 38,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: -4.5, end: 0.8).chain(CurveTween(curve: Curves.easeInOut)),
+        tween: Tween(
+          begin: -4.5,
+          end: 0.8,
+        ).chain(CurveTween(curve: Curves.easeInOut)),
         weight: 32,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: 0.8, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
+        tween: Tween(
+          begin: 0.8,
+          end: 0.0,
+        ).chain(CurveTween(curve: Curves.easeOut)),
         weight: 30,
       ),
     ]).animate(_controller);
@@ -525,19 +564,31 @@ class _BouncyNavGlyphState extends State<_BouncyNavGlyph>
     };
     return TweenSequence<double>([
       TweenSequenceItem(
-        tween: Tween(begin: 0.0, end: a1).chain(CurveTween(curve: Curves.easeOutCubic)),
+        tween: Tween(
+          begin: 0.0,
+          end: a1,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
         weight: 34,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: a1, end: a2).chain(CurveTween(curve: Curves.easeInOut)),
+        tween: Tween(
+          begin: a1,
+          end: a2,
+        ).chain(CurveTween(curve: Curves.easeInOut)),
         weight: 30,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: a2, end: a3).chain(CurveTween(curve: Curves.easeInOut)),
+        tween: Tween(
+          begin: a2,
+          end: a3,
+        ).chain(CurveTween(curve: Curves.easeInOut)),
         weight: 18,
       ),
       TweenSequenceItem(
-        tween: Tween(begin: a3, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
+        tween: Tween(
+          begin: a3,
+          end: 0.0,
+        ).chain(CurveTween(curve: Curves.easeOut)),
         weight: 18,
       ),
     ]).animate(_controller);
@@ -550,7 +601,8 @@ class _BouncyNavGlyphState extends State<_BouncyNavGlyph>
       _angleAnim = _buildAngleAnimation(widget.tabIndex);
     }
     final becameActive = widget.isActiveTab && !oldWidget.isActiveTab;
-    final retappedActive = widget.isActiveTab && widget.bounceTick != oldWidget.bounceTick;
+    final retappedActive =
+        widget.isActiveTab && widget.bounceTick != oldWidget.bounceTick;
     if (becameActive || retappedActive) {
       _controller.forward(from: 0.0);
     }
@@ -571,10 +623,7 @@ class _BouncyNavGlyphState extends State<_BouncyNavGlyph>
           offset: Offset(0, _dyAnim.value),
           child: Transform.rotate(
             angle: _angleAnim.value,
-            child: Transform.scale(
-              scale: _scaleAnim.value,
-              child: child,
-            ),
+            child: Transform.scale(scale: _scaleAnim.value, child: child),
           ),
         );
       },

@@ -6586,7 +6586,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final Widget videoPlayerBox = (_isPinnedOnTop && _detachedSession != null)
         ? Container(
             key: _videoSurfaceHostKey,
-            color: const Color(0xFF0A070D),
+            color: const Color(0xFF0E0509),
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),

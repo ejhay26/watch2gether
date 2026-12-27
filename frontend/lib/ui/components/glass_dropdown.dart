@@ -69,7 +69,7 @@ class _GlassDropdownState<T> extends State<GlassDropdown<T>> {
       decoration: BoxDecoration(
         color: isFrosted
             ? (palette.isDark
-                  ? const Color(0x9E160B1E)
+                  ? const Color(0x9E1C0A12)
                   : const Color(0xB8FFFFFF))
             : palette.surfaceElevated.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(AppRadii.pill),

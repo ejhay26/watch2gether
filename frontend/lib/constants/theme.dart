@@ -1,4 +1,4 @@
-﻿import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -43,30 +43,30 @@ class AppPalette {
 }
 
 class AppColors {
-  // 60-30-10 Dark Magenta Cinema Palette
-  // 60% Dominant: Deep obsidian-plum canvas
-  static const Color background = Color(0xFF08040B);
-  static const Color surface = Color(0xFF120A16);
+  // 60-30-10 Deep Magenta Cinema Palette (warm crimson-magenta, low violet)
+  // 60% Dominant: Deep obsidian-wine canvas
+  static const Color background = Color(0xFF0B0307);
+  static const Color surface = Color(0xFF16080E);
 
-  // 30% Secondary: Elevated plum-magenta chrome & muted text hierarchy
-  static const Color surfaceElevated = Color(0xFF1F1124);
-  static const Color surfaceBorder = Color(0xFF3E1839);
+  // 30% Secondary: Elevated burgundy-magenta chrome & muted text hierarchy
+  static const Color surfaceElevated = Color(0xFF240D17);
+  static const Color surfaceBorder = Color(0xFF48172B);
 
-  // 10% Accent: Signature dark magenta (#5E0042) & legible highlights
-  static const Color accent = Color(0xFF5E0042);
-  static const Color accentMid = Color(0xFF961870);
-  static const Color accentBright = Color(0xFFD964BD);
-  static const Color accentDim = Color(0xFF3E002B);
-  static const Color accentGlow = Color(0x555E0042);
+  // 10% Accent: Signature deep red-magenta (#6B0032) & legible rose-magenta highlights
+  static const Color accent = Color(0xFF6B0032);
+  static const Color accentMid = Color(0xFFA1124E);
+  static const Color accentBright = Color(0xFFE04A80);
+  static const Color accentDim = Color(0xFF450020);
+  static const Color accentGlow = Color(0x556B0032);
 
-  static const Color textPrimary = Color(0xFFF9F3FC);
-  static const Color textSecondary = Color(0xFFB39EC0);
-  static const Color textMuted = Color(0xFF7B6789);
+  static const Color textPrimary = Color(0xFFFCF2F6);
+  static const Color textSecondary = Color(0xFFC8A2B0);
+  static const Color textMuted = Color(0xFF8E6A78);
 
   static const Color ratingAmber = Color(0xFFF59E0B);
-  static const Color liveIndicator = Color(0xFFD964BD);
-  static const Color warning = Color(0xFFD964BD);
-  static const Color danger = Color(0xFFC8377B);
+  static const Color liveIndicator = Color(0xFFE04A80);
+  static const Color warning = Color(0xFFE04A80);
+  static const Color danger = Color(0xFFD9365E);
 
   // Subtle shadow keeping foreground icons & typography solid on bright frosted glass
   static const List<Shadow> frostedTextShadows = [
@@ -87,30 +87,30 @@ class AppColors {
     accentBright: accentBright,
     iconMuted: Color(0x99FFFFFF),
     divider: Color(0x1AFFFFFF),
-    glassFill: Color(0x3D180A1E),
-    glassBorder: Color(0x28D964BD),
-    chipFill: Color(0xCC1A0E20),
-    chipBorder: Color(0x24D964BD),
+    glassFill: Color(0x3D1D0A12),
+    glassBorder: Color(0x2AE04A80),
+    chipFill: Color(0xCC1E0B13),
+    chipBorder: Color(0x26E04A80),
   );
 
   static const AppPalette lightPalette = AppPalette(
     isDark: false,
-    background: Color(0xFFF8F2FA),
+    background: Color(0xFFFBF2F5),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFF2E6F6),
-    surfaceBorder: Color(0xFFE0C8E6),
-    textPrimary: Color(0xFF160C1C),
-    textSecondary: Color(0xFF5E4769),
-    textMuted: Color(0xFF866F93),
+    surfaceElevated: Color(0xFFF5E4EB),
+    surfaceBorder: Color(0xFFE6C6D3),
+    textPrimary: Color(0xFF1C0A12),
+    textSecondary: Color(0xFF6B4153),
+    textMuted: Color(0xFF94697B),
     accent: accent,
-    accentMid: Color(0xFF7E115D),
-    accentBright: Color(0xFF8C1668),
-    iconMuted: Color(0x99160C1C),
-    divider: Color(0x18160C1C),
+    accentMid: Color(0xFF8A0D43),
+    accentBright: Color(0xFF9E104E),
+    iconMuted: Color(0x991C0A12),
+    divider: Color(0x181C0A12),
     glassFill: Color(0x94FFFFFF),
-    glassBorder: Color(0x1C160C1C),
+    glassBorder: Color(0x1C1C0A12),
     chipFill: Color(0xE6FFFFFF),
-    chipBorder: Color(0x245E0042),
+    chipBorder: Color(0x246B0032),
   );
 
   /// Set by SettingsService while Liquid Glass is active: lifts secondary / muted text and icon
@@ -124,37 +124,37 @@ class AppColors {
     surfaceElevated: surfaceElevated,
     surfaceBorder: surfaceBorder,
     textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFE2D8EE),
-    textMuted: Color(0xFFC0B2D0),
+    textSecondary: Color(0xFFECD6DF),
+    textMuted: Color(0xFFCFAAB9),
     accent: accent,
     accentMid: accentMid,
-    accentBright: Color(0xFFE27CC4),
+    accentBright: Color(0xFFEA6495),
     iconMuted: Color(0xDDFFFFFF),
     divider: Color(0x2AFFFFFF),
-    glassFill: Color(0x3D130B17),
+    glassFill: Color(0x3D180A10),
     glassBorder: Color(0x38FFFFFF),
-    chipFill: Color(0xCC16101B),
+    chipFill: Color(0xCC1B0B12),
     chipBorder: Color(0x30FFFFFF),
   );
 
   static const AppPalette lightGlassPalette = AppPalette(
     isDark: false,
-    background: Color(0xFFF6F2F8),
+    background: Color(0xFFF9F0F4),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFEEE6F3),
-    surfaceBorder: Color(0xFFDDD0E4),
-    textPrimary: Color(0xFF0E0612),
-    textSecondary: Color(0xFF34243F),
-    textMuted: Color(0xFF55446A),
+    surfaceElevated: Color(0xFFF0DFE6),
+    surfaceBorder: Color(0xFFE2C8D3),
+    textPrimary: Color(0xFF14060C),
+    textSecondary: Color(0xFF421F2E),
+    textMuted: Color(0xFF6E4456),
     accent: accent,
-    accentMid: Color(0xFF7E115D),
-    accentBright: Color(0xFF7A0F58),
-    iconMuted: Color(0xCC160C1C),
-    divider: Color(0x24160C1C),
+    accentMid: Color(0xFF8A0D43),
+    accentBright: Color(0xFF850B40),
+    iconMuted: Color(0xCC1C0A12),
+    divider: Color(0x241C0A12),
     glassFill: Color(0x94FFFFFF),
-    glassBorder: Color(0x30160C1C),
+    glassBorder: Color(0x301C0A12),
     chipFill: Color(0xE6FFFFFF),
-    chipBorder: Color(0x30160C1C),
+    chipBorder: Color(0x301C0A12),
   );
 
   static AppPalette of(BuildContext context) {
@@ -230,15 +230,11 @@ class _AnimatedPressableState extends State<AnimatedPressable> {
 }
 
 class AppTheme {
-  static ThemeData darkTheme() => _buildTheme(
-        ThemeData.dark(useMaterial3: true),
-        AppColors.darkPalette,
-      );
+  static ThemeData darkTheme() =>
+      _buildTheme(ThemeData.dark(useMaterial3: true), AppColors.darkPalette);
 
-  static ThemeData lightTheme() => _buildTheme(
-        ThemeData.light(useMaterial3: true),
-        AppColors.lightPalette,
-      );
+  static ThemeData lightTheme() =>
+      _buildTheme(ThemeData.light(useMaterial3: true), AppColors.lightPalette);
 
   static ThemeData _buildTheme(ThemeData base, AppPalette p) {
     final textTheme = GoogleFonts.interTextTheme(base.textTheme);
@@ -247,8 +243,12 @@ class AppTheme {
       scaffoldBackgroundColor: p.background,
       splashFactory: NoSplash.splashFactory,
       splashColor: Colors.transparent,
-      highlightColor: (p.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
-      hoverColor: (p.isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
+      highlightColor: (p.isDark ? Colors.white : Colors.black).withValues(
+        alpha: 0.05,
+      ),
+      hoverColor: (p.isDark ? Colors.white : Colors.black).withValues(
+        alpha: 0.04,
+      ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: CupertinoPageTransitionsBuilder(),
@@ -275,7 +275,9 @@ class AppTheme {
       sliderTheme: SliderThemeData(
         trackHeight: 4.0,
         activeTrackColor: p.accentBright,
-        inactiveTrackColor: (p.isDark ? Colors.white : Colors.black).withValues(alpha: 0.16),
+        inactiveTrackColor: (p.isDark ? Colors.white : Colors.black).withValues(
+          alpha: 0.16,
+        ),
         thumbColor: Colors.white,
         overlayColor: Colors.transparent,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7.5),
@@ -305,12 +307,8 @@ class AppTheme {
           color: p.textPrimary,
           fontWeight: FontWeight.w600,
         ),
-        bodyLarge: textTheme.bodyLarge?.copyWith(
-          color: p.textPrimary,
-        ),
-        bodyMedium: textTheme.bodyMedium?.copyWith(
-          color: p.textSecondary,
-        ),
+        bodyLarge: textTheme.bodyLarge?.copyWith(color: p.textPrimary),
+        bodyMedium: textTheme.bodyMedium?.copyWith(color: p.textSecondary),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -321,7 +319,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.surface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: BorderSide(color: p.surfaceBorder),

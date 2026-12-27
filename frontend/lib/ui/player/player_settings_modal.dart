@@ -135,13 +135,21 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
         if (content.isNotEmpty) {
           await widget.onUploadSubtitle(file.name, content);
           if (mounted) {
-            AppToast.show(context, 'Loaded custom subtitle: ${file.name}', type: ToastType.success);
+            AppToast.show(
+              context,
+              'Loaded custom subtitle: ${file.name}',
+              type: ToastType.success,
+            );
           }
         }
       }
     } catch (e) {
       if (mounted) {
-        AppToast.show(context, 'Failed to pick subtitle file', type: ToastType.error);
+        AppToast.show(
+          context,
+          'Failed to pick subtitle file',
+          type: ToastType.error,
+        );
       }
     }
   }
@@ -174,8 +182,8 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     final BorderRadius radius = widget.isBottomSheet
         ? const BorderRadius.vertical(top: Radius.circular(24))
         : widget.isDrawer
-            ? const BorderRadius.horizontal(left: Radius.circular(20))
-            : BorderRadius.circular(20);
+        ? const BorderRadius.horizontal(left: Radius.circular(20))
+        : BorderRadius.circular(20);
 
     final Widget modalBody = SafeArea(
       top: widget.isDrawer,
@@ -199,10 +207,16 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     decoration: BoxDecoration(
                       color: AppColors.accent.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                      border: Border.all(
+                        color: AppColors.accentBright.withValues(alpha: 0.45),
+                      ),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(Icons.tune_rounded, color: AppColors.accentBright, size: 20),
+                    child: const Icon(
+                      Icons.tune_rounded,
+                      color: AppColors.accentBright,
+                      size: 20,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   const Expanded(
@@ -221,10 +235,7 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                         SizedBox(height: 2),
                         Text(
                           'Customize your viewing experience',
-                          style: TextStyle(
-                            color: Colors.white54,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: Colors.white54, fontSize: 12),
                         ),
                       ],
                     ),
@@ -240,7 +251,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       alignment: Alignment.center,
-                      child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
                     ),
                   ),
                 ],
@@ -250,15 +265,39 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             // Tab Bar [Quality] [Audio] [Subs] [Servers] [Speed]
             Container(
               decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.08))),
+                border: Border(
+                  bottom: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
               ),
               child: Row(
                 children: [
-                  _buildTabItem(PlayerSettingsTab.quality, Icons.tv_rounded, 'Quality'),
-                  _buildTabItem(PlayerSettingsTab.audio, Icons.graphic_eq_rounded, 'Audio'),
-                  _buildTabItem(PlayerSettingsTab.subs, Icons.chat_bubble_outline_rounded, 'Subs'),
-                  _buildTabItem(PlayerSettingsTab.servers, Icons.dns_outlined, 'Servers'),
-                  _buildTabItem(PlayerSettingsTab.speed, Icons.speed_rounded, 'Speed'),
+                  _buildTabItem(
+                    PlayerSettingsTab.quality,
+                    Icons.tv_rounded,
+                    'Quality',
+                  ),
+                  _buildTabItem(
+                    PlayerSettingsTab.audio,
+                    Icons.graphic_eq_rounded,
+                    'Audio',
+                  ),
+                  _buildTabItem(
+                    PlayerSettingsTab.subs,
+                    Icons.chat_bubble_outline_rounded,
+                    'Subs',
+                  ),
+                  _buildTabItem(
+                    PlayerSettingsTab.servers,
+                    Icons.dns_outlined,
+                    'Servers',
+                  ),
+                  _buildTabItem(
+                    PlayerSettingsTab.speed,
+                    Icons.speed_rounded,
+                    'Speed',
+                  ),
                 ],
               ),
             ),
@@ -275,11 +314,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       ),
     );
 
-    if ((useLiquidGlass || styleMode == UiSurfaceStyle.frosted) && widget.isBottomSheet) {
-      return SizedBox(
-        width: double.infinity,
-        child: modalBody,
-      );
+    if ((useLiquidGlass || styleMode == UiSurfaceStyle.frosted) &&
+        widget.isBottomSheet) {
+      return SizedBox(width: double.infinity, child: modalBody);
     }
 
     if (useLiquidGlass) {
@@ -303,9 +340,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           child: Container(
             width: widget.isDrawer ? double.infinity : 410,
             height: widget.isDrawer ? double.infinity : null,
-            constraints: widget.isDrawer ? null : const BoxConstraints(maxHeight: 560),
+            constraints: widget.isDrawer
+                ? null
+                : const BoxConstraints(maxHeight: 560),
             decoration: BoxDecoration(
-              color: const Color(0xB3140A1A),
+              color: const Color(0xB3190810),
               borderRadius: radius,
               border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
               boxShadow: [
@@ -325,9 +364,13 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     return Container(
       width: (widget.isBottomSheet || widget.isDrawer) ? double.infinity : 410,
       height: widget.isDrawer ? double.infinity : null,
-      constraints: (widget.isBottomSheet || widget.isDrawer) ? null : const BoxConstraints(maxHeight: 560),
+      constraints: (widget.isBottomSheet || widget.isDrawer)
+          ? null
+          : const BoxConstraints(maxHeight: 560),
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: widget.isDrawer ? 0.94 : 0.98),
+        color: AppColors.surface.withValues(
+          alpha: widget.isDrawer ? 0.94 : 0.98,
+        ),
         borderRadius: radius,
         border: Border.all(color: Colors.white.withValues(alpha: 0.11)),
         boxShadow: [
@@ -383,7 +426,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     style: TextStyle(
                       color: isSelected ? Colors.white : Colors.white60,
                       fontSize: 12,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
                     ),
                   ),
                 ],
@@ -418,9 +463,18 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
 
   String _toneSummary(SettingsService s) {
     final active = <String>[];
-    if (s.bassGainDb.abs() >= 0.1) active.add('B ${s.bassGainDb >= 0 ? "+" : ""}${s.bassGainDb.toStringAsFixed(0)}');
-    if (s.midGainDb.abs() >= 0.1) active.add('M ${s.midGainDb >= 0 ? "+" : ""}${s.midGainDb.toStringAsFixed(0)}');
-    if (s.trebleGainDb.abs() >= 0.1) active.add('T ${s.trebleGainDb >= 0 ? "+" : ""}${s.trebleGainDb.toStringAsFixed(0)}');
+    if (s.bassGainDb.abs() >= 0.1)
+      active.add(
+        'B ${s.bassGainDb >= 0 ? "+" : ""}${s.bassGainDb.toStringAsFixed(0)}',
+      );
+    if (s.midGainDb.abs() >= 0.1)
+      active.add(
+        'M ${s.midGainDb >= 0 ? "+" : ""}${s.midGainDb.toStringAsFixed(0)}',
+      );
+    if (s.trebleGainDb.abs() >= 0.1)
+      active.add(
+        'T ${s.trebleGainDb >= 0 ? "+" : ""}${s.trebleGainDb.toStringAsFixed(0)}',
+      );
     return active.isEmpty ? 'Flat' : active.join(' • ');
   }
 
@@ -436,12 +490,21 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           switchInCurve: AppMotion.easeOut,
           switchOutCurve: AppMotion.easeInOut,
           transitionBuilder: (child, animation) {
-            final isMenuChild = child.key == const ValueKey<_AudioSubpage>(_AudioSubpage.menu);
-            final beginOffset = isMenuChild ? const Offset(-0.24, 0.0) : const Offset(1.0, 0.0);
+            final isMenuChild =
+                child.key == const ValueKey<_AudioSubpage>(_AudioSubpage.menu);
+            final beginOffset = isMenuChild
+                ? const Offset(-0.24, 0.0)
+                : const Offset(1.0, 0.0);
             return SlideTransition(
-              position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(animation),
+              position: Tween<Offset>(
+                begin: beginOffset,
+                end: Offset.zero,
+              ).animate(animation),
               child: FadeTransition(
-                opacity: Tween<double>(begin: 0.45, end: 1.0).animate(animation),
+                opacity: Tween<double>(
+                  begin: 0.45,
+                  end: 1.0,
+                ).animate(animation),
                 child: child,
               ),
             );
@@ -462,43 +525,43 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
         )
         .label;
 
-    final items = <({
-      _AudioSubpage page,
-      IconData icon,
-      String title,
-      String value,
-    })>[
-      (
-        page: _AudioSubpage.tracks,
-        icon: Icons.audiotrack_rounded,
-        title: 'Audio Track & Language',
-        value: widget.currentAudioTrack.isNotEmpty ? widget.currentAudioTrack : 'Default',
-      ),
-      (
-        page: _AudioSubpage.volumeBoost,
-        icon: Icons.volume_up_rounded,
-        title: 'Volume Boost',
-        value: '${settings.volumeBoostPercent}%',
-      ),
-      (
-        page: _AudioSubpage.tone,
-        icon: Icons.tune_rounded,
-        title: 'Bass, Mid & Treble',
-        value: _toneSummary(settings),
-      ),
-      (
-        page: _AudioSubpage.surround,
-        icon: Icons.surround_sound_rounded,
-        title: 'Surround Virtualizer',
-        value: surroundLabel,
-      ),
-      (
-        page: _AudioSubpage.equalizer,
-        icon: Icons.graphic_eq_rounded,
-        title: 'Sound Equalizer',
-        value: settings.eqEnabled ? '${settings.eqBandCount}-Band • ${settings.eqPreset}' : 'Off',
-      ),
-    ];
+    final items =
+        <({_AudioSubpage page, IconData icon, String title, String value})>[
+          (
+            page: _AudioSubpage.tracks,
+            icon: Icons.audiotrack_rounded,
+            title: 'Audio Track & Language',
+            value: widget.currentAudioTrack.isNotEmpty
+                ? widget.currentAudioTrack
+                : 'Default',
+          ),
+          (
+            page: _AudioSubpage.volumeBoost,
+            icon: Icons.volume_up_rounded,
+            title: 'Volume Boost',
+            value: '${settings.volumeBoostPercent}%',
+          ),
+          (
+            page: _AudioSubpage.tone,
+            icon: Icons.tune_rounded,
+            title: 'Bass, Mid & Treble',
+            value: _toneSummary(settings),
+          ),
+          (
+            page: _AudioSubpage.surround,
+            icon: Icons.surround_sound_rounded,
+            title: 'Surround Virtualizer',
+            value: surroundLabel,
+          ),
+          (
+            page: _AudioSubpage.equalizer,
+            icon: Icons.graphic_eq_rounded,
+            title: 'Sound Equalizer',
+            value: settings.eqEnabled
+                ? '${settings.eqBandCount}-Band • ${settings.eqPreset}'
+                : 'Off',
+          ),
+        ];
 
     return ListView(
       key: const ValueKey<_AudioSubpage>(_AudioSubpage.menu),
@@ -516,25 +579,36 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 InkWell(
                   borderRadius: BorderRadius.vertical(
                     top: i == 0 ? const Radius.circular(14) : Radius.zero,
-                    bottom: i == items.length - 1 ? const Radius.circular(14) : Radius.zero,
+                    bottom: i == items.length - 1
+                        ? const Radius.circular(14)
+                        : Radius.zero,
                   ),
                   onTap: () {
                     HapticFeedback.selectionClick();
                     setState(() => _audioSubpage = items[i].page);
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                     child: Row(
                       children: [
                         Container(
                           width: 32,
                           height: 32,
                           decoration: BoxDecoration(
-                            color: AppColors.accentBright.withValues(alpha: 0.16),
+                            color: AppColors.accentBright.withValues(
+                              alpha: 0.16,
+                            ),
                             borderRadius: BorderRadius.circular(9),
                           ),
                           alignment: Alignment.center,
-                          child: Icon(items[i].icon, color: AppColors.accentBright, size: 18),
+                          child: Icon(
+                            items[i].icon,
+                            color: AppColors.accentBright,
+                            size: 18,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -563,13 +637,21 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 19),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.white54,
+                          size: 19,
+                        ),
                       ],
                     ),
                   ),
                 ),
                 if (i < items.length - 1)
-                  Divider(color: Colors.white.withValues(alpha: 0.08), height: 1, indent: 58),
+                  Divider(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    height: 1,
+                    indent: 58,
+                  ),
               ],
             ],
           ),
@@ -590,10 +672,22 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
 
     final Widget content = switch (subpage) {
       _AudioSubpage.tracks => _buildAudioTrackSelectorSection(),
-      _AudioSubpage.volumeBoost => const AudioEqualizerControls(compact: true, section: AudioDspSection.volumeBoost),
-      _AudioSubpage.tone => const AudioEqualizerControls(compact: true, section: AudioDspSection.tone),
-      _AudioSubpage.surround => const AudioEqualizerControls(compact: true, section: AudioDspSection.surround),
-      _AudioSubpage.equalizer => const AudioEqualizerControls(compact: true, section: AudioDspSection.equalizer),
+      _AudioSubpage.volumeBoost => const AudioEqualizerControls(
+        compact: true,
+        section: AudioDspSection.volumeBoost,
+      ),
+      _AudioSubpage.tone => const AudioEqualizerControls(
+        compact: true,
+        section: AudioDspSection.tone,
+      ),
+      _AudioSubpage.surround => const AudioEqualizerControls(
+        compact: true,
+        section: AudioDspSection.surround,
+      ),
+      _AudioSubpage.equalizer => const AudioEqualizerControls(
+        compact: true,
+        section: AudioDspSection.equalizer,
+      ),
       _AudioSubpage.menu => const SizedBox.shrink(),
     };
 
@@ -616,7 +710,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.chevron_left_rounded, color: AppColors.accentBright, size: 22),
+                      Icon(
+                        Icons.chevron_left_rounded,
+                        color: AppColors.accentBright,
+                        size: 22,
+                      ),
                       Text(
                         'Audio',
                         style: TextStyle(
@@ -671,7 +769,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 color: AppColors.accentBright.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.audiotrack_rounded, color: AppColors.accentBright, size: 19),
+              child: const Icon(
+                Icons.audiotrack_rounded,
+                color: AppColors.accentBright,
+                size: 19,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -680,10 +782,16 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 children: [
                   const Text(
                     'Audio Track & Language',
-                    style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   Text(
-                    tracks.isEmpty ? 'Single default stream audio' : '${tracks.length} audio options available',
+                    tracks.isEmpty
+                        ? 'Single default stream audio'
+                        : '${tracks.length} audio options available',
                     style: const TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
@@ -701,7 +809,10 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: Colors.white10),
             ),
-            child: const Text('Default Stream Audio', style: TextStyle(color: Colors.white70, fontSize: 13)),
+            child: const Text(
+              'Default Stream Audio',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
           )
         else
           ...tracks.map((track) {
@@ -727,12 +838,18 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     track,
                     style: TextStyle(
                       color: isSelected ? Colors.white : Colors.white70,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
                       fontSize: 13,
                     ),
                   ),
                   trailing: isSelected
-                      ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18)
+                      ? const Icon(
+                          Icons.check_rounded,
+                          color: AppColors.accentBright,
+                          size: 18,
+                        )
                       : null,
                   onTap: () {
                     HapticFeedback.selectionClick();
@@ -760,11 +877,17 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             decoration: BoxDecoration(
               color: AppColors.accent.withValues(alpha: 0.24),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+              border: Border.all(
+                color: AppColors.accentBright.withValues(alpha: 0.45),
+              ),
             ),
             child: Row(
               children: [
-                const Icon(Icons.high_quality_rounded, color: AppColors.accentBright, size: 18),
+                const Icon(
+                  Icons.high_quality_rounded,
+                  color: AppColors.accentBright,
+                  size: 18,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -796,22 +919,33 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           )
         else
           ...sources.map((src) {
-            final isSelected = src.quality == widget.currentQuality ||
+            final isSelected =
+                src.quality == widget.currentQuality ||
                 (sources.length == 1 && widget.currentQuality.isNotEmpty);
             final lower = src.quality.toLowerCase();
-            final String displayLabel = (isSelected &&
+            final String displayLabel =
+                (isSelected &&
                     lower.startsWith('auto') &&
                     actualQ != null &&
                     actualQ.isNotEmpty)
                 ? 'Auto ($actualQ)'
                 : src.quality;
-            final String? badge = lower.contains('480') || lower.contains('360') || lower.contains('low')
+            final String? badge =
+                lower.contains('480') ||
+                    lower.contains('360') ||
+                    lower.contains('low')
                 ? 'Data Saver'
-                : (lower.startsWith('auto') ? 'Adaptive' : (lower.contains('2160') || lower.contains('4k') ? '4K' : null));
+                : (lower.startsWith('auto')
+                      ? 'Adaptive'
+                      : (lower.contains('2160') || lower.contains('4k')
+                            ? '4K'
+                            : null));
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: isSelected ? AppColors.accent.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.04),
+                color: isSelected
+                    ? AppColors.accent.withValues(alpha: 0.25)
+                    : Colors.white.withValues(alpha: 0.04),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: isSelected ? AppColors.accentBright : Colors.white10,
@@ -829,7 +963,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                           displayLabel,
                           style: TextStyle(
                             color: isSelected ? Colors.white : Colors.white70,
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                             fontSize: 13.5,
                           ),
                         ),
@@ -837,7 +973,10 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                       if (badge != null) ...[
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(6),
@@ -854,7 +993,13 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                       ],
                     ],
                   ),
-                  trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18) : null,
+                  trailing: isSelected
+                      ? const Icon(
+                          Icons.check_rounded,
+                          color: AppColors.accentBright,
+                          size: 18,
+                        )
+                      : null,
                   onTap: () {
                     HapticFeedback.selectionClick();
                     widget.onSelectQuality(src);
@@ -879,7 +1024,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.accent.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.04),
+              color: isSelected
+                  ? AppColors.accent.withValues(alpha: 0.16)
+                  : Colors.white.withValues(alpha: 0.04),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isSelected ? AppColors.accent : Colors.white10,
@@ -888,7 +1035,10 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             ),
             child: ListTile(
               dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 2,
+              ),
               title: Text(
                 sub,
                 style: TextStyle(
@@ -899,7 +1049,10 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               ),
               trailing: isOff
                   ? Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
@@ -915,8 +1068,12 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                       ),
                     )
                   : (isSelected
-                      ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18)
-                      : null),
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: AppColors.accentBright,
+                            size: 18,
+                          )
+                        : null),
               onTap: () {
                 HapticFeedback.selectionClick();
                 widget.onSelectSubtitle(sub);
@@ -935,7 +1092,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             child: const Row(
               children: [
-                Icon(Icons.file_upload_outlined, color: Colors.white70, size: 20),
+                Icon(
+                  Icons.file_upload_outlined,
+                  color: Colors.white70,
+                  size: 20,
+                ),
                 SizedBox(width: 12),
                 Text(
                   'Upload subtitles',
@@ -961,12 +1122,24 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           ),
           child: ListTile(
             dense: true,
-            leading: const Icon(Icons.search_rounded, color: Colors.white70, size: 18),
+            leading: const Icon(
+              Icons.search_rounded,
+              color: Colors.white70,
+              size: 18,
+            ),
             title: const Text(
               'Search OpenSubtitles',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 20),
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white54,
+              size: 20,
+            ),
             onTap: () {
               setState(() {
                 _isSearchingOpenSubtitles = true;
@@ -987,12 +1160,24 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           ),
           child: ListTile(
             dense: true,
-            leading: const Icon(Icons.tune_rounded, color: Colors.white70, size: 18),
+            leading: const Icon(
+              Icons.tune_rounded,
+              color: Colors.white70,
+              size: 18,
+            ),
             title: const Text(
               'Customize appearance',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 20),
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white54,
+              size: 20,
+            ),
             onTap: () {
               setState(() => _isCustomizingAppearance = true);
             },
@@ -1012,13 +1197,22 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           child: Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white70, size: 20),
-                onPressed: () => setState(() => _isSearchingOpenSubtitles = false),
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: Colors.white70,
+                  size: 20,
+                ),
+                onPressed: () =>
+                    setState(() => _isSearchingOpenSubtitles = false),
               ),
               const Expanded(
                 child: Text(
                   'Search OpenSubtitles',
-                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
@@ -1034,10 +1228,20 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               fillColor: Colors.white.withValues(alpha: 0.05),
               hintText: 'Search title...',
               hintStyle: const TextStyle(color: Colors.white38),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide.none,
+              ),
               suffixIcon: IconButton(
-                icon: const Icon(Icons.search_rounded, color: AppColors.accent, size: 18),
+                icon: const Icon(
+                  Icons.search_rounded,
+                  color: AppColors.accent,
+                  size: 18,
+                ),
                 onPressed: _performOpenSubtitlesSearch,
               ),
             ),
@@ -1049,74 +1253,95 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           child: _isSearchingSubs
               ? const SubtitleListSkeleton(count: 5)
               : _openSubResults.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'No subtitles found on OpenSubtitles.',
-                        style: TextStyle(color: Colors.white38, fontSize: 13),
+              ? const Center(
+                  child: Text(
+                    'No subtitles found on OpenSubtitles.',
+                    style: TextStyle(color: Colors.white38, fontSize: 13),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _openSubResults.length,
+                  itemBuilder: (ctx, idx) {
+                    final item = _openSubResults[idx];
+                    final isDownloading = _downloadingSubUrl == item.url;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white10),
                       ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _openSubResults.length,
-                      itemBuilder: (ctx, idx) {
-                        final item = _openSubResults[idx];
-                        final isDownloading = _downloadingSubUrl == item.url;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.04),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.white10),
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(
+                          Icons.subtitles_rounded,
+                          color: AppColors.accent,
+                          size: 18,
+                        ),
+                        title: Text(
+                          item.lang,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
                           ),
-                          child: ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.subtitles_rounded, color: AppColors.accent, size: 18),
-                            title: Text(
-                              item.lang,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
-                            ),
-                            subtitle: Text(
-                              item.url.contains('proxy') ? 'Verified OpenSubtitles v3' : item.url,
-                              style: const TextStyle(color: Colors.white38, fontSize: 11),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: isDownloading
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppColors.accent,
-                                    ),
-                                  )
-                                : const Icon(Icons.download_rounded, color: Colors.white60, size: 18),
-                            onTap: isDownloading
-                                ? null
-                                : () async {
-                                    setState(() => _downloadingSubUrl = item.url);
-                                    try {
-                                      if (widget.onSelectOnlineSubtitle != null) {
-                                        await widget.onSelectOnlineSubtitle!(item);
-                                      } else {
-                                        widget.onSelectSubtitle(item.lang);
-                                      }
-                                      if (mounted) {
-                                        setState(() {
-                                          _downloadingSubUrl = null;
-                                          _isSearchingOpenSubtitles = false;
-                                        });
-                                      }
-                                    } catch (e) {
-                                      if (mounted) {
-                                        setState(() => _downloadingSubUrl = null);
-                                        AppToast.show(context, 'Failed to download subtitle: $e', type: ToastType.error);
-                                      }
-                                    }
-                                  },
+                        ),
+                        subtitle: Text(
+                          item.url.contains('proxy')
+                              ? 'Verified OpenSubtitles v3'
+                              : item.url,
+                          style: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 11,
                           ),
-                        );
-                      },
-                    ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: isDownloading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.accent,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.download_rounded,
+                                color: Colors.white60,
+                                size: 18,
+                              ),
+                        onTap: isDownloading
+                            ? null
+                            : () async {
+                                setState(() => _downloadingSubUrl = item.url);
+                                try {
+                                  if (widget.onSelectOnlineSubtitle != null) {
+                                    await widget.onSelectOnlineSubtitle!(item);
+                                  } else {
+                                    widget.onSelectSubtitle(item.lang);
+                                  }
+                                  if (mounted) {
+                                    setState(() {
+                                      _downloadingSubUrl = null;
+                                      _isSearchingOpenSubtitles = false;
+                                    });
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    setState(() => _downloadingSubUrl = null);
+                                    AppToast.show(
+                                      context,
+                                      'Failed to download subtitle: $e',
+                                      type: ToastType.error,
+                                    );
+                                  }
+                                }
+                              },
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -1132,13 +1357,22 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           child: Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white70, size: 20),
-                onPressed: () => setState(() => _isCustomizingAppearance = false),
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: Colors.white70,
+                  size: 20,
+                ),
+                onPressed: () =>
+                    setState(() => _isCustomizingAppearance = false),
               ),
               const Expanded(
                 child: Text(
                   'Customize Appearance',
-                  style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
@@ -1166,7 +1400,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     final servers = widget.servers;
     final hasOfflineCard = widget.onSelectOffline != null;
     final showAutoBanner = widget.isAutoServerMode && !widget.isPlayingOffline;
-    final activeAutoName = (widget.activeAutoProvider != null && widget.activeAutoProvider!.trim().isNotEmpty)
+    final activeAutoName =
+        (widget.activeAutoProvider != null &&
+            widget.activeAutoProvider!.trim().isNotEmpty)
         ? widget.activeAutoProvider!.trim()
         : widget.currentServer?.name;
 
@@ -1207,15 +1443,22 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             ),
             child: ListTile(
               dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 3,
+              ),
               leading: Container(
                 width: 36,
                 height: 26,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: Colors.greenAccent.withValues(alpha: isSelected ? 0.24 : 0.12),
+                  color: Colors.greenAccent.withValues(
+                    alpha: isSelected ? 0.24 : 0.12,
+                  ),
                   borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.45)),
+                  border: Border.all(
+                    color: Colors.greenAccent.withValues(alpha: 0.45),
+                  ),
                 ),
                 child: const Icon(
                   Icons.offline_pin_rounded,
@@ -1226,7 +1469,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
               title: Text(
                 'Offline Download',
                 style: TextStyle(
-                  color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.92),
+                  color: isSelected
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.92),
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
                 ),
@@ -1239,8 +1484,16 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 ),
               ),
               trailing: isSelected
-                  ? const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 19)
-                  : const Icon(Icons.play_arrow_rounded, color: Colors.white54, size: 20),
+                  ? const Icon(
+                      Icons.check_circle_rounded,
+                      color: Colors.greenAccent,
+                      size: 19,
+                    )
+                  : const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white54,
+                      size: 20,
+                    ),
               onTap: () {
                 HapticFeedback.selectionClick();
                 widget.onSelectOffline?.call();
@@ -1257,18 +1510,28 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             decoration: BoxDecoration(
               color: AppColors.accent.withValues(alpha: 0.24),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+              border: Border.all(
+                color: AppColors.accentBright.withValues(alpha: 0.45),
+              ),
             ),
             child: Row(
               children: [
-                const Icon(Icons.bolt_rounded, color: AppColors.accentBright, size: 18),
+                const Icon(
+                  Icons.bolt_rounded,
+                  color: AppColors.accentBright,
+                  size: 18,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     activeAutoName != null && activeAutoName.isNotEmpty
                         ? 'Auto Source Active: $activeAutoName'
                         : 'Auto Source Selecting Best Mirror...',
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -1276,42 +1539,63 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           );
         }
         final srv = servers[idx - headerOffset];
-        final isSelected = !widget.isPlayingOffline && widget.currentServer?.id == srv.id;
-        final status = widget.serverStatuses[srv.id] ?? (isSelected ? ServerStateStatus.active : ServerStateStatus.idle);
+        final isSelected =
+            !widget.isPlayingOffline && widget.currentServer?.id == srv.id;
+        final status =
+            widget.serverStatuses[srv.id] ??
+            (isSelected ? ServerStateStatus.active : ServerStateStatus.idle);
         final isFav = widget.favoriteServers.contains(srv.id);
-        final isDownloadedHere = (widget.offlineServerId != null &&
+        final isDownloadedHere =
+            (widget.offlineServerId != null &&
                 widget.offlineServerId!.isNotEmpty &&
                 widget.offlineServerId == srv.id) ||
             (widget.offlineServerName != null &&
                 widget.offlineServerName!.trim().isNotEmpty &&
-                srv.name.toLowerCase().contains(widget.offlineServerName!.trim().toLowerCase()));
+                srv.name.toLowerCase().contains(
+                  widget.offlineServerName!.trim().toLowerCase(),
+                ));
 
         final rawFlag = (srv.flag ?? 'HD').trim();
-        final asciiCode = rawFlag.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
+        final asciiCode = rawFlag
+            .replaceAll(RegExp(r'[^\x20-\x7E]'), '')
+            .trim();
         final codeBadge = asciiCode.isNotEmpty ? asciiCode : 'HD';
         final audioDesc = srv.audio ?? 'Original audio';
 
         return Container(
           margin: const EdgeInsets.only(bottom: 8),
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.accent.withValues(alpha: 0.16) : AppColors.surfaceElevated,
+            color: isSelected
+                ? AppColors.accent.withValues(alpha: 0.16)
+                : AppColors.surfaceElevated,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isSelected ? AppColors.accent : Colors.white.withValues(alpha: 0.08),
+              color: isSelected
+                  ? AppColors.accent
+                  : Colors.white.withValues(alpha: 0.08),
               width: isSelected ? 1.5 : 1,
             ),
           ),
           child: ListTile(
             dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 3,
+            ),
             leading: Container(
               width: 36,
               height: 26,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: isSelected ? AppColors.accent.withValues(alpha: 0.24) : Colors.white.withValues(alpha: 0.08),
+                color: isSelected
+                    ? AppColors.accent.withValues(alpha: 0.24)
+                    : Colors.white.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: isSelected ? AppColors.accent.withValues(alpha: 0.5) : Colors.white12),
+                border: Border.all(
+                  color: isSelected
+                      ? AppColors.accent.withValues(alpha: 0.5)
+                      : Colors.white12,
+                ),
               ),
               child: Text(
                 codeBadge,
@@ -1330,7 +1614,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     srv.name,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.9),
+                      color: isSelected
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.9),
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
                     ),
@@ -1339,11 +1625,17 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                 if (isDownloadedHere) ...[
                   const SizedBox(width: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.greenAccent.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: Colors.greenAccent.withValues(alpha: 0.45), width: 0.8),
+                      border: Border.all(
+                        color: Colors.greenAccent.withValues(alpha: 0.45),
+                        width: 0.8,
+                      ),
                     ),
                     child: const Text(
                       'Offline',
@@ -1392,7 +1684,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   child: Padding(
                     padding: const EdgeInsets.all(4),
                     child: Icon(
-                      isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      isFav
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
                       color: isFav ? const Color(0xFFF05252) : Colors.white38,
                       size: 18,
                     ),
@@ -1422,7 +1716,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
       children: [
         const Text(
           'Playback Speed',
-          style: TextStyle(color: Colors.white54, fontSize: 11.5, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: Colors.white54,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 8),
         ...speeds.map((speed) {
@@ -1430,7 +1728,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
-              color: isSelected ? AppColors.accent.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.04),
+              color: isSelected
+                  ? AppColors.accent.withValues(alpha: 0.15)
+                  : Colors.white.withValues(alpha: 0.04),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: isSelected ? AppColors.accent : Colors.white10,
@@ -1447,7 +1747,13 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   fontSize: 13.5,
                 ),
               ),
-              trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18) : null,
+              trailing: isSelected
+                  ? const Icon(
+                      Icons.check_rounded,
+                      color: AppColors.accent,
+                      size: 18,
+                    )
+                  : null,
               onTap: () {
                 HapticFeedback.selectionClick();
                 if (widget.onSelectSpeed != null) {
@@ -1471,7 +1777,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.flare_rounded, color: AppColors.accentBright, size: 18),
+                const Icon(
+                  Icons.flare_rounded,
+                  color: AppColors.accentBright,
+                  size: 18,
+                ),
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Column(
@@ -1479,7 +1789,11 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                     children: [
                       Text(
                         'Ambient Mode',
-                        style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       Text(
                         'Soft color glow behind non-fullscreen video',
@@ -1504,16 +1818,24 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
           const SizedBox(height: 16),
           const Text(
             'Audio Output Device',
-            style: TextStyle(color: Colors.white54, fontSize: 11.5, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 8),
           ...audioDevices.map((dev) {
             final isSelected = currentDevice.name == dev.name;
-            final label = dev.description.isNotEmpty ? dev.description : dev.name;
+            final label = dev.description.isNotEmpty
+                ? dev.description
+                : dev.name;
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: isSelected ? AppColors.accent.withValues(alpha: 0.15) : Colors.white.withValues(alpha: 0.04),
+                color: isSelected
+                    ? AppColors.accent.withValues(alpha: 0.15)
+                    : Colors.white.withValues(alpha: 0.04),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: isSelected ? AppColors.accent : Colors.white10,
@@ -1531,18 +1853,30 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
                   label,
                   style: TextStyle(
                     color: isSelected ? Colors.white : Colors.white70,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                    fontWeight: isSelected
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                     fontSize: 13,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
-                trailing: isSelected ? const Icon(Icons.check_rounded, color: AppColors.accentBright, size: 18) : null,
+                trailing: isSelected
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppColors.accentBright,
+                        size: 18,
+                      )
+                    : null,
                 onTap: () async {
                   HapticFeedback.selectionClick();
                   await widget.player.setAudioDevice(dev);
                   if (mounted) {
                     setState(() {});
-                    AppToast.show(context, 'Audio output: $label', type: ToastType.success);
+                    AppToast.show(
+                      context,
+                      'Audio output: $label',
+                      type: ToastType.success,
+                    );
                   }
                 },
               ),

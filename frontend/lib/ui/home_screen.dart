@@ -56,7 +56,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<MediaItem> _items = [];
   List<WatchHistoryItem> _recentHistory = [];
-  final List<({String title, String category, int page, List<MediaItem> items})> _discoveryShelves = [];
+  final List<({String title, String category, int page, List<MediaItem> items})>
+  _discoveryShelves = [];
   final Set<String> _usedDynamicKeys = {};
   final math.Random _rng = math.Random();
   List<({String category, String title})>? _shuffledDynPool;
@@ -66,7 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool? _lastShowIntimate;
   bool _isLoading = true;
   String? _error;
-  int _selectedFilter = 0; // 0: All / Trending, 1: Anime & Animation, 2: Movies, 3: TV Series
+  int _selectedFilter =
+      0; // 0: All / Trending, 1: Anime & Animation, 2: Movies, 3: TV Series
   String _selectedGenre = "All";
   String _selectedYear = "All Years";
   bool _usingBackendFilteredItems = false;
@@ -170,7 +172,8 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_selectedYear == "2025" && y != 2025) return false;
         if (_selectedYear == "2024" && y != 2024) return false;
         if (_selectedYear == "2023" && y != 2023) return false;
-        if (_selectedYear == "2020-2022" && (y < 2020 || y > 2022)) return false;
+        if (_selectedYear == "2020-2022" && (y < 2020 || y > 2022))
+          return false;
         if (_selectedYear == "2010s" && (y < 2010 || y > 2019)) return false;
         if (_selectedYear == "2000s" && (y < 2000 || y > 2009)) return false;
       }
@@ -183,9 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-      ]);
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     _scrollController.addListener(_onHomeScroll);
@@ -194,18 +195,27 @@ class _HomeScreenState extends State<HomeScreen> {
     _seedInitialDiscoveryShelves();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final roomService = Provider.of<RoomService>(context, listen: false);
-      roomService.onPartyPlayPrompt = (mediaId, title, streamUrl, episodeId, headers, {String? serverId, String? serverName}) {
-        if (!mounted) return;
-        _showPartyPromptBanner(
-          mediaId,
-          title,
-          streamUrl,
-          episodeId,
-          headers,
-          serverId: serverId,
-          serverName: serverName,
-        );
-      };
+      roomService.onPartyPlayPrompt =
+          (
+            mediaId,
+            title,
+            streamUrl,
+            episodeId,
+            headers, {
+            String? serverId,
+            String? serverName,
+          }) {
+            if (!mounted) return;
+            _showPartyPromptBanner(
+              mediaId,
+              title,
+              streamUrl,
+              episodeId,
+              headers,
+              serverId: serverId,
+              serverName: serverName,
+            );
+          };
       _runAfterIntro(_handleStartupPrompts);
     });
   }
@@ -295,7 +305,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (_isLoadingNextShelf) return;
-    if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) {
+    if (_selectedFilter != 0 ||
+        _selectedGenre != 'All' ||
+        _selectedYear != 'All Years' ||
+        _searchController.text.trim().isNotEmpty) {
       return;
     }
     if (pos.pixels >= pos.maxScrollExtent - 550) {
@@ -313,9 +326,13 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
-  Future<void> _backfillRecentHistoryPosters(List<WatchHistoryItem> items) async {
+  Future<void> _backfillRecentHistoryPosters(
+    List<WatchHistoryItem> items,
+  ) async {
     final missingIds = items
-        .where((it) => it.poster.trim().isEmpty && it.mediaId.startsWith('tmdb-'))
+        .where(
+          (it) => it.poster.trim().isEmpty && it.mediaId.startsWith('tmdb-'),
+        )
         .map((it) => it.mediaId)
         .toSet()
         .take(12)
@@ -422,7 +439,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return pool;
   }
 
-  ({({String category, String title}) desc, int page, String shelfKey}) _nextDiscoveryDescriptor() {
+  ({({String category, String title}) desc, int page, String shelfKey})
+  _nextDiscoveryDescriptor() {
     if (_nextShelfCursor < _categoryCatalog.length) {
       final desc = _categoryCatalog[_nextShelfCursor];
       _nextShelfCursor++;
@@ -441,7 +459,11 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!_usedDynamicKeys.contains(key)) {
         _usedDynamicKeys.add(key);
         final title = page > 1 ? '${base.title} • More' : base.title;
-        return (desc: (category: base.category, title: title), page: page, shelfKey: key);
+        return (
+          desc: (category: base.category, title: title),
+          page: page,
+          shelfKey: key,
+        );
       }
     }
     final fallbackIdx = _nextShelfCursor % _categoryCatalog.length;
@@ -466,11 +488,16 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     const initialCount = 4;
-    final descs = List.generate(initialCount, (_) => _nextDiscoveryDescriptor());
+    final descs = List.generate(
+      initialCount,
+      (_) => _nextDiscoveryDescriptor(),
+    );
 
     try {
       final batches = await Future.wait(
-        descs.map((d) => _api.getDiscoverCategory(d.desc.category, page: d.page)),
+        descs.map(
+          (d) => _api.getDiscoverCategory(d.desc.category, page: d.page),
+        ),
       );
       if (!mounted) return;
       bool addedAny = false;
@@ -490,7 +517,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _isLoadingNextShelf = false;
       });
       if (addedAny) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _ensureScrollableViewportFilled(),
+        );
       }
     } catch (_) {
       if (mounted) setState(() => _isLoadingNextShelf = false);
@@ -499,7 +528,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _ensureScrollableViewportFilled() {
     if (!mounted || _isLoadingNextShelf) return;
-    if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) {
+    if (_selectedFilter != 0 ||
+        _selectedGenre != 'All' ||
+        _selectedYear != 'All Years' ||
+        _searchController.text.trim().isNotEmpty) {
       return;
     }
     if (_discoveryShelves.length >= 6 || !_scrollController.hasClients) return;
@@ -516,7 +548,10 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       for (int attempt = 0; attempt < 3; attempt++) {
         final next = _nextDiscoveryDescriptor();
-        final batch = await _api.getDiscoverCategory(next.desc.category, page: next.page);
+        final batch = await _api.getDiscoverCategory(
+          next.desc.category,
+          page: next.page,
+        );
         if (!mounted) return;
         if (batch.isNotEmpty) {
           setState(() {
@@ -528,7 +563,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ));
             _isLoadingNextShelf = false;
           });
-          WidgetsBinding.instance.addPostFrameCallback((_) => _ensureScrollableViewportFilled());
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _ensureScrollableViewportFilled(),
+          );
           return;
         }
       }
@@ -564,7 +601,8 @@ class _HomeScreenState extends State<HomeScreen> {
           _searchFocusNode.unfocus();
         }
       } else if (event.logicalKey == LogicalKeyboardKey.f11) {
-        if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+        if (!kIsWeb &&
+            (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
           windowManager.isFullScreen().then((isFull) {
             windowManager.setFullScreen(!isFull);
           });
@@ -574,7 +612,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _applyHomeFilters() async {
-    if (_selectedFilter == 0 && _selectedGenre == 'All' && _selectedYear == 'All Years') {
+    if (_selectedFilter == 0 &&
+        _selectedGenre == 'All' &&
+        _selectedYear == 'All Years') {
       _usingBackendFilteredItems = false;
       await _loadTrending();
       return;
@@ -589,7 +629,9 @@ class _HomeScreenState extends State<HomeScreen> {
       3 => 'tv',
       _ => 'all',
     };
-    final genreParam = _selectedGenre == 'All' ? '' : _selectedGenre.toLowerCase();
+    final genreParam = _selectedGenre == 'All'
+        ? ''
+        : _selectedGenre.toLowerCase();
     final yearParam = _selectedYear == 'All Years' ? '' : _selectedYear;
     try {
       final results = await _api.discoverFiltered(
@@ -659,7 +701,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-
   void _showPartyPromptBanner(
     String mediaId,
     String title,
@@ -681,15 +722,34 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         content: Row(
           children: [
-            const Icon(Icons.movie_filter_rounded, color: AppColors.accent, size: 22),
+            const Icon(
+              Icons.movie_filter_rounded,
+              color: AppColors.accent,
+              size: 22,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text("Party Started Watching!", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                  Text(title, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const Text(
+                    "Party Started Watching!",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
@@ -703,14 +763,17 @@ class _HomeScreenState extends State<HomeScreen> {
             final effectiveSrvId = (serverId != null && serverId.isNotEmpty)
                 ? serverId
                 : (rs.state?.serverId ?? '');
-            final effectiveSrvName = (serverName != null && serverName.isNotEmpty)
+            final effectiveSrvName =
+                (serverName != null && serverName.isNotEmpty)
                 ? serverName
                 : (rs.state?.serverName ?? 'Synced Server');
             final syncedSrv = effectiveSrvId.isNotEmpty
                 ? Server(id: effectiveSrvId, name: effectiveSrvName)
                 : null;
             final streamRes = StreamResult(
-              sources: [StreamSource(url: streamUrl, quality: "1080p", isM3U8: true)],
+              sources: [
+                StreamSource(url: streamUrl, quality: "1080p", isM3U8: true),
+              ],
               subtitles: [],
               headers: headers ?? {},
               provider: effectiveSrvName,
@@ -747,7 +810,8 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
           final palette = AppColors.of(context);
-          final fieldFill = (palette.isDark ? Colors.black : Colors.white).withValues(alpha: 0.28);
+          final fieldFill = (palette.isDark ? Colors.black : Colors.white)
+              .withValues(alpha: 0.28);
           return buildAppGlassDialogContainer(
             context: context,
             width: 440,
@@ -760,17 +824,33 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.groups_rounded, color: AppColors.accentBright, size: 22),
+                      const Icon(
+                        Icons.groups_rounded,
+                        color: AppColors.accentBright,
+                        size: 22,
+                      ),
                       const SizedBox(width: 10),
                       Text(
                         "Watch Party",
-                        style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 18),
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
                       ),
                       const Spacer(),
-                      const Icon(Icons.lock_rounded, color: Colors.greenAccent, size: 16),
+                      const Icon(
+                        Icons.lock_rounded,
+                        color: Colors.greenAccent,
+                        size: 16,
+                      ),
                       const SizedBox(width: 6),
                       IconButton(
-                        icon: Icon(Icons.close_rounded, color: palette.iconMuted, size: 20),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: palette.iconMuted,
+                          size: 20,
+                        ),
                         visualDensity: VisualDensity.compact,
                         onPressed: () => Navigator.of(ctx).pop(),
                       ),
@@ -789,22 +869,33 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Expanded(
                           child: GestureDetector(
-                            onTap: () => setDialogState(() => isLanMode = false),
+                            onTap: () =>
+                                setDialogState(() => isLanMode = false),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
-                                color: !isLanMode ? AppColors.accent : Colors.transparent,
+                                color: !isLanMode
+                                    ? AppColors.accent
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.public_rounded, size: 15, color: !isLanMode ? Colors.white : palette.textSecondary),
+                                  Icon(
+                                    Icons.public_rounded,
+                                    size: 15,
+                                    color: !isLanMode
+                                        ? Colors.white
+                                        : palette.textSecondary,
+                                  ),
                                   const SizedBox(width: 6),
                                   Text(
                                     "Worldwide Cloud",
                                     style: TextStyle(
-                                      color: !isLanMode ? Colors.white : palette.textSecondary,
+                                      color: !isLanMode
+                                          ? Colors.white
+                                          : palette.textSecondary,
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -820,18 +911,28 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
-                                color: isLanMode ? AppColors.accent : Colors.transparent,
+                                color: isLanMode
+                                    ? AppColors.accent
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.wifi_rounded, size: 15, color: isLanMode ? Colors.white : palette.textSecondary),
+                                  Icon(
+                                    Icons.wifi_rounded,
+                                    size: 15,
+                                    color: isLanMode
+                                        ? Colors.white
+                                        : palette.textSecondary,
+                                  ),
                                   const SizedBox(width: 6),
                                   Text(
                                     "Local LAN",
                                     style: TextStyle(
-                                      color: isLanMode ? Colors.white : palette.textSecondary,
+                                      color: isLanMode
+                                          ? Colors.white
+                                          : palette.textSecondary,
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -850,7 +951,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     !isLanMode
                         ? "Watch together with friends anywhere in the world on 4G/5G or Wi-Fi using short 6-character room codes. Encrypted end-to-end with AES-256."
                         : "Direct group playback sync over your local Wi-Fi network without requiring internet. Encrypted with AES-256.",
-                    style: TextStyle(color: palette.textSecondary, fontSize: 12.0, height: 1.35),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12.0,
+                      height: 1.35,
+                    ),
                   ),
                   const SizedBox(height: 14),
 
@@ -869,13 +974,22 @@ class _HomeScreenState extends State<HomeScreen> {
                     controller: nameController,
                     style: TextStyle(color: palette.textPrimary, fontSize: 14),
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.person_outline_rounded, color: AppColors.accentBright, size: 18),
+                      prefixIcon: const Icon(
+                        Icons.person_outline_rounded,
+                        color: AppColors.accentBright,
+                        size: 18,
+                      ),
                       hintText: "Enter your name",
                       hintStyle: TextStyle(color: palette.textMuted),
                       filled: true,
                       fillColor: fieldFill,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -883,7 +997,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   // Host LAN Network Indicator (Shown only in LAN mode)
                   if (isLanMode && roomService.availableHostIps.isNotEmpty) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: fieldFill,
                         borderRadius: BorderRadius.circular(8),
@@ -891,12 +1008,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.wifi_rounded, color: Colors.greenAccent, size: 16),
+                          const Icon(
+                            Icons.wifi_rounded,
+                            color: Colors.greenAccent,
+                            size: 16,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               "Physical LAN IP: ${roomService.hostIpAddress ?? roomService.availableHostIps.first}",
-                              style: TextStyle(color: palette.textSecondary, fontSize: 11, fontFamily: 'monospace'),
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -912,16 +1037,35 @@ class _HomeScreenState extends State<HomeScreen> {
                       backgroundColor: AppColors.accent,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                     icon: isCreating
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : Icon(!isLanMode ? Icons.public_rounded : Icons.add_circle_outline_rounded, size: 20),
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Icon(
+                            !isLanMode
+                                ? Icons.public_rounded
+                                : Icons.add_circle_outline_rounded,
+                            size: 20,
+                          ),
                     label: Text(
                       isCreating
                           ? "Initializing Encrypted Party..."
-                          : (!isLanMode ? "Host Worldwide Party" : "Host Local LAN Party"),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          : (!isLanMode
+                                ? "Host Worldwide Party"
+                                : "Host Local LAN Party"),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
                     ),
                     onPressed: isCreating
                         ? null
@@ -932,7 +1076,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             }
                             setDialogState(() => isCreating = true);
                             final code = await roomService.startParty(
-                              username: customName.isNotEmpty ? customName : localStore.username,
+                              username: customName.isNotEmpty
+                                  ? customName
+                                  : localStore.username,
                               userId: localStore.peerId,
                               title: "Watch Party",
                               forceLan: isLanMode,
@@ -955,7 +1101,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         Expanded(child: Divider(color: palette.divider)),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Text("OR JOIN PARTY", style: TextStyle(color: palette.textMuted, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                          child: Text(
+                            "OR JOIN PARTY",
+                            style: TextStyle(
+                              color: palette.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
                         ),
                         Expanded(child: Divider(color: palette.divider)),
                       ],
@@ -988,13 +1142,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     decoration: InputDecoration(
                       hintText: "ROOM CODE (e.g. SKY-942) OR IP",
-                      hintStyle: TextStyle(color: palette.textMuted, fontSize: 13, letterSpacing: 0.5),
+                      hintStyle: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 13,
+                        letterSpacing: 0.5,
+                      ),
                       counterText: "",
-                      prefixIcon: Icon(Icons.pin_rounded, color: palette.textSecondary, size: 18),
+                      prefixIcon: Icon(
+                        Icons.pin_rounded,
+                        color: palette.textSecondary,
+                        size: 18,
+                      ),
                       filled: true,
                       fillColor: fieldFill,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1002,7 +1169,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                         child: TextButton(
-                          child: Text("Cancel", style: TextStyle(color: palette.textSecondary)),
+                          child: Text(
+                            "Cancel",
+                            style: TextStyle(color: palette.textSecondary),
+                          ),
                           onPressed: () => Navigator.of(ctx).pop(),
                         ),
                       ),
@@ -1014,9 +1184,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             foregroundColor: palette.textPrimary,
                             side: BorderSide(color: palette.glassBorder),
                             padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
-                          child: const Text("Join Party", style: TextStyle(fontWeight: FontWeight.bold)),
+                          child: const Text(
+                            "Join Party",
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
                           onPressed: () async {
                             final customName = nameController.text.trim();
                             if (customName.isNotEmpty) {
@@ -1055,7 +1230,8 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
       builder: (ctx) {
         final palette = AppColors.of(ctx);
-        final cardFill = (palette.isDark ? Colors.black : Colors.white).withValues(alpha: 0.25);
+        final cardFill = (palette.isDark ? Colors.black : Colors.white)
+            .withValues(alpha: 0.25);
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1068,7 +1244,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: AppColors.accent.withValues(alpha: 0.22),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.hub_rounded, color: AppColors.accentBright, size: 24),
+                  child: const Icon(
+                    Icons.hub_rounded,
+                    color: AppColors.accentBright,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1087,8 +1267,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         mode == MeshConnectionMode.directLanHost
                             ? "Hosting Local Network Group"
                             : mode == MeshConnectionMode.directLanClient
-                                ? "Connected to Local Group"
-                                : "Ready for Local Network Groups",
+                            ? "Connected to Local Group"
+                            : "Ready for Local Network Groups",
                         style: TextStyle(
                           color: palette.textSecondary,
                           fontSize: 12,
@@ -1116,17 +1296,39 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Local IP Address", style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                      Text(
+                        "Local IP Address",
+                        style: TextStyle(
+                          color: palette.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
                       Row(
                         children: [
-                          Text(ip, style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
+                          Text(
+                            ip,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.bold,
+                              fontFamily: 'monospace',
+                              fontSize: 13,
+                            ),
+                          ),
                           const SizedBox(width: 6),
                           InkWell(
                             onTap: () {
                               Clipboard.setData(ClipboardData(text: ip));
-                              AppToast.show(context, "IP $ip copied to clipboard", type: ToastType.success);
+                              AppToast.show(
+                                context,
+                                "IP $ip copied to clipboard",
+                                type: ToastType.success,
+                              );
                             },
-                            child: const Icon(Icons.copy_rounded, size: 14, color: AppColors.accentBright),
+                            child: const Icon(
+                              Icons.copy_rounded,
+                              size: 14,
+                              color: AppColors.accentBright,
+                            ),
                           ),
                         ],
                       ),
@@ -1136,16 +1338,44 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Group Sync Port", style: TextStyle(color: palette.textMuted, fontSize: 12)),
-                      Text("$port", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 13)),
+                      Text(
+                        "Group Sync Port",
+                        style: TextStyle(
+                          color: palette.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        "$port",
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                        ),
+                      ),
                     ],
                   ),
                   Divider(color: palette.divider, height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Your Group ID", style: TextStyle(color: palette.textMuted, fontSize: 12)),
-                      Text(peerId, style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontFamily: 'monospace', fontSize: 12)),
+                      Text(
+                        "Your Group ID",
+                        style: TextStyle(
+                          color: palette.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        peerId,
+                        style: const TextStyle(
+                          color: AppColors.accentBright,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -1160,14 +1390,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       foregroundColor: palette.textPrimary,
                       side: BorderSide(color: palette.glassBorder),
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                     label: const Text("Refresh IP"),
                     onPressed: () async {
                       await mesh.detectLocalIp();
                       if (ctx.mounted) Navigator.of(ctx).pop();
-                      if (mounted) AppToast.show(context, "IP refreshed: ${mesh.localIpAddress ?? 'N/A'}", type: ToastType.info);
+                      if (mounted)
+                        AppToast.show(
+                          context,
+                          "IP refreshed: ${mesh.localIpAddress ?? 'N/A'}",
+                          type: ToastType.info,
+                        );
                     },
                   ),
                 ),
@@ -1178,10 +1415,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       backgroundColor: AppColors.accent,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     icon: const Icon(Icons.groups_rounded, size: 18),
-                    label: const Text("Watch Party", style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: const Text(
+                      "Watch Party",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     onPressed: () {
                       Navigator.of(ctx).pop();
                       _showPartyDialog();
@@ -1227,10 +1469,14 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           decoration: BoxDecoration(
             color: isGlass
-                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+                ? palette.glassFill.withValues(
+                    alpha: palette.isDark ? 0.25 : 0.45,
+                  )
                 : (isFrosted
-                    ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
-                    : palette.surfaceElevated.withValues(alpha: 0.85)),
+                      ? (palette.isDark
+                            ? const Color(0x9E1C0A12)
+                            : const Color(0xB8FFFFFF))
+                      : palette.surfaceElevated.withValues(alpha: 0.85)),
             borderRadius: BorderRadius.circular(16),
             border: isGlass
                 ? null
@@ -1238,8 +1484,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: isConnected
                         ? dotColor.withValues(alpha: 0.6)
                         : (isFrosted
-                            ? (palette.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.85))
-                            : palette.surfaceBorder),
+                              ? (palette.isDark
+                                    ? Colors.white.withValues(alpha: 0.16)
+                                    : Colors.white.withValues(alpha: 0.85))
+                              : palette.surfaceBorder),
                     width: 1.0,
                   ),
           ),
@@ -1304,7 +1552,9 @@ class _HomeScreenState extends State<HomeScreen> {
         : null;
     if (room.streamUrl.isNotEmpty) {
       streamRes = StreamResult(
-        sources: [StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true)],
+        sources: [
+          StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true),
+        ],
         subtitles: [],
         headers: room.headers ?? {},
         provider: roomServerName.isNotEmpty ? roomServerName : null,
@@ -1315,11 +1565,16 @@ class _HomeScreenState extends State<HomeScreen> {
           streamRes = await _api.getSources(roomServerId, title: room.title);
         }
         if (streamRes == null || streamRes.sources.isEmpty) {
-          final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
+          final srvId = room.episodeId.isNotEmpty
+              ? room.episodeId
+              : room.mediaId;
           final servers = await _api.getServers(srvId, title: room.title);
           if (servers.isNotEmpty) {
             syncedSrv ??= servers.first;
-            streamRes = await _api.getSources(servers.first.id, title: room.title);
+            streamRes = await _api.getSources(
+              servers.first.id,
+              title: room.title,
+            );
           }
         }
       } catch (_) {}
@@ -1331,7 +1586,9 @@ class _HomeScreenState extends State<HomeScreen> {
         title: room.title,
         streamUrl: room.streamUrl.isNotEmpty
             ? room.streamUrl
-            : ((streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : ''),
+            : ((streamRes != null && streamRes.sources.isNotEmpty)
+                  ? streamRes.sources.first.url
+                  : ''),
         mediaId: room.mediaId,
         episodeId: room.episodeId,
         initialRoomCode: roomService.currentRoomId,
@@ -1341,7 +1598,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildActivePartyStreamBanner(BuildContext context, RoomService roomService, bool isMobile) {
+  Widget _buildActivePartyStreamBanner(
+    BuildContext context,
+    RoomService roomService,
+    bool isMobile,
+  ) {
     final room = roomService.state;
     if (!roomService.isInParty || room == null || room.streamUrl.isEmpty) {
       return const SizedBox.shrink();
@@ -1370,7 +1631,11 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppColors.accent.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.movie_filter_rounded, color: AppColors.accent, size: 22),
+            child: const Icon(
+              Icons.movie_filter_rounded,
+              color: AppColors.accent,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1419,7 +1684,9 @@ class _HomeScreenState extends State<HomeScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.accent,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             ),
             icon: const Icon(Icons.play_arrow_rounded, size: 18),
@@ -1480,19 +1747,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final room = roomService.state;
-    if (room != null && (room.streamUrl.isNotEmpty || room.mediaId.isNotEmpty) && mounted) {
+    if (room != null &&
+        (room.streamUrl.isNotEmpty || room.mediaId.isNotEmpty) &&
+        mounted) {
       final roomServerId = room.serverId ?? '';
       final roomServerName = room.serverName ?? '';
       StreamResult? streamRes;
       Server? syncedSrv = roomServerId.isNotEmpty
           ? Server(
               id: roomServerId,
-              name: roomServerName.isNotEmpty ? roomServerName : 'Synced Server',
+              name: roomServerName.isNotEmpty
+                  ? roomServerName
+                  : 'Synced Server',
             )
           : null;
       if (room.streamUrl.isNotEmpty) {
         streamRes = StreamResult(
-          sources: [StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true)],
+          sources: [
+            StreamSource(url: room.streamUrl, quality: "1080p", isM3U8: true),
+          ],
           subtitles: [],
           headers: room.headers ?? {},
           provider: roomServerName.isNotEmpty ? roomServerName : null,
@@ -1503,11 +1776,16 @@ class _HomeScreenState extends State<HomeScreen> {
             streamRes = await _api.getSources(roomServerId, title: room.title);
           }
           if (streamRes == null || streamRes.sources.isEmpty) {
-            final srvId = room.episodeId.isNotEmpty ? room.episodeId : room.mediaId;
+            final srvId = room.episodeId.isNotEmpty
+                ? room.episodeId
+                : room.mediaId;
             final servers = await _api.getServers(srvId, title: room.title);
             if (servers.isNotEmpty) {
               syncedSrv ??= servers.first;
-              streamRes = await _api.getSources(servers.first.id, title: room.title);
+              streamRes = await _api.getSources(
+                servers.first.id,
+                title: room.title,
+              );
             }
           }
         } catch (_) {}
@@ -1519,7 +1797,9 @@ class _HomeScreenState extends State<HomeScreen> {
           title: room.title,
           streamUrl: room.streamUrl.isNotEmpty
               ? room.streamUrl
-              : ((streamRes != null && streamRes.sources.isNotEmpty) ? streamRes.sources.first.url : ''),
+              : ((streamRes != null && streamRes.sources.isNotEmpty)
+                    ? streamRes.sources.first.url
+                    : ''),
           mediaId: room.mediaId,
           episodeId: room.episodeId,
           initialRoomCode: code,
@@ -1528,11 +1808,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     } else if (mounted) {
-      AppToast.show(
-        context,
-        "Joined party $code",
-        type: ToastType.success,
-      );
+      AppToast.show(context, "Joined party $code", type: ToastType.success);
     }
   }
 
@@ -1547,7 +1823,8 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       builder: (ctx) {
         final palette = AppColors.of(ctx);
-        final cardFill = (palette.isDark ? Colors.black : Colors.white).withValues(alpha: 0.25);
+        final cardFill = (palette.isDark ? Colors.black : Colors.white)
+            .withValues(alpha: 0.25);
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1557,19 +1834,42 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.groups_rounded, color: AppColors.accentBright, size: 24),
+                    const Icon(
+                      Icons.groups_rounded,
+                      color: AppColors.accentBright,
+                      size: 24,
+                    ),
                     const SizedBox(width: 10),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text("Party Session", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 17)),
-                        Text("Party Code: $code", style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 1.5)),
+                        Text(
+                          "Party Session",
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 17,
+                          ),
+                        ),
+                        Text(
+                          "Party Code: $code",
+                          style: const TextStyle(
+                            color: AppColors.accentBright,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
                       ],
                     ),
                   ],
                 ),
                 IconButton(
-                  icon: Icon(Icons.copy_rounded, color: palette.iconMuted, size: 20),
+                  icon: Icon(
+                    Icons.copy_rounded,
+                    color: palette.iconMuted,
+                    size: 20,
+                  ),
                   tooltip: "Copy Party Code",
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: code));
@@ -1583,13 +1883,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             Divider(color: palette.divider, height: 24),
-            if (roomService.state != null && roomService.state!.streamUrl.isNotEmpty) ...[
+            if (roomService.state != null &&
+                roomService.state!.streamUrl.isNotEmpty) ...[
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: cardFill,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.accent.withValues(alpha: 0.5)),
+                  border: Border.all(
+                    color: AppColors.accent.withValues(alpha: 0.5),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -1599,7 +1902,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: AppColors.accent.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Icon(Icons.movie_filter_rounded, color: AppColors.accentBright, size: 22),
+                      child: const Icon(
+                        Icons.movie_filter_rounded,
+                        color: AppColors.accentBright,
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1630,7 +1937,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            roomService.state!.title.isNotEmpty ? roomService.state!.title : "Film",
+                            roomService.state!.title.isNotEmpty
+                                ? roomService.state!.title
+                                : "Film",
                             style: TextStyle(
                               color: palette.textPrimary,
                               fontWeight: FontWeight.bold,
@@ -1647,13 +1956,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.accent,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                       ),
                       icon: const Icon(Icons.play_arrow_rounded, size: 16),
                       label: const Text(
                         "Rejoin",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
                       ),
                       onPressed: () {
                         Navigator.of(ctx).pop();
@@ -1665,7 +1982,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 14),
             ],
-            Text("Members Online (${parts.length})", style: TextStyle(color: palette.textSecondary, fontSize: 12.5, fontWeight: FontWeight.bold)),
+            Text(
+              "Members Online (${parts.length})",
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 180),
@@ -1676,7 +2000,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 itemBuilder: (context, i) {
                   final p = parts[i];
                   return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: cardFill,
                       borderRadius: BorderRadius.circular(10),
@@ -1686,24 +2013,51 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         CircleAvatar(
                           radius: 12,
-                          backgroundColor: p.isHost ? AppColors.accent : palette.surfaceBorder,
+                          backgroundColor: p.isHost
+                              ? AppColors.accent
+                              : palette.surfaceBorder,
                           child: Text(
-                            p.username.isNotEmpty ? p.username[0].toUpperCase() : "U",
-                            style: TextStyle(color: p.isHost ? Colors.white : palette.textPrimary, fontSize: 11, fontWeight: FontWeight.bold),
+                            p.username.isNotEmpty
+                                ? p.username[0].toUpperCase()
+                                : "U",
+                            style: TextStyle(
+                              color: p.isHost
+                                  ? Colors.white
+                                  : palette.textPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(p.username, style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                          child: Text(
+                            p.username,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
                         if (p.isHost)
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.accent.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: const Text("HOST", style: TextStyle(color: AppColors.accentBright, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                            child: const Text(
+                              "HOST",
+                              style: TextStyle(
+                                color: AppColors.accentBright,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -1719,10 +2073,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   foregroundColor: Colors.redAccent,
                   side: const BorderSide(color: Colors.redAccent),
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 icon: const Icon(Icons.exit_to_app_rounded, size: 18),
-                label: const Text("Leave Party", style: TextStyle(fontWeight: FontWeight.bold)),
+                label: const Text(
+                  "Leave Party",
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 onPressed: () {
                   roomService.leaveParty();
                   Navigator.of(ctx).pop();
@@ -1751,7 +2110,9 @@ class _HomeScreenState extends State<HomeScreen> {
           final palette = AppColors.of(context);
           return SingleChildScrollView(
             physics: const ClampingScrollPhysics(),
-            padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(context).viewInsets.bottom,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1759,7 +2120,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text("Filter Content", style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
+                    Text(
+                      "Filter Content",
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
                     TextButton(
                       onPressed: () {
                         setState(() {
@@ -1772,12 +2140,25 @@ class _HomeScreenState extends State<HomeScreen> {
                         _loadTrending();
                         Navigator.of(ctx).pop();
                       },
-                      child: const Text("Reset All", style: TextStyle(color: AppColors.accentBright, fontSize: 13)),
+                      child: const Text(
+                        "Reset All",
+                        style: TextStyle(
+                          color: AppColors.accentBright,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
                   ],
                 ),
                 Divider(color: palette.divider),
-                Text("Category", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                Text(
+                  "Category",
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1788,25 +2169,47 @@ class _HomeScreenState extends State<HomeScreen> {
                       setSheetState(() {});
                       _applyHomeFilters();
                     }),
-                    _buildSheetFilterChip(1, "Anime & Animation", _selectedFilter == 1, () {
-                      setState(() => _selectedFilter = 1);
-                      setSheetState(() {});
-                      _applyHomeFilters();
-                    }),
-                    _buildSheetFilterChip(2, "Movies", _selectedFilter == 2, () {
-                      setState(() => _selectedFilter = 2);
-                      setSheetState(() {});
-                      _applyHomeFilters();
-                    }),
-                    _buildSheetFilterChip(3, "TV Series", _selectedFilter == 3, () {
-                      setState(() => _selectedFilter = 3);
-                      setSheetState(() {});
-                      _applyHomeFilters();
-                    }),
+                    _buildSheetFilterChip(
+                      1,
+                      "Anime & Animation",
+                      _selectedFilter == 1,
+                      () {
+                        setState(() => _selectedFilter = 1);
+                        setSheetState(() {});
+                        _applyHomeFilters();
+                      },
+                    ),
+                    _buildSheetFilterChip(
+                      2,
+                      "Movies",
+                      _selectedFilter == 2,
+                      () {
+                        setState(() => _selectedFilter = 2);
+                        setSheetState(() {});
+                        _applyHomeFilters();
+                      },
+                    ),
+                    _buildSheetFilterChip(
+                      3,
+                      "TV Series",
+                      _selectedFilter == 3,
+                      () {
+                        setState(() => _selectedFilter = 3);
+                        setSheetState(() {});
+                        _applyHomeFilters();
+                      },
+                    ),
                   ],
                 ),
                 const SizedBox(height: 16),
-                Text("Genre", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                Text(
+                  "Genre",
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1821,7 +2224,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 16),
-                Text("Release Year", style: TextStyle(color: palette.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)),
+                Text(
+                  "Release Year",
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1843,9 +2253,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       backgroundColor: AppColors.accent,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
-                    child: const Text("Apply Filters", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    child: const Text(
+                      "Apply Filters",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
                     onPressed: () => Navigator.of(ctx).pop(),
                   ),
                 ),
@@ -1857,7 +2275,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildSheetFilterChip(int idx, String label, bool isSelected, VoidCallback onTap) {
+  Widget _buildSheetFilterChip(
+    int idx,
+    String label,
+    bool isSelected,
+    VoidCallback onTap,
+  ) {
     final palette = AppColors.of(context);
     return InkWell(
       onTap: onTap,
@@ -1867,7 +2290,9 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           color: isSelected ? AppColors.accent : palette.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isSelected ? AppColors.accent : palette.surfaceBorder),
+          border: Border.all(
+            color: isSelected ? AppColors.accent : palette.surfaceBorder,
+          ),
         ),
         child: Text(
           label,
@@ -1899,10 +2324,15 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
             color: (isGlass || isFrosted)
-                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.42 : 0.72)
+                ? palette.glassFill.withValues(
+                    alpha: palette.isDark ? 0.42 : 0.72,
+                  )
                 : AppColors.surfaceElevated,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.55), width: 1.1),
+            border: Border.all(
+              color: AppColors.accentBright.withValues(alpha: 0.55),
+              width: 1.1,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1916,7 +2346,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(width: 6),
-              const Icon(Icons.groups_rounded, color: AppColors.accentBright, size: 16),
+              const Icon(
+                Icons.groups_rounded,
+                color: AppColors.accentBright,
+                size: 16,
+              ),
               const SizedBox(width: 4),
               Text(
                 "Party: $code ($memberCount)",
@@ -1927,7 +2361,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.keyboard_arrow_down_rounded, color: palette.textSecondary, size: 16),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: palette.textSecondary,
+                size: 16,
+              ),
             ],
           ),
         ),
@@ -1942,7 +2380,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (isMobile) {
       return IconButton(
-        icon: const Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 21),
+        icon: const Icon(
+          Icons.group_add_rounded,
+          color: AppColors.accentBright,
+          size: 21,
+        ),
         tooltip: "Watch Party",
         onPressed: _showPartyDialog,
       );
@@ -1955,10 +2397,14 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: isGlass
-              ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+              ? palette.glassFill.withValues(
+                  alpha: palette.isDark ? 0.25 : 0.45,
+                )
               : (isFrosted
-                  ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
-                  : Colors.transparent),
+                    ? (palette.isDark
+                          ? const Color(0x9E1C0A12)
+                          : const Color(0xB8FFFFFF))
+                    : Colors.transparent),
           borderRadius: BorderRadius.circular(20),
           border: isGlass
               ? null
@@ -1967,11 +2413,19 @@ class _HomeScreenState extends State<HomeScreen> {
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 18),
+            Icon(
+              Icons.group_add_rounded,
+              color: AppColors.accentBright,
+              size: 18,
+            ),
             SizedBox(width: 7),
             Text(
               "Watch Party",
-              style: TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold, fontSize: 13),
+              style: TextStyle(
+                color: AppColors.accentBright,
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
             ),
           ],
         ),
@@ -2023,14 +2477,18 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
         color: isSelected
-            ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
+            ? AppColors.accent.withValues(
+                alpha: (isGlass || isFrosted) ? 0.78 : 1.0,
+              )
             : (isGlass
-                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
-                : (isFrosted
-                    ? (palette.isDark
-                        ? Colors.white.withValues(alpha: 0.10)
-                        : Colors.white.withValues(alpha: 0.56))
-                    : palette.surfaceElevated)),
+                  ? palette.glassFill.withValues(
+                      alpha: palette.isDark ? 0.25 : 0.45,
+                    )
+                  : (isFrosted
+                        ? (palette.isDark
+                              ? Colors.white.withValues(alpha: 0.10)
+                              : Colors.white.withValues(alpha: 0.56))
+                        : palette.surfaceElevated)),
         borderRadius: BorderRadius.circular(18),
         border: isGlass
             ? null
@@ -2038,8 +2496,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: isSelected
                     ? AppColors.accentBright.withValues(alpha: 0.75)
                     : (isFrosted
-                        ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
-                        : palette.surfaceBorder),
+                          ? Colors.white.withValues(
+                              alpha: palette.isDark ? 0.20 : 0.78,
+                            )
+                          : palette.surfaceBorder),
               ),
       ),
       child: Center(
@@ -2049,7 +2509,9 @@ class _HomeScreenState extends State<HomeScreen> {
             color: isSelected ? Colors.white : palette.textPrimary,
             fontSize: 12,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-            shadows: ((isGlass || isFrosted) && palette.isDark) ? AppColors.frostedTextShadows : null,
+            shadows: ((isGlass || isFrosted) && palette.isDark)
+                ? AppColors.frostedTextShadows
+                : null,
           ),
         ),
       ),
@@ -2067,16 +2529,22 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildFilterBarContent(BuildContext context, bool isMobile, {required bool isPinned}) {
+  Widget _buildFilterBarContent(
+    BuildContext context,
+    bool isMobile, {
+    required bool isPinned,
+  }) {
     final palette = AppColors.of(context);
     final styleMode = resolveAppSurfaceStyle(context);
     final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
     final isFrosted = styleMode == UiSurfaceStyle.frosted;
-    final hasActiveFilter = _selectedGenre != "All" || _selectedYear != "All Years" || _selectedFilter != 0;
+    final hasActiveFilter =
+        _selectedGenre != "All" ||
+        _selectedYear != "All Years" ||
+        _selectedFilter != 0;
 
-    Widget wrapBatch(Widget child) => isGlass
-        ? LiquidGlassBatch(child: child)
-        : child;
+    Widget wrapBatch(Widget child) =>
+        isGlass ? LiquidGlassBatch(child: child) : child;
 
     if (isMobile) {
       final pillChild = InkWell(
@@ -2086,23 +2554,27 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: hasActiveFilter
-                ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.72 : 0.22)
+                ? AppColors.accent.withValues(
+                    alpha: (isGlass || isFrosted) ? 0.72 : 0.22,
+                  )
                 : (isGlass
-                    ? Colors.transparent
-                    : (isFrosted
-                        ? (palette.isDark
-                            ? Colors.white.withValues(alpha: 0.11)
-                            : Colors.white.withValues(alpha: 0.56))
-                        : palette.surfaceElevated)),
+                      ? Colors.transparent
+                      : (isFrosted
+                            ? (palette.isDark
+                                  ? Colors.white.withValues(alpha: 0.11)
+                                  : Colors.white.withValues(alpha: 0.56))
+                            : palette.surfaceElevated)),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
               color: isGlass
                   ? Colors.white.withValues(alpha: 0.22)
                   : (hasActiveFilter
-                      ? AppColors.accentBright.withValues(alpha: 0.72)
-                      : (isFrosted
-                          ? Colors.white.withValues(alpha: palette.isDark ? 0.22 : 0.78)
-                          : palette.surfaceBorder)),
+                        ? AppColors.accentBright.withValues(alpha: 0.72)
+                        : (isFrosted
+                              ? Colors.white.withValues(
+                                  alpha: palette.isDark ? 0.22 : 0.78,
+                                )
+                              : palette.surfaceBorder)),
             ),
           ),
           child: Row(
@@ -2112,7 +2584,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icons.tune_rounded,
                 size: 15,
                 color: hasActiveFilter
-                    ? ((isGlass || isFrosted) ? Colors.white : AppColors.accentBright)
+                    ? ((isGlass || isFrosted)
+                          ? Colors.white
+                          : AppColors.accentBright)
                     : palette.textSecondary,
               ),
               const SizedBox(width: 6),
@@ -2122,7 +2596,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                   color: hasActiveFilter
-                      ? ((isGlass || isFrosted) ? Colors.white : AppColors.accentBright)
+                      ? ((isGlass || isFrosted)
+                            ? Colors.white
+                            : AppColors.accentBright)
                       : palette.textPrimary,
                 ),
               ),
@@ -2141,14 +2617,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 _searchController.text.trim().isNotEmpty
                     ? 'Results for "${_searchController.text.trim()}"'
                     : _selectedGenre != "All"
-                        ? "$_selectedGenre Titles"
-                        : _selectedFilter == 1
-                            ? "Anime & Animation"
-                            : _selectedFilter == 2
-                                ? "Movies"
-                                : _selectedFilter == 3
-                                    ? "TV Series"
-                                    : "Discover Categories",
+                    ? "$_selectedGenre Titles"
+                    : _selectedFilter == 1
+                    ? "Anime & Animation"
+                    : _selectedFilter == 2
+                    ? "Movies"
+                    : _selectedFilter == 3
+                    ? "TV Series"
+                    : "Discover Categories",
                 style: TextStyle(
                   color: palette.textPrimary,
                   fontWeight: FontWeight.bold,
@@ -2196,26 +2672,43 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: _genres.map((g) {
                     final isSel = _selectedGenre == g;
                     final chipInner = Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: isSel
-                            ? AppColors.accent.withValues(alpha: (isGlass || isFrosted) ? 0.78 : 1.0)
+                            ? AppColors.accent.withValues(
+                                alpha: (isGlass || isFrosted) ? 0.78 : 1.0,
+                              )
                             : (isGlass
-                                ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
-                                : (isFrosted
-                                    ? (palette.isDark
-                                        ? Colors.white.withValues(alpha: 0.10)
-                                        : Colors.white.withValues(alpha: 0.56))
-                                    : palette.surfaceElevated)),
+                                  ? palette.glassFill.withValues(
+                                      alpha: palette.isDark ? 0.25 : 0.45,
+                                    )
+                                  : (isFrosted
+                                        ? (palette.isDark
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.10,
+                                                )
+                                              : Colors.white.withValues(
+                                                  alpha: 0.56,
+                                                ))
+                                        : palette.surfaceElevated)),
                         borderRadius: BorderRadius.circular(AppRadii.pill),
                         border: isGlass
                             ? null
                             : Border.all(
                                 color: isSel
-                                    ? AppColors.accentBright.withValues(alpha: 0.75)
+                                    ? AppColors.accentBright.withValues(
+                                        alpha: 0.75,
+                                      )
                                     : (isFrosted
-                                        ? Colors.white.withValues(alpha: palette.isDark ? 0.20 : 0.78)
-                                        : palette.surfaceBorder),
+                                          ? Colors.white.withValues(
+                                              alpha: palette.isDark
+                                                  ? 0.20
+                                                  : 0.78,
+                                            )
+                                          : palette.surfaceBorder),
                               ),
                       ),
                       child: Center(
@@ -2223,9 +2716,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           g,
                           style: TextStyle(
                             color: isSel ? Colors.white : palette.textPrimary,
-                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                            fontWeight: isSel
+                                ? FontWeight.bold
+                                : FontWeight.w500,
                             fontSize: 11.5,
-                            shadows: ((isGlass || isFrosted) && palette.isDark) ? AppColors.frostedTextShadows : null,
+                            shadows: ((isGlass || isFrosted) && palette.isDark)
+                                ? AppColors.frostedTextShadows
+                                : null,
                           ),
                         ),
                       ),
@@ -2335,215 +2832,294 @@ class _HomeScreenState extends State<HomeScreen> {
                       SliverToBoxAdapter(
                         child: SizedBox(height: topPad + kToolbarHeight + 22),
                       ),
-                  // Row 1: Top Popular Today Auto-Cycling Carousel
-                  if (_items.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _PopularCarousel(
-                        items: _items.take(6).toList(),
-                        height: isMobile ? 185 : 230,
+                      // Row 1: Top Popular Today Auto-Cycling Carousel
+                      if (_items.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: _PopularCarousel(
+                            items: _items.take(6).toList(),
+                            height: isMobile ? 185 : 230,
+                          ),
+                        ),
+
+                      // Row 2: Recently Watched >
+                      if (_recentHistory.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: _buildRecentlyWatchedRow(isMobile),
+                        ),
+
+                      // Active Party Stream Card & Live Members
+                      SliverToBoxAdapter(
+                        child: Consumer<RoomService>(
+                          builder: (context, rs, _) {
+                            if (!rs.isInParty) return const SizedBox.shrink();
+                            return const ActivePartyCard();
+                          },
+                        ),
                       ),
-                    ),
 
-                  // Row 2: Recently Watched >
-                  if (_recentHistory.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _buildRecentlyWatchedRow(isMobile),
-                    ),
-
-                  // Active Party Stream Card & Live Members
-                  SliverToBoxAdapter(
-                    child: Consumer<RoomService>(
-                      builder: (context, rs, _) {
-                        if (!rs.isInParty) return const SizedBox.shrink();
-                        return const ActivePartyCard();
-                      },
-                    ),
-                  ),
-
-                  // Category & Genre Filters (pinned below header once scrolled past)
-                  SliverToBoxAdapter(
-                    child: KeyedSubtree(
-                      key: _filterAnchorKey,
-                      child: Visibility(
-                        visible: !_isFilterBarPinned,
-                        maintainSize: true,
-                        maintainAnimation: true,
-                        maintainState: true,
-                        child: _buildFilterBarContent(context, isMobile, isPinned: false),
-                      ),
-                    ),
-                  ),
-
-                  // Filtered/Error/Loading or Infinite Lazy Category Shelves
-                  if (_isLoading && _items.isEmpty && _discoveryShelves.isEmpty)
-                    SliverToBoxAdapter(
-                      child: HomeFeedSkeleton(isMobile: isMobile),
-                    )
-                  else if (_error != null && _items.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 420),
-                          margin: const EdgeInsets.all(24),
-                          child: LiquidGlassCard(
-                            borderRadius: 20,
-                            blurBackdrop: true,
-                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(
-                                    color: Colors.redAccent.withValues(alpha: 0.15),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.cloud_off_rounded, color: Colors.redAccent, size: 36),
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  "Connection Interrupted",
-                                  style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 17),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _error!,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
-                                ),
-                                const SizedBox(height: 20),
-                                AnimatedPressable(
-                                  pressedScale: 0.94,
-                                  onTap: () {
-                                    _loadTrending();
-                                    _seedInitialDiscoveryShelves();
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.accent,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.refresh_rounded, size: 18, color: Colors.white),
-                                        SizedBox(width: 8),
-                                        Text(
-                                          "Retry Connection",
-                                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                      // Category & Genre Filters (pinned below header once scrolled past)
+                      SliverToBoxAdapter(
+                        child: KeyedSubtree(
+                          key: _filterAnchorKey,
+                          child: Visibility(
+                            visible: !_isFilterBarPinned,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            child: _buildFilterBarContent(
+                              context,
+                              isMobile,
+                              isPinned: false,
                             ),
                           ),
                         ),
                       ),
-                    )
-                  else if (_selectedFilter != 0 || _selectedGenre != 'All' || _selectedYear != 'All Years' || _searchController.text.trim().isNotEmpty) ...[
-                    if (_filteredItems.isEmpty)
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Center(
-                          child: Container(
-                            constraints: const BoxConstraints(maxWidth: 440),
-                            margin: const EdgeInsets.all(24),
-                            child: LiquidGlassCard(
-                              borderRadius: 20,
-                              blurBackdrop: true,
-                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.search_off_rounded, color: AppColors.accent, size: 36),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    "No titles match filters",
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 16),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  TextButton.icon(
-                                    icon: Icon(Icons.refresh_rounded, size: 16, color: palette.textSecondary),
-                                    label: Text("Reset All Filters", style: TextStyle(color: palette.textSecondary, fontSize: 12)),
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() {
-                                        _selectedFilter = 0;
-                                        _selectedGenre = "All";
-                                        _selectedYear = "All Years";
-                                        _usingBackendFilteredItems = false;
-                                      });
-                                      _loadTrending();
-                                    },
-                                  ),
-                                ],
+
+                      // Filtered/Error/Loading or Infinite Lazy Category Shelves
+                      if (_isLoading &&
+                          _items.isEmpty &&
+                          _discoveryShelves.isEmpty)
+                        SliverToBoxAdapter(
+                          child: HomeFeedSkeleton(isMobile: isMobile),
+                        )
+                      else if (_error != null && _items.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: Container(
+                              constraints: const BoxConstraints(maxWidth: 420),
+                              margin: const EdgeInsets.all(24),
+                              child: LiquidGlassCard(
+                                borderRadius: 20,
+                                blurBackdrop: true,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 28,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(14),
+                                      decoration: BoxDecoration(
+                                        color: Colors.redAccent.withValues(
+                                          alpha: 0.15,
+                                        ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.cloud_off_rounded,
+                                        color: Colors.redAccent,
+                                        size: 36,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      "Connection Interrupted",
+                                      style: TextStyle(
+                                        color: palette.textPrimary,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 17,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      _error!,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: palette.textSecondary,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    AnimatedPressable(
+                                      pressedScale: 0.94,
+                                      onTap: () {
+                                        _loadTrending();
+                                        _seedInitialDiscoveryShelves();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 22,
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.accent,
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.refresh_rounded,
+                                              size: 18,
+                                              color: Colors.white,
+                                            ),
+                                            SizedBox(width: 8),
+                                            Text(
+                                              "Retry Connection",
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
+                        )
+                      else if (_selectedFilter != 0 ||
+                          _selectedGenre != 'All' ||
+                          _selectedYear != 'All Years' ||
+                          _searchController.text.trim().isNotEmpty) ...[
+                        if (_filteredItems.isEmpty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 440,
+                                ),
+                                margin: const EdgeInsets.all(24),
+                                child: LiquidGlassCard(
+                                  borderRadius: 20,
+                                  blurBackdrop: true,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                    vertical: 28,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.search_off_rounded,
+                                        color: AppColors.accent,
+                                        size: 36,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        "No titles match filters",
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      TextButton.icon(
+                                        icon: Icon(
+                                          Icons.refresh_rounded,
+                                          size: 16,
+                                          color: palette.textSecondary,
+                                        ),
+                                        label: Text(
+                                          "Reset All Filters",
+                                          style: TextStyle(
+                                            color: palette.textSecondary,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() {
+                                            _selectedFilter = 0;
+                                            _selectedGenre = "All";
+                                            _selectedYear = "All Years";
+                                            _usingBackendFilteredItems = false;
+                                          });
+                                          _loadTrending();
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              isMobile ? 12 : 20,
+                              8,
+                              isMobile ? 12 : 20,
+                              20,
+                            ),
+                            sliver: SliverGrid(
+                              gridDelegate:
+                                  SliverGridDelegateWithMaxCrossAxisExtent(
+                                    maxCrossAxisExtent: isMobile ? 180 : 220,
+                                    childAspectRatio: 0.65,
+                                    crossAxisSpacing: isMobile ? 10 : 16,
+                                    mainAxisSpacing: isMobile ? 10 : 16,
+                                  ),
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) =>
+                                    _buildMediaCard(_filteredItems[index]),
+                                childCount: _filteredItems.length,
+                              ),
+                            ),
+                          ),
+                      ] else ...[
+                        // Infinite Lazy Category Shelves
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate((context, idx) {
+                            final shelf = _discoveryShelves[idx];
+                            return _buildCategoryShelf(
+                              shelf.title,
+                              shelf.items,
+                              isMobile,
+                            );
+                          }, childCount: _discoveryShelves.length),
                         ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(isMobile ? 12 : 20, 8, isMobile ? 12 : 20, 20),
-                        sliver: SliverGrid(
-                          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: isMobile ? 180 : 220,
-                            childAspectRatio: 0.65,
-                            crossAxisSpacing: isMobile ? 10 : 16,
-                            mainAxisSpacing: isMobile ? 10 : 16,
+                        // Trending Spotlight tail when backend discover yields nothing yet
+                        if (_discoveryShelves.isEmpty &&
+                            _filteredItems.isNotEmpty)
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              isMobile ? 12 : 20,
+                              8,
+                              isMobile ? 12 : 20,
+                              20,
+                            ),
+                            sliver: SliverGrid(
+                              gridDelegate:
+                                  SliverGridDelegateWithMaxCrossAxisExtent(
+                                    maxCrossAxisExtent: isMobile ? 180 : 220,
+                                    childAspectRatio: 0.65,
+                                    crossAxisSpacing: isMobile ? 10 : 16,
+                                    mainAxisSpacing: isMobile ? 10 : 16,
+                                  ),
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) =>
+                                    _buildMediaCard(_filteredItems[index]),
+                                childCount: _filteredItems.length,
+                              ),
+                            ),
                           ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) => _buildMediaCard(_filteredItems[index]),
-                            childCount: _filteredItems.length,
+                        if (_isLoadingNextShelf)
+                          SliverToBoxAdapter(
+                            child: CategoryShelfSkeleton(isMobile: isMobile),
                           ),
-                        ),
-                      ),
-                  ] else ...[
-                    // Infinite Lazy Category Shelves
-                    SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, idx) {
-                          final shelf = _discoveryShelves[idx];
-                          return _buildCategoryShelf(shelf.title, shelf.items, isMobile);
-                        },
-                        childCount: _discoveryShelves.length,
-                      ),
-                    ),
-                    // Trending Spotlight tail when backend discover yields nothing yet
-                    if (_discoveryShelves.isEmpty && _filteredItems.isNotEmpty)
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(isMobile ? 12 : 20, 8, isMobile ? 12 : 20, 20),
-                        sliver: SliverGrid(
-                          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: isMobile ? 180 : 220,
-                            childAspectRatio: 0.65,
-                            crossAxisSpacing: isMobile ? 10 : 16,
-                            mainAxisSpacing: isMobile ? 10 : 16,
-                          ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) => _buildMediaCard(_filteredItems[index]),
-                            childCount: _filteredItems.length,
-                          ),
-                        ),
-                      ),
-                    if (_isLoadingNextShelf)
-                      SliverToBoxAdapter(
-                        child: CategoryShelfSkeleton(isMobile: isMobile),
-                      ),
-                  ],
+                      ],
 
-                  SliverToBoxAdapter(
-                    child: SizedBox(height: playbackService.isFloating ? 250 : 110),
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: playbackService.isFloating ? 250 : 110,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-            ),
             ),
 
             if (_isFilterBarPinned)
@@ -2551,7 +3127,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 top: topPad + kToolbarHeight,
                 left: 0,
                 right: 0,
-                child: _buildFilterBarContent(context, isMobile, isPinned: true),
+                child: _buildFilterBarContent(
+                  context,
+                  isMobile,
+                  isPinned: true,
+                ),
               ),
 
             Positioned(
@@ -2581,7 +3161,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: SizedBox(
                   height: kToolbarHeight,
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 12 : 20,
+                    ),
                     child: Row(
                       children: [
                         Container(
@@ -2590,7 +3172,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           decoration: BoxDecoration(
                             color: palette.background.withValues(alpha: 0.72),
                             borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: AppColors.accentMid.withValues(alpha: 0.45)),
+                            border: Border.all(
+                              color: AppColors.accentMid.withValues(
+                                alpha: 0.45,
+                              ),
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: AppColors.accent.withValues(alpha: 0.35),
@@ -2621,7 +3207,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       fontWeight: FontWeight.w800,
                                       fontSize: 17,
                                       letterSpacing: -0.3,
-                                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                                      shadows: palette.isDark
+                                          ? AppColors.frostedTextShadows
+                                          : null,
                                     ),
                                   ),
                                   TextSpan(
@@ -2631,7 +3219,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       fontWeight: FontWeight.w900,
                                       fontSize: 17,
                                       letterSpacing: -0.3,
-                                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                                      shadows: palette.isDark
+                                          ? AppColors.frostedTextShadows
+                                          : null,
                                     ),
                                   ),
                                 ],
@@ -2645,7 +3235,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   fontSize: 8.5,
                                   letterSpacing: 1.2,
                                   fontWeight: FontWeight.w700,
-                                  shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                                  shadows: palette.isDark
+                                      ? AppColors.frostedTextShadows
+                                      : null,
                                 ),
                               ),
                           ],
@@ -2659,27 +3251,41 @@ class _HomeScreenState extends State<HomeScreen> {
                           builder: (context, localStore, _) {
                             final uname = localStore.username;
                             final styleMode = resolveAppSurfaceStyle(context);
-                            final isGlass = styleMode == UiSurfaceStyle.liquidGlass;
-                            final isFrosted = styleMode == UiSurfaceStyle.frosted;
+                            final isGlass =
+                                styleMode == UiSurfaceStyle.liquidGlass;
+                            final isFrosted =
+                                styleMode == UiSurfaceStyle.frosted;
                             final profilePill = InkWell(
                               borderRadius: BorderRadius.circular(20),
                               onTap: () => ProfileNameModal.show(context),
                               child: Container(
-                                padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12, vertical: 6),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: isMobile ? 8 : 12,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: isGlass
-                                      ? palette.glassFill.withValues(alpha: palette.isDark ? 0.25 : 0.45)
+                                      ? palette.glassFill.withValues(
+                                          alpha: palette.isDark ? 0.25 : 0.45,
+                                        )
                                       : (isFrosted
-                                          ? (palette.isDark ? const Color(0x9E160B1E) : const Color(0xB8FFFFFF))
-                                          : palette.surfaceElevated.withValues(alpha: 0.84)),
+                                            ? (palette.isDark
+                                                  ? const Color(0x9E1C0A12)
+                                                  : const Color(0xB8FFFFFF))
+                                            : palette.surfaceElevated
+                                                  .withValues(alpha: 0.84)),
                                   borderRadius: BorderRadius.circular(20),
                                   border: isGlass
                                       ? null
                                       : Border.all(
                                           color: isFrosted
                                               ? (palette.isDark
-                                                  ? Colors.white.withValues(alpha: 0.16)
-                                                  : Colors.white.withValues(alpha: 0.85))
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.16,
+                                                      )
+                                                    : Colors.white.withValues(
+                                                        alpha: 0.85,
+                                                      ))
                                               : palette.surfaceBorder,
                                         ),
                                 ),
@@ -2690,15 +3296,25 @@ class _HomeScreenState extends State<HomeScreen> {
                                       radius: 12,
                                       backgroundColor: AppColors.accent,
                                       child: Text(
-                                        uname.isNotEmpty ? uname[0].toUpperCase() : 'U',
-                                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                        uname.isNotEmpty
+                                            ? uname[0].toUpperCase()
+                                            : 'U',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
                                     if (!isMobile) ...[
                                       const SizedBox(width: 8),
                                       Text(
                                         uname,
-                                        style: TextStyle(color: palette.textPrimary, fontSize: 13, fontWeight: FontWeight.bold),
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ],
                                   ],
@@ -2719,7 +3335,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-
           ],
         ),
       ),
@@ -2733,7 +3348,12 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(isMobile ? 14 : 20, 14, isMobile ? 14 : 20, 8),
+          padding: EdgeInsets.fromLTRB(
+            isMobile ? 14 : 20,
+            14,
+            isMobile ? 14 : 20,
+            8,
+          ),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: widget.onNavigateHistory,
@@ -2752,7 +3372,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded, color: AppColors.accentBright, size: 20),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.accentBright,
+                    size: 20,
+                  ),
                 ],
               ),
             ),
@@ -2763,80 +3387,96 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 20),
           itemCount: visible.length,
           itemBuilder: (ctx, idx) {
-              final hist = visible[idx];
-              final item = MediaItem(
-                id: hist.mediaId,
-                title: hist.title,
-                type: (hist.mediaId.contains('movie') ||
-                        hist.mediaId.startsWith('dm-') ||
-                        ((hist.episodeId ?? '').isEmpty && !hist.mediaId.contains('tv')))
-                    ? 'movie'
-                    : 'tv',
-                poster: hist.poster,
-              );
-              return GestureDetector(
-                onTap: () => MediaOverviewModal.show(context, item),
-                child: SizedBox(
-                  width: isMobile ? 114 : 132,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: palette.surface,
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                    ),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      border: Border.all(color: palette.surfaceBorder),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              hist.poster.isNotEmpty
-                                  ? Image.network(
-                                      hist.poster,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => _buildPlaceholderPoster(item),
-                                    )
-                                  : _buildPlaceholderPoster(item),
-                              Positioned(
-                                bottom: 0,
-                                left: 0,
-                                right: 0,
-                                child: LinearProgressIndicator(
-                                  value: hist.progressPercent,
-                                  minHeight: 3,
-                                  backgroundColor: Colors.black54,
-                                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.accent),
+            final hist = visible[idx];
+            final item = MediaItem(
+              id: hist.mediaId,
+              title: hist.title,
+              type:
+                  (hist.mediaId.contains('movie') ||
+                      hist.mediaId.startsWith('dm-') ||
+                      ((hist.episodeId ?? '').isEmpty &&
+                          !hist.mediaId.contains('tv')))
+                  ? 'movie'
+                  : 'tv',
+              poster: hist.poster,
+            );
+            return GestureDetector(
+              onTap: () => MediaOverviewModal.show(context, item),
+              child: SizedBox(
+                width: isMobile ? 114 : 132,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                    border: Border.all(color: palette.surfaceBorder),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            hist.poster.isNotEmpty
+                                ? Image.network(
+                                    hist.poster,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        _buildPlaceholderPoster(item),
+                                  )
+                                : _buildPlaceholderPoster(item),
+                            Positioned(
+                              bottom: 0,
+                              left: 0,
+                              right: 0,
+                              child: LinearProgressIndicator(
+                                value: hist.progressPercent,
+                                minHeight: 3,
+                                backgroundColor: Colors.black54,
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  AppColors.accent,
                                 ),
                               ),
-                            ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          hist.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                          child: Text(
-                            hist.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: palette.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            },
+              ),
+            );
+          },
         ),
       ],
     );
   }
 
-  Widget _buildCategoryShelf(String title, List<MediaItem> items, bool isMobile) {
+  Widget _buildCategoryShelf(
+    String title,
+    List<MediaItem> items,
+    bool isMobile,
+  ) {
     if (items.isEmpty) return const SizedBox.shrink();
     return ExpandableShelf(
       key: ValueKey('shelf-$title'),
@@ -2853,10 +3493,7 @@ class _HomeScreenState extends State<HomeScreen> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF1E2238),
-            Color(0xFF111422),
-          ],
+          colors: [Color(0xFF1E2238), Color(0xFF111422)],
         ),
       ),
       padding: const EdgeInsets.all(12),
@@ -2890,11 +3527,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              (item.year != null && item.year!.trim().isNotEmpty) ? item.year!.trim() : 'TBA',
-              style: const TextStyle(
-                color: AppColors.textMuted,
-                fontSize: 10,
-              ),
+              (item.year != null && item.year!.trim().isNotEmpty)
+                  ? item.year!.trim()
+                  : 'TBA',
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
             ),
           ],
         ),
@@ -2915,7 +3551,9 @@ class _HomeScreenState extends State<HomeScreen> {
           borderRadius: BorderRadius.circular(AppRadii.md),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: palette.isDark ? 0.35 : 0.08),
+              color: Colors.black.withValues(
+                alpha: palette.isDark ? 0.35 : 0.08,
+              ),
               blurRadius: 8,
               offset: const Offset(0, 4),
             ),
@@ -2938,16 +3576,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? Image.network(
                           item.poster,
                           fit: BoxFit.cover,
-                          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                            if (wasSynchronouslyLoaded) return child;
-                            return AnimatedOpacity(
-                              opacity: frame == null ? 0.0 : 1.0,
-                              duration: const Duration(milliseconds: 240),
-                              curve: AppMotion.easeOut,
-                              child: child,
-                            );
-                          },
-                          errorBuilder: (context, error, stackTrace) => _buildPlaceholderPoster(item),
+                          frameBuilder:
+                              (context, child, frame, wasSynchronouslyLoaded) {
+                                if (wasSynchronouslyLoaded) return child;
+                                return AnimatedOpacity(
+                                  opacity: frame == null ? 0.0 : 1.0,
+                                  duration: const Duration(milliseconds: 240),
+                                  curve: AppMotion.easeOut,
+                                  child: child,
+                                );
+                              },
+                          errorBuilder: (context, error, stackTrace) =>
+                              _buildPlaceholderPoster(item),
                         )
                       : _buildPlaceholderPoster(item),
 
@@ -2958,7 +3598,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Colors.transparent, Color(0xDD000000)],
+                          colors: [
+                            Colors.transparent,
+                            Colors.transparent,
+                            Color(0xDD000000),
+                          ],
                           stops: [0.0, 0.5, 1.0],
                         ),
                       ),
@@ -2971,7 +3615,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       bottom: 8,
                       left: 8,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.78),
                           borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -2993,16 +3640,25 @@ class _HomeScreenState extends State<HomeScreen> {
                     top: 8,
                     left: 8,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.75),
                         borderRadius: BorderRadius.circular(AppRadii.pill),
-                        border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.4),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.star_rounded, color: Colors.amber, size: 12),
+                          const Icon(
+                            Icons.star_rounded,
+                            color: Colors.amber,
+                            size: 12,
+                          ),
                           const SizedBox(width: 3),
                           Text(
                             rating,
@@ -3019,11 +3675,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   // Age Rating badge (top right, before tap)
                   if (buildAgeRatingBadge(item.ageRating) case final ageBadge?)
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: ageBadge,
-                    ),
+                    Positioned(top: 8, right: 8, child: ageBadge),
 
                   // Play Button hint
                   Positioned(
@@ -3035,9 +3687,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       decoration: BoxDecoration(
                         color: AppColors.accent,
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.65), width: 1.0),
+                        border: Border.all(
+                          color: AppColors.accentBright.withValues(alpha: 0.65),
+                          width: 1.0,
+                        ),
                       ),
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
                   ),
                 ],
@@ -3064,20 +3723,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   Row(
                     children: [
                       Text(
-                        (item.year != null && item.year!.trim().isNotEmpty) ? item.year!.trim() : 'TBA',
-                        style: TextStyle(color: palette.textMuted, fontSize: 11),
+                        (item.year != null && item.year!.trim().isNotEmpty)
+                            ? item.year!.trim()
+                            : 'TBA',
+                        style: TextStyle(
+                          color: palette.textMuted,
+                          fontSize: 11,
+                        ),
                       ),
-                      if (item.duration != null && item.duration!.isNotEmpty) ...[
+                      if (item.duration != null &&
+                          item.duration!.isNotEmpty) ...[
                         const SizedBox(width: 6),
                         Text(
                           item.duration!,
-                          style: TextStyle(color: palette.textMuted, fontSize: 11),
+                          style: TextStyle(
+                            color: palette.textMuted,
+                            fontSize: 11,
+                          ),
                         ),
                       ] else if (item.type == 'tv') ...[
                         const SizedBox(width: 6),
                         const Text(
                           'Series',
-                          style: TextStyle(color: AppColors.accentBright, fontSize: 11, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            color: AppColors.accentBright,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ],
                     ],
@@ -3102,7 +3774,8 @@ class _PopularCarousel extends StatefulWidget {
   State<_PopularCarousel> createState() => _PopularCarouselState();
 }
 
-class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerProviderStateMixin {
+class _PopularCarouselState extends State<_PopularCarousel>
+    with SingleTickerProviderStateMixin {
   late final PageController _pageController;
   late final AnimationController _progressController;
   int _currentPage = 0;
@@ -3114,14 +3787,13 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   void initState() {
     super.initState();
     _pageController = PageController(viewportFraction: 0.92);
-    _progressController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 5),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          _advanceToNextPage();
-        }
-      });
+    _progressController =
+        AnimationController(vsync: this, duration: const Duration(seconds: 5))
+          ..addStatusListener((status) {
+            if (status == AnimationStatus.completed) {
+              _advanceToNextPage();
+            }
+          });
     if (widget.items.length > 1) {
       _progressController.forward(from: 0.0);
     }
@@ -3131,7 +3803,9 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   void didUpdateWidget(covariant _PopularCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.items.length > 1) {
-      if (!_isPointerDown && !_isScrolling && !_progressController.isAnimating) {
+      if (!_isPointerDown &&
+          !_isScrolling &&
+          !_progressController.isAnimating) {
         _progressController.forward(from: 0.0);
       }
     } else {
@@ -3140,7 +3814,11 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
   }
 
   void _advanceToNextPage() {
-    if (!mounted || widget.items.length <= 1 || !_pageController.hasClients || _isPointerDown || _isScrolling) {
+    if (!mounted ||
+        widget.items.length <= 1 ||
+        !_pageController.hasClients ||
+        _isPointerDown ||
+        _isScrolling) {
       return;
     }
     final next = (_currentPage + 1) % widget.items.length;
@@ -3160,9 +3838,14 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
 
   void _scheduleSingleRestart() {
     _restartDebounce?.cancel();
-    if (!mounted || widget.items.length <= 1 || _isPointerDown || _isScrolling) return;
+    if (!mounted || widget.items.length <= 1 || _isPointerDown || _isScrolling)
+      return;
     _restartDebounce = Timer(const Duration(milliseconds: 55), () {
-      if (!mounted || widget.items.length <= 1 || _isPointerDown || _isScrolling) return;
+      if (!mounted ||
+          widget.items.length <= 1 ||
+          _isPointerDown ||
+          _isScrolling)
+        return;
       _progressController.forward(from: 0.0);
     });
   }
@@ -3187,7 +3870,12 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           child: Text(
             'Top Popular Today',
-            style: TextStyle(color: palette.textPrimary, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+            ),
           ),
         ),
         SizedBox(
@@ -3252,94 +3940,136 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                           border: Border.all(color: palette.surfaceBorder),
                         ),
                         clipBehavior: Clip.antiAlias,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (imgUrl.isNotEmpty)
-                            Image.network(
-                              imgUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                            ),
-                          Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Color(0xCC0D0C11), Color(0xF20D0C11)],
-                                stops: [0.35, 0.78, 1.0],
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (imgUrl.isNotEmpty)
+                              Image.network(
+                                imgUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Color(0xCC0D0C11),
+                                    Color(0xF20D0C11),
+                                  ],
+                                  stops: [0.35, 0.78, 1.0],
+                                ),
                               ),
                             ),
-                          ),
-                          Positioned(
-                            left: 14,
-                            right: 14,
-                            bottom: 12,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  item.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.3,
+                            Positioned(
+                              left: 14,
+                              right: 14,
+                              bottom: 12,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 5),
-                                Row(
-                                  children: [
-                                    if (rating.isNotEmpty)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: Colors.amber.withValues(alpha: 0.18),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 12),
-                                            const SizedBox(width: 3),
-                                            Text(
-                                              rating,
-                                              style: const TextStyle(color: AppColors.ratingAmber, fontSize: 11, fontWeight: FontWeight.w700),
+                                  const SizedBox(height: 5),
+                                  Row(
+                                    children: [
+                                      if (rating.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber.withValues(
+                                              alpha: 0.18,
                                             ),
-                                          ],
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                            border: Border.all(
+                                              color: Colors.amber.withValues(
+                                                alpha: 0.45,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.star_rounded,
+                                                color: AppColors.ratingAmber,
+                                                size: 12,
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                rating,
+                                                style: const TextStyle(
+                                                  color: AppColors.ratingAmber,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        year.trim().isNotEmpty
+                                            ? year.trim()
+                                            : 'TBA',
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
                                         ),
                                       ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      year.trim().isNotEmpty ? year.trim() : 'TBA',
-                                      style: const TextStyle(color: Colors.white70, fontSize: 12),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(alpha: 0.10),
-                                        borderRadius: BorderRadius.circular(6),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.10,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          item.type == 'tv'
+                                              ? 'Series'
+                                              : 'Movie',
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                       ),
-                                      child: Text(
-                                        item.type == 'tv' ? 'Series' : 'Movie',
-                                        style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
+                  );
                 },
               ),
             ),
@@ -3367,7 +4097,10 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                       _scheduleSingleRestart();
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 4,
+                      ),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 240),
                         curve: Curves.easeOutCubic,
@@ -3378,8 +4111,8 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                           color: active
                               ? AppColors.accent.withValues(alpha: 0.28)
                               : (palette.isDark
-                                  ? Colors.white.withValues(alpha: 0.20)
-                                  : Colors.black.withValues(alpha: 0.16)),
+                                    ? Colors.white.withValues(alpha: 0.20)
+                                    : Colors.black.withValues(alpha: 0.16)),
                           borderRadius: BorderRadius.circular(3),
                         ),
                         child: active
@@ -3387,12 +4120,17 @@ class _PopularCarouselState extends State<_PopularCarousel> with SingleTickerPro
                                 alignment: Alignment.centerLeft,
                                 child: FractionallySizedBox(
                                   widthFactor: widget.items.length > 1
-                                      ? _progressController.value.clamp(0.0, 1.0)
+                                      ? _progressController.value.clamp(
+                                          0.0,
+                                          1.0,
+                                        )
                                       : 1.0,
                                   heightFactor: 1.0,
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: AppColors.accentBright.withValues(alpha: 0.88),
+                                      color: AppColors.accentBright.withValues(
+                                        alpha: 0.88,
+                                      ),
                                       borderRadius: BorderRadius.circular(3),
                                     ),
                                   ),

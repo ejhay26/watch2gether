@@ -26,8 +26,10 @@ class AppSkeletonizer extends StatelessWidget {
       ignoreContainers: false,
       enableSwitchAnimation: true,
       effect: ShimmerEffect(
-        baseColor: isDark ? const Color(0xFF19111E) : const Color(0xFFE7DCEB),
-        highlightColor: isDark ? const Color(0xFF33203E) : const Color(0xFFF9F4FC),
+        baseColor: isDark ? const Color(0xFF1E0D15) : const Color(0xFFEEDBE3),
+        highlightColor: isDark
+            ? const Color(0xFF3C1B2A)
+            : const Color(0xFFFCF4F7),
         duration: const Duration(milliseconds: 1450),
       ),
       child: child,
@@ -204,7 +206,10 @@ class HistoryListSkeleton extends StatelessWidget {
     final palette = AppColors.of(context);
     return AppSkeletonizer(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? 16 : 24,
+          vertical: 8,
+        ),
         child: Column(
           children: List.generate(
             5,
@@ -356,7 +361,10 @@ class SubtitleListSkeleton extends StatelessWidget {
           ),
           child: const Row(
             children: [
-              Bone.square(size: 20, borderRadius: BorderRadius.all(Radius.circular(4))),
+              Bone.square(
+                size: 20,
+                borderRadius: BorderRadius.all(Radius.circular(4)),
+              ),
               SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -369,7 +377,10 @@ class SubtitleListSkeleton extends StatelessWidget {
                 ),
               ),
               SizedBox(width: 12),
-              Bone.square(size: 20, borderRadius: BorderRadius.all(Radius.circular(4))),
+              Bone.square(
+                size: 20,
+                borderRadius: BorderRadius.all(Radius.circular(4)),
+              ),
             ],
           ),
         ),

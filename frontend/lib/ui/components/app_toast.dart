@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../../constants/theme.dart';
@@ -106,7 +106,10 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
       reverseCurve: AppMotion.easeInOut,
     );
     _opacityAnim = Tween<double>(begin: 0.0, end: 1.0).animate(curvedIn);
-    _slideAnim = Tween<Offset>(begin: const Offset(0, 0.28), end: Offset.zero).animate(curvedIn);
+    _slideAnim = Tween<Offset>(
+      begin: const Offset(0, 0.28),
+      end: Offset.zero,
+    ).animate(curvedIn);
     _scaleAnim = Tween<double>(begin: 0.94, end: 1.0).animate(curvedIn);
 
     _controller.forward();
@@ -139,21 +142,18 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
 
     final (Color toneColor, IconData iconData) = switch (widget.type) {
       ToastType.success => (
-          palette.isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
-          Icons.check_rounded,
-        ),
+        palette.isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
+        Icons.check_rounded,
+      ),
       ToastType.error => (
-          palette.isDark ? const Color(0xFFFB7185) : const Color(0xFFE11D48),
-          Icons.close_rounded,
-        ),
+        palette.isDark ? const Color(0xFFFB7185) : const Color(0xFFE11D48),
+        Icons.close_rounded,
+      ),
       ToastType.warning => (
-          palette.isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
-          Icons.priority_high_rounded,
-        ),
-      ToastType.info => (
-          palette.accentBright,
-          Icons.info_outline_rounded,
-        ),
+        palette.isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+        Icons.priority_high_rounded,
+      ),
+      ToastType.info => (palette.accentBright, Icons.info_outline_rounded),
     };
 
     final innerRow = Column(
@@ -176,7 +176,9 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                color: toneColor.withValues(alpha: palette.isDark ? 0.18 : 0.14),
+                color: toneColor.withValues(
+                  alpha: palette.isDark ? 0.18 : 0.14,
+                ),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: toneColor.withValues(alpha: 0.35),
@@ -204,7 +206,9 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
                 ),
               ),
             ),
-            if (!widget.isNarrow && widget.actionLabel != null && widget.onAction != null) ...[
+            if (!widget.isNarrow &&
+                widget.actionLabel != null &&
+                widget.onAction != null) ...[
               const SizedBox(width: 8),
               TextButton(
                 onPressed: () {
@@ -215,14 +219,22 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
                 style: TextButton.styleFrom(
                   foregroundColor: palette.accentBright,
                   backgroundColor: AppColors.accent.withValues(alpha: 0.18),
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
                 ),
                 child: Text(
                   widget.actionLabel!,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                  ),
                 ),
               ),
             ],
@@ -232,12 +244,18 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
               onTap: _beginDismiss,
               child: Padding(
                 padding: const EdgeInsets.all(6),
-                child: Icon(Icons.close_rounded, color: palette.textMuted, size: 15),
+                child: Icon(
+                  Icons.close_rounded,
+                  color: palette.textMuted,
+                  size: 15,
+                ),
               ),
             ),
           ],
         ),
-        if (widget.isNarrow && widget.actionLabel != null && widget.onAction != null) ...[
+        if (widget.isNarrow &&
+            widget.actionLabel != null &&
+            widget.onAction != null) ...[
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerRight,
@@ -250,14 +268,22 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
               style: TextButton.styleFrom(
                 foregroundColor: palette.accentBright,
                 backgroundColor: AppColors.accent.withValues(alpha: 0.18),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadii.pill)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                ),
               ),
               child: Text(
                 widget.actionLabel!,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12.5,
+                ),
               ),
             ),
           ),
@@ -282,8 +308,8 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
             decoration: BoxDecoration(
               color: palette.isDark
-                  ? const Color(0xBA180A20)
-                  : const Color(0xD8FDF6FB),
+                  ? const Color(0xBA1D0A12)
+                  : const Color(0xD8FDF4F8),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: palette.isDark
@@ -293,7 +319,9 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: palette.isDark ? 0.50 : 0.14),
+                  color: Colors.black.withValues(
+                    alpha: palette.isDark ? 0.50 : 0.14,
+                  ),
                   blurRadius: 24,
                   offset: const Offset(0, 10),
                 ),
@@ -310,12 +338,16 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
           color: palette.surfaceElevated,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: AppColors.accentMid.withValues(alpha: palette.isDark ? 0.36 : 0.26),
+            color: AppColors.accentMid.withValues(
+              alpha: palette.isDark ? 0.36 : 0.26,
+            ),
             width: 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: palette.isDark ? 0.58 : 0.14),
+              color: Colors.black.withValues(
+                alpha: palette.isDark ? 0.58 : 0.14,
+              ),
               blurRadius: 24,
               offset: const Offset(0, 10),
             ),
@@ -331,10 +363,7 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
         scale: _scaleAnim,
         child: useLiquidGlass
             ? surface
-            : FadeTransition(
-                opacity: _opacityAnim,
-                child: surface,
-              ),
+            : FadeTransition(opacity: _opacityAnim, child: surface),
       ),
     );
 
@@ -345,10 +374,7 @@ class _AnimatedToastBannerState extends State<_AnimatedToastBanner>
         _dismissTimer?.cancel();
         widget.onDismissed();
       },
-      child: Material(
-        color: Colors.transparent,
-        child: animatedSurface,
-      ),
+      child: Material(color: Colors.transparent, child: animatedSurface),
     );
   }
 }

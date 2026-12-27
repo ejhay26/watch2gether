@@ -23,10 +23,7 @@ import '../player/player_screen.dart';
 class MediaOverviewModal extends StatefulWidget {
   final MediaItem item;
 
-  const MediaOverviewModal({
-    super.key,
-    required this.item,
-  });
+  const MediaOverviewModal({super.key, required this.item});
 
   static void show(BuildContext context, MediaItem item) {
     final styleMode = resolveAppSurfaceStyle(context);
@@ -57,19 +54,16 @@ class MediaOverviewModal extends StatefulWidget {
         final isMobile = screenWidth < 550;
         if (isMobile) {
           return SlideTransition(
-            position: Tween<Offset>(begin: const Offset(0, 0.09), end: Offset.zero).animate(curve),
-            child: FadeTransition(
-              opacity: curve,
-              child: child,
-            ),
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.09),
+              end: Offset.zero,
+            ).animate(curve),
+            child: FadeTransition(opacity: curve, child: child),
           );
         }
         return ScaleTransition(
           scale: Tween<double>(begin: 0.93, end: 1.0).animate(curve),
-          child: FadeTransition(
-            opacity: curve,
-            child: child,
-          ),
+          child: FadeTransition(opacity: curve, child: child),
         );
       },
     );
@@ -88,7 +82,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
   );
 
   final _api = ApiService();
-  final TextEditingController _episodeSearchController = TextEditingController();
+  final TextEditingController _episodeSearchController =
+      TextEditingController();
   String _episodeSearchQuery = '';
   MediaItem? _details;
   int _selectedSeason = 1;
@@ -120,9 +115,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       setState(() {
         _servers = srvs;
         _isLoadingServers = false;
-        if (_selectedServer != null && _selectedServer!.id != _autoServer.id && srvs.isNotEmpty) {
+        if (_selectedServer != null &&
+            _selectedServer!.id != _autoServer.id &&
+            srvs.isNotEmpty) {
           final currentId = _selectedServer!.id;
-          _selectedServer = srvs.firstWhere((s) => s.id == currentId, orElse: () => _autoServer);
+          _selectedServer = srvs.firstWhere(
+            (s) => s.id == currentId,
+            orElse: () => _autoServer,
+          );
         } else {
           _selectedServer = _autoServer;
         }
@@ -170,7 +170,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     if (id.startsWith('dm-') || id.contains('movie')) return false;
     if (type == 'tv') return true;
     if (id.startsWith('anime-')) {
-      if (_details != null && (_details!.seasons == null || _details!.seasons!.isEmpty)) {
+      if (_details != null &&
+          (_details!.seasons == null || _details!.seasons!.isEmpty)) {
         return false;
       }
       return true;
@@ -195,7 +196,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     }
   }
 
-  SettingsService? _trySettingsService(BuildContext ctx, {bool listen = false}) {
+  SettingsService? _trySettingsService(
+    BuildContext ctx, {
+    bool listen = false,
+  }) {
     try {
       return Provider.of<SettingsService>(ctx, listen: listen);
     } catch (_) {
@@ -228,134 +232,197 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     final dlSvc = _tryDownloadService(context, listen: false);
     if (dlSvc == null || kIsWeb) return;
     final defaultPref = _trySettingsService(context)?.defaultQuality ?? 'Best';
-    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? 'Best' : defaultPref;
+    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty)
+        ? 'Best'
+        : defaultPref;
     final downloadServers = <Server>[
       _autoServer,
       ..._servers.where((s) => !s.id.contains('-srv-dub-')).take(5),
     ];
-    Server selectedDlServer = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
-        ? downloadServers.firstWhere((s) => s.id == _selectedServer!.id, orElse: () => _autoServer)
+    Server selectedDlServer =
+        (_selectedServer != null && _selectedServer!.id != _autoServer.id)
+        ? downloadServers.firstWhere(
+            (s) => s.id == _selectedServer!.id,
+            orElse: () => _autoServer,
+          )
         : _autoServer;
 
-    final chosen = await showAppGlassSheet<({String quality, String? serverId, String serverName})>(
-      context: context,
-      isScrollControlled: true,
-      grabber: true,
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final palette = AppColors.of(ctx);
-          const options = [
-            (key: 'Best', desc: 'Highest available bitrate'),
-            (key: '1080p', desc: 'Full HD (1080p)'),
-            (key: '720p', desc: 'HD balanced size (720p)'),
-            (key: '480p', desc: 'Data saver (480p SD)'),
-            (key: '360p', desc: 'Smallest & fastest (360p)'),
-          ];
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                episode != null
-                    ? 'Download E${episode.number} Quality'
-                    : 'Download "${widget.item.title}"',
-                style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Source: ${selectedDlServer.id == _autoServer.id ? 'Auto (Best match)' : selectedDlServer.name}',
-                style: TextStyle(color: palette.accentBright, fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: downloadServers.map((srv) {
-                    final sel = srv.id == selectedDlServer.id;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        onTap: () => setSheetState(() => selectedDlServer = srv),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: sel
-                                ? AppColors.accent.withValues(alpha: palette.isDark ? 0.52 : 0.85)
-                                : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+    final chosen =
+        await showAppGlassSheet<
+          ({String quality, String? serverId, String serverName})
+        >(
+          context: context,
+          isScrollControlled: true,
+          grabber: true,
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final palette = AppColors.of(ctx);
+              const options = [
+                (key: 'Best', desc: 'Highest available bitrate'),
+                (key: '1080p', desc: 'Full HD (1080p)'),
+                (key: '720p', desc: 'HD balanced size (720p)'),
+                (key: '480p', desc: 'Data saver (480p SD)'),
+                (key: '360p', desc: 'Smallest & fastest (360p)'),
+              ];
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    episode != null
+                        ? 'Download E${episode.number} Quality'
+                        : 'Download "${widget.item.title}"',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Source: ${selectedDlServer.id == _autoServer.id ? 'Auto (Best match)' : selectedDlServer.name}',
+                    style: TextStyle(
+                      color: palette.accentBright,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: downloadServers.map((srv) {
+                        final sel = srv.id == selectedDlServer.id;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: InkWell(
                             borderRadius: BorderRadius.circular(AppRadii.pill),
-                            border: Border.all(
-                              color: sel ? AppColors.accentBright : palette.surfaceBorder,
+                            onTap: () =>
+                                setSheetState(() => selectedDlServer = srv),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: sel
+                                    ? AppColors.accent.withValues(
+                                        alpha: palette.isDark ? 0.52 : 0.85,
+                                      )
+                                    : (palette.isDark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadii.pill,
+                                ),
+                                border: Border.all(
+                                  color: sel
+                                      ? AppColors.accentBright
+                                      : palette.surfaceBorder,
+                                ),
+                              ),
+                              child: Text(
+                                srv.id == _autoServer.id
+                                    ? 'Auto (Best)'
+                                    : srv.name,
+                                style: TextStyle(
+                                  color: sel
+                                      ? Colors.white
+                                      : palette.textSecondary,
+                                  fontSize: 11.5,
+                                  fontWeight: sel
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
                             ),
                           ),
-                          child: Text(
-                            srv.id == _autoServer.id ? 'Auto (Best)' : srv.name,
-                            style: TextStyle(
-                              color: sel ? Colors.white : palette.textSecondary,
-                              fontSize: 11.5,
-                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ...options.map((opt) {
+                    final sel =
+                        selectedQuality.toLowerCase() == opt.key.toLowerCase();
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: sel
+                            ? AppColors.accent.withValues(alpha: 0.28)
+                            : (palette.isDark ? Colors.white : Colors.black)
+                                  .withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: sel
+                              ? AppColors.accentBright
+                              : palette.glassBorder,
                         ),
                       ),
+                      child: ListTile(
+                        dense: true,
+                        title: Text(
+                          opt.key,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        subtitle: Text(
+                          opt.desc,
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        trailing: sel
+                            ? const Icon(
+                                Icons.check_circle_rounded,
+                                color: AppColors.accentBright,
+                                size: 19,
+                              )
+                            : null,
+                        onTap: () =>
+                            setSheetState(() => selectedQuality = opt.key),
+                      ),
                     );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...options.map((opt) {
-                final sel = selectedQuality.toLowerCase() == opt.key.toLowerCase();
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  decoration: BoxDecoration(
-                    color: sel
-                        ? AppColors.accent.withValues(alpha: 0.28)
-                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: sel ? AppColors.accentBright : palette.glassBorder),
-                  ),
-                  child: ListTile(
-                    dense: true,
-                    title: Text(
-                      opt.key,
-                      style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 13.5),
+                  }),
+                  const SizedBox(height: 8),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                    subtitle: Text(
-                      opt.desc,
-                      style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                    icon: const Icon(Icons.download_rounded, size: 19),
+                    label: Text(
+                      'Start Download ($selectedQuality)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                      ),
                     ),
-                    trailing: sel ? const Icon(Icons.check_circle_rounded, color: AppColors.accentBright, size: 19) : null,
-                    onTap: () => setSheetState(() => selectedQuality = opt.key),
+                    onPressed: () => Navigator.of(ctx).pop((
+                      quality: selectedQuality,
+                      serverId: selectedDlServer.id == _autoServer.id
+                          ? null
+                          : selectedDlServer.id,
+                      serverName: selectedDlServer.name,
+                    )),
                   ),
-                );
-              }),
-              const SizedBox(height: 8),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                icon: const Icon(Icons.download_rounded, size: 19),
-                label: Text(
-                  'Start Download ($selectedQuality)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                ),
-                onPressed: () => Navigator.of(ctx).pop((
-                  quality: selectedQuality,
-                  serverId: selectedDlServer.id == _autoServer.id ? null : selectedDlServer.id,
-                  serverName: selectedDlServer.name,
-                )),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+                ],
+              );
+            },
+          ),
+        );
 
     if (chosen == null || !mounted) return;
     final srvId = chosen.serverId;
@@ -369,7 +436,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         serverName: srvId == null ? null : chosen.serverName,
       );
       if (mounted) {
-        AppToast.show(context, 'Downloading E${episode.number} (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Downloading E${episode.number} (${chosen.quality} • ${chosen.serverName})',
+          type: ToastType.success,
+        );
       }
     } else {
       await dlSvc.enqueueMovieDownload(
@@ -379,7 +450,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         serverName: srvId == null ? null : chosen.serverName,
       );
       if (mounted) {
-        AppToast.show(context, 'Downloading "${widget.item.title}" (${chosen.quality} • ${chosen.serverName})', type: ToastType.success);
+        AppToast.show(
+          context,
+          'Downloading "${widget.item.title}" (${chosen.quality} • ${chosen.serverName})',
+          type: ToastType.success,
+        );
       }
     }
   }
@@ -389,17 +464,24 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     if (dlSvc == null || kIsWeb || _episodes.isEmpty) return;
 
     final defaultPref = _trySettingsService(context)?.defaultQuality ?? 'Best';
-    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty) ? '720p' : defaultPref;
+    String selectedQuality = (defaultPref == 'Auto' || defaultPref.isEmpty)
+        ? '720p'
+        : defaultPref;
     final downloadServers = <Server>[
       _autoServer,
       ..._servers.where((s) => !s.id.contains('-srv-dub-')).take(5),
     ];
-    Server selectedDlServer = (_selectedServer != null && _selectedServer!.id != _autoServer.id)
-        ? downloadServers.firstWhere((s) => s.id == _selectedServer!.id, orElse: () => _autoServer)
+    Server selectedDlServer =
+        (_selectedServer != null && _selectedServer!.id != _autoServer.id)
+        ? downloadServers.firstWhere(
+            (s) => s.id == _selectedServer!.id,
+            orElse: () => _autoServer,
+          )
         : _autoServer;
     final selectedIds = <String>{
       for (final ep in _episodes)
-        if (dlSvc.findCompleted(widget.item.id, episodeId: ep.id) == null) ep.id,
+        if (dlSvc.findCompleted(widget.item.id, episodeId: ep.id) == null)
+          ep.id,
     };
 
     await showAppGlassSheet<void>(
@@ -413,7 +495,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           final allCount = _episodes.length;
           final allSelected = selectedIds.length == allCount;
           return ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.72),
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -426,11 +510,18 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         children: [
                           Text(
                             'Batch Download • Season $_selectedSeason',
-                            style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           Text(
                             '${selectedIds.length} of $allCount episodes • Source: ${selectedDlServer.id == _autoServer.id ? 'Auto' : selectedDlServer.name}',
-                            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -447,7 +538,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       },
                       child: Text(
                         allSelected ? 'Clear' : 'Select All',
-                        style: const TextStyle(color: AppColors.accentBright, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          color: AppColors.accentBright,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
@@ -462,24 +556,41 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         padding: const EdgeInsets.only(right: 6),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(18),
-                          onTap: () => setSheetState(() => selectedDlServer = srv),
+                          onTap: () =>
+                              setSheetState(() => selectedDlServer = srv),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
                             decoration: BoxDecoration(
                               color: sel
-                                  ? AppColors.accent.withValues(alpha: palette.isDark ? 0.52 : 0.85)
-                                  : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                                  ? AppColors.accent.withValues(
+                                      alpha: palette.isDark ? 0.52 : 0.85,
+                                    )
+                                  : (palette.isDark
+                                            ? Colors.white
+                                            : Colors.black)
+                                        .withValues(alpha: 0.06),
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                color: sel ? AppColors.accentBright : palette.glassBorder,
+                                color: sel
+                                    ? AppColors.accentBright
+                                    : palette.glassBorder,
                               ),
                             ),
                             child: Text(
-                              srv.id == _autoServer.id ? 'Auto (Best)' : srv.name,
+                              srv.id == _autoServer.id
+                                  ? 'Auto (Best)'
+                                  : srv.name,
                               style: TextStyle(
-                                color: sel ? Colors.white : palette.textSecondary,
+                                color: sel
+                                    ? Colors.white
+                                    : palette.textSecondary,
                                 fontSize: 11.5,
-                                fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                                fontWeight: sel
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
                               ),
                             ),
                           ),
@@ -493,27 +604,44 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final q in const ['Best', '1080p', '720p', '480p', '360p'])
+                      for (final q in const [
+                        'Best',
+                        '1080p',
+                        '720p',
+                        '480p',
+                        '360p',
+                      ])
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(18),
-                            onTap: () => setSheetState(() => selectedQuality = q),
+                            onTap: () =>
+                                setSheetState(() => selectedQuality = q),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: selectedQuality == q
                                     ? AppColors.accent
-                                    : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+                                    : (palette.isDark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withValues(alpha: 0.06),
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(
-                                  color: selectedQuality == q ? AppColors.accentBright : palette.glassBorder,
+                                  color: selectedQuality == q
+                                      ? AppColors.accentBright
+                                      : palette.glassBorder,
                                 ),
                               ),
                               child: Text(
                                 q,
                                 style: TextStyle(
-                                  color: selectedQuality == q ? Colors.white : palette.textSecondary,
+                                  color: selectedQuality == q
+                                      ? Colors.white
+                                      : palette.textSecondary,
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -528,10 +656,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 Expanded(
                   child: ListView.separated(
                     itemCount: _episodes.length,
-                    separatorBuilder: (_, __) => Divider(color: palette.divider, height: 1),
+                    separatorBuilder: (_, __) =>
+                        Divider(color: palette.divider, height: 1),
                     itemBuilder: (c, idx) {
                       final ep = _episodes[idx];
-                      final done = dlSvc.findCompleted(widget.item.id, episodeId: ep.id) != null;
+                      final done =
+                          dlSvc.findCompleted(
+                            widget.item.id,
+                            episodeId: ep.id,
+                          ) !=
+                          null;
                       final checked = selectedIds.contains(ep.id);
                       return CheckboxListTile(
                         dense: true,
@@ -553,7 +687,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         title: Text(
                           'E${ep.number} • ${ep.title.isNotEmpty ? ep.title : "Episode ${ep.number}"}',
                           style: TextStyle(
-                            color: done ? palette.textMuted : palette.textPrimary,
+                            color: done
+                                ? palette.textMuted
+                                : palette.textPrimary,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -561,7 +697,13 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: done
-                            ? const Text('Already downloaded offline', style: TextStyle(color: Colors.greenAccent, fontSize: 11))
+                            ? const Text(
+                                'Already downloaded offline',
+                                style: TextStyle(
+                                  color: Colors.greenAccent,
+                                  fontSize: 11,
+                                ),
+                              )
                             : null,
                       );
                     },
@@ -573,26 +715,40 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     backgroundColor: AppColors.accent,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                  icon: const Icon(Icons.download_for_offline_rounded, size: 19),
+                  icon: const Icon(
+                    Icons.download_for_offline_rounded,
+                    size: 19,
+                  ),
                   label: Text(
                     selectedIds.isEmpty
                         ? 'Select Episodes to Download'
                         : 'Download ${selectedIds.length} Episode${selectedIds.length == 1 ? "" : "s"} ($selectedQuality)',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                    ),
                   ),
                   onPressed: selectedIds.isEmpty
                       ? null
                       : () async {
-                          final picks = _episodes.where((e) => selectedIds.contains(e.id)).toList();
-                          final srvId = selectedDlServer.id == _autoServer.id ? null : selectedDlServer.id;
+                          final picks = _episodes
+                              .where((e) => selectedIds.contains(e.id))
+                              .toList();
+                          final srvId = selectedDlServer.id == _autoServer.id
+                              ? null
+                              : selectedDlServer.id;
                           final queued = await dlSvc.enqueueBatchSeasonDownload(
                             item: widget.item,
                             episodes: picks,
                             quality: selectedQuality,
                             serverId: srvId,
-                            serverName: srvId == null ? null : selectedDlServer.name,
+                            serverName: srvId == null
+                                ? null
+                                : selectedDlServer.name,
                           );
                           if (ctx.mounted) Navigator.of(ctx).pop();
                           if (mounted) {
@@ -637,19 +793,28 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     return score;
   }
 
-  Future<({Server? server, StreamResult? result, String? error})> _resolveBestServerParallel(
-    List<Server> allServers,
-    String title,
-  ) async {
+  Future<({Server? server, StreamResult? result, String? error})>
+  _resolveBestServerParallel(List<Server> allServers, String title) async {
     final primaryPool = allServers
-        .where((s) => !s.id.contains('-srv-dub-') && (_isAnime || !s.id.contains('-srv-hianime')))
+        .where(
+          (s) =>
+              !s.id.contains('-srv-dub-') &&
+              (_isAnime || !s.id.contains('-srv-hianime')),
+        )
         .toList();
-    final candidates = (primaryPool.isNotEmpty ? primaryPool : allServers).take(6).toList();
+    final candidates = (primaryPool.isNotEmpty ? primaryPool : allServers)
+        .take(6)
+        .toList();
     if (candidates.isEmpty) {
-      return (server: null, result: null, error: 'No streaming sources available.');
+      return (
+        server: null,
+        result: null,
+        error: 'No streaming sources available.',
+      );
     }
 
-    final completer = Completer<({Server? server, StreamResult? result, String? error})>();
+    final completer =
+        Completer<({Server? server, StreamResult? result, String? error})>();
     Timer? graceTimer;
     Timer? primaryWaitTimer;
     int pending = candidates.length;
@@ -667,7 +832,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           server: bestServer,
           result: bestResult,
           error: bestResult == null
-              ? (errors.isNotEmpty ? errors.join(' | ') : 'No playable stream found for "$title".')
+              ? (errors.isNotEmpty
+                    ? errors.join(' | ')
+                    : 'No playable stream found for "$title".')
               : null,
         ));
       }
@@ -684,48 +851,59 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     for (int i = 0; i < candidates.length; i++) {
       final srv = candidates[i];
       final idx = i;
-      _api.getSourcesDetailed(srv.id, title: title).then((detailed) {
-        pending--;
-        if (idx == 0) {
-          primarySettled = true;
-        }
-        final res = detailed.result;
-        if (res != null && res.sources.isNotEmpty) {
-          final sc = _scoreStreamResult(res, idx);
-          if (sc > bestScore) {
-            bestScore = sc;
-            bestServer = srv;
-            bestResult = res;
-          }
-          if (sc >= 58 && (idx == 0 || primarySettled)) {
-            finish();
-            return;
-          }
-          graceTimer ??= Timer(Duration(milliseconds: primarySettled ? 650 : 2250), finish);
-        } else if (detailed.error != null && detailed.error!.isNotEmpty) {
-          errors.add('${srv.name}: ${detailed.error}');
-        }
+      _api
+          .getSourcesDetailed(srv.id, title: title)
+          .then((detailed) {
+            pending--;
+            if (idx == 0) {
+              primarySettled = true;
+            }
+            final res = detailed.result;
+            if (res != null && res.sources.isNotEmpty) {
+              final sc = _scoreStreamResult(res, idx);
+              if (sc > bestScore) {
+                bestScore = sc;
+                bestServer = srv;
+                bestResult = res;
+              }
+              if (sc >= 58 && (idx == 0 || primarySettled)) {
+                finish();
+                return;
+              }
+              graceTimer ??= Timer(
+                Duration(milliseconds: primarySettled ? 650 : 2250),
+                finish,
+              );
+            } else if (detailed.error != null && detailed.error!.isNotEmpty) {
+              errors.add('${srv.name}: ${detailed.error}');
+            }
 
-        if (pending <= 0 || (primarySettled && bestResult != null && bestScore >= 58)) {
-          finish();
-        }
-      }).catchError((e) {
-        pending--;
-        if (idx == 0) {
-          primarySettled = true;
-        }
-        errors.add('${srv.name}: $e');
-        if (pending <= 0 || (primarySettled && bestResult != null && bestScore >= 58)) {
-          finish();
-        }
-      });
+            if (pending <= 0 ||
+                (primarySettled && bestResult != null && bestScore >= 58)) {
+              finish();
+            }
+          })
+          .catchError((e) {
+            pending--;
+            if (idx == 0) {
+              primarySettled = true;
+            }
+            errors.add('${srv.name}: $e');
+            if (pending <= 0 ||
+                (primarySettled && bestResult != null && bestScore >= 58)) {
+              finish();
+            }
+          });
     }
 
     return completer.future;
   }
 
   Future<void> _playMedia({Episode? episode, bool createRoom = false}) async {
-    final existingPlayback = Provider.of<PlaybackService>(context, listen: false);
+    final existingPlayback = Provider.of<PlaybackService>(
+      context,
+      listen: false,
+    );
     if (existingPlayback.isFloating &&
         existingPlayback.mediaId != null &&
         existingPlayback.mediaId!.isNotEmpty &&
@@ -756,7 +934,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       if (confirmSwitch != true || !mounted) return;
     }
 
-    final isAutoMode = _selectedServer == null || _selectedServer!.id == _autoServer.id;
+    final isAutoMode =
+        _selectedServer == null || _selectedServer!.id == _autoServer.id;
     setState(() {
       _isLaunchingPlayer = true;
       _launchStatusText = isAutoMode ? 'Finding best source...' : null;
@@ -764,15 +943,21 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
     try {
       if (episode == null && _episodes.isEmpty && _isSeries) {
-        final loaded = await _api.getEpisodes(widget.item.id, season: _selectedSeason);
+        final loaded = await _api.getEpisodes(
+          widget.item.id,
+          season: _selectedSeason,
+        );
         if (loaded.isNotEmpty) {
           _episodes = loaded;
         }
       }
-      final epId = episode?.id ?? (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id);
+      final epId =
+          episode?.id ??
+          (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id);
 
       final preRoomService = Provider.of<RoomService>(context, listen: false);
-      final preferOffline = _trySettingsService(context)?.preferOfflineDownloads ?? true;
+      final preferOffline =
+          _trySettingsService(context)?.preferOfflineDownloads ?? true;
       if (!createRoom && !preRoomService.isInParty && preferOffline) {
         final dlSvc = _tryDownloadService(context, listen: false);
         final offlineTask = dlSvc?.findCompletedForServer(
@@ -804,14 +989,21 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             ),
           );
           if (rootCtx.mounted) {
-            AppToast.show(rootCtx, 'Playing offline download', type: ToastType.success);
+            AppToast.show(
+              rootCtx,
+              'Playing offline download',
+              type: ToastType.success,
+            );
           }
           return;
         }
       }
 
       List<Server> srvs = _servers;
-      if (srvs.isEmpty || (episode != null && !isAutoMode && !_selectedServer!.id.startsWith(epId))) {
+      if (srvs.isEmpty ||
+          (episode != null &&
+              !isAutoMode &&
+              !_selectedServer!.id.startsWith(epId))) {
         srvs = await _api.getServers(epId, title: widget.item.title);
         if (mounted && srvs.isNotEmpty) {
           setState(() => _servers = srvs);
@@ -828,13 +1020,17 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         streamRes = best.result;
         resolveError = best.error;
       } else {
-        if (activeServer != null && episode != null && !activeServer.id.startsWith(epId)) {
+        if (activeServer != null &&
+            episode != null &&
+            !activeServer.id.startsWith(epId)) {
           final idx = activeServer.id.indexOf('-srv-');
           if (idx != -1) {
             final suffix = activeServer.id.substring(idx);
             activeServer = srvs.firstWhere(
               (s) => s.id.endsWith(suffix),
-              orElse: () => srvs.isNotEmpty ? srvs.first : Server(id: '$epId$suffix', name: activeServer!.name),
+              orElse: () => srvs.isNotEmpty
+                  ? srvs.first
+                  : Server(id: '$epId$suffix', name: activeServer!.name),
             );
           }
         } else if (activeServer == null && srvs.isNotEmpty) {
@@ -842,7 +1038,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         }
 
         final srvId = activeServer?.id ?? epId;
-        final detailed = await _api.getSourcesDetailed(srvId, title: widget.item.title);
+        final detailed = await _api.getSourcesDetailed(
+          srvId,
+          title: widget.item.title,
+        );
         streamRes = detailed.result;
         resolveError = detailed.error;
       }
@@ -860,10 +1059,15 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             if (curIdx != -1 && curIdx + 1 < srvs.length) {
               nextSrv = srvs[curIdx + 1];
             } else if (srvs.length > 1) {
-              nextSrv = srvs.firstWhere((s) => s.id != srvId, orElse: () => srvs.first);
+              nextSrv = srvs.firstWhere(
+                (s) => s.id != srvId,
+                orElse: () => srvs.first,
+              );
             }
           }
-          final reason = resolveError ?? 'No playable stream found for "${widget.item.title}".';
+          final reason =
+              resolveError ??
+              'No playable stream found for "${widget.item.title}".';
           AppToast.show(
             context,
             reason,
@@ -881,7 +1085,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
         return;
       }
       final prefQ = _trySettingsService(context)?.defaultQuality ?? 'Auto';
-      final streamUrl = pickPreferredQualitySource(streamRes.sources, prefQ).url;
+      final streamUrl = pickPreferredQualitySource(
+        streamRes.sources,
+        prefQ,
+      ).url;
 
       if (!mounted) return;
       // Stop previous floating player immediately to prevent audio overlap
@@ -896,8 +1103,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
       if (roomService.isInParty) {
         final partyState = roomService.state;
-        final isPartyWatchingThis = partyState != null && partyState.mediaId == widget.item.id;
-        final isPartyWatchingOther = partyState != null && partyState.mediaId.isNotEmpty && partyState.mediaId != widget.item.id;
+        final isPartyWatchingThis =
+            partyState != null && partyState.mediaId == widget.item.id;
+        final isPartyWatchingOther =
+            partyState != null &&
+            partyState.mediaId.isNotEmpty &&
+            partyState.mediaId != widget.item.id;
 
         if (isPartyWatchingThis) {
           final posSeconds = partyState.currentPosition.toInt();
@@ -1012,7 +1223,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       Navigator.of(context).push(
         PlayerScreen.createRoute(
           title: widget.item.title,
-          subtitle: episode != null ? 'S${episode.season}:E${episode.number} - ${episode.title}' : null,
+          subtitle: episode != null
+              ? 'S${episode.season}:E${episode.number} - ${episode.title}'
+              : null,
           poster: widget.item.poster,
           streamUrl: streamUrl,
           mediaId: widget.item.id,
@@ -1023,9 +1236,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           initialServerId: srvId,
           selectedServer: activeServer,
           launchedViaAuto: isAutoMode,
-          initialAudioTrack: _selectedServer != null && _selectedServer!.id.contains('-dub-')
+          initialAudioTrack:
+              _selectedServer != null && _selectedServer!.id.contains('-dub-')
               ? _selectedServer!.name
-              : (_isAnime ? '[SUB] Japanese Audio' : 'Original Audio (English)'),
+              : (_isAnime
+                    ? '[SUB] Japanese Audio'
+                    : 'Original Audio (English)'),
           originalLanguage: widget.item.originalLanguage,
           mediaType: _isSeries ? 'tv' : 'movie',
         ),
@@ -1064,13 +1280,21 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     );
   }
 
-  List<Widget> _buildMinimalMetaSegments(MediaItem media, String ratingSrc, String rating) {
+  List<Widget> _buildMinimalMetaSegments(
+    MediaItem media,
+    String ratingSrc,
+    String rating,
+  ) {
     final segments = <Widget>[
       _heroPill(
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.star_rounded, color: AppColors.ratingAmber, size: 14),
+            const Icon(
+              Icons.star_rounded,
+              color: AppColors.ratingAmber,
+              size: 14,
+            ),
             const SizedBox(width: 4),
             Text(
               '$rating $ratingSrc',
@@ -1099,57 +1323,65 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
     if (yearText == null || yearText.isEmpty) {
       yearText = 'TBA';
     }
-    segments.add(_heroPill(
-      Text(
-        yearText,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          shadows: _heroTextShadows,
-        ),
-      ),
-    ));
-    if (!_isSeries && media.duration != null && media.duration!.isNotEmpty) {
-      segments.add(_heroPill(
+    segments.add(
+      _heroPill(
         Text(
-          media.duration!,
+          yearText,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            shadows: _heroTextShadows,
-          ),
-        ),
-      ));
-    } else if (_isSeries && _isAnime) {
-      segments.add(_heroPill(
-        Text(
-          '${media.seasons?.length ?? 1} Seasons',
-          style: const TextStyle(
-            color: Color(0xFFFFB2EA),
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
             shadows: _heroTextShadows,
           ),
         ),
-        borderColor: AppColors.accentBright.withValues(alpha: 0.55),
-      ));
+      ),
+    );
+    if (!_isSeries && media.duration != null && media.duration!.isNotEmpty) {
+      segments.add(
+        _heroPill(
+          Text(
+            media.duration!,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              shadows: _heroTextShadows,
+            ),
+          ),
+        ),
+      );
+    } else if (_isSeries && _isAnime) {
+      segments.add(
+        _heroPill(
+          Text(
+            '${media.seasons?.length ?? 1} Seasons',
+            style: const TextStyle(
+              color: Color(0xFFFFA8C8),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              shadows: _heroTextShadows,
+            ),
+          ),
+          borderColor: AppColors.accentBright.withValues(alpha: 0.55),
+        ),
+      );
     }
     if (media.ageRating != null && media.ageRating!.isNotEmpty) {
       segments.add(buildAgeRatingBadge(media.ageRating)!);
     }
-    segments.add(_heroPill(
-      Text(
-        media.quality ?? '1080p',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          shadows: _heroTextShadows,
+    segments.add(
+      _heroPill(
+        Text(
+          media.quality ?? '1080p',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            shadows: _heroTextShadows,
+          ),
         ),
       ),
-    ));
+    );
     return segments;
   }
 
@@ -1186,7 +1418,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     ? Image.network(
                         bannerUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(color: palette.surface),
+                        errorBuilder: (_, __, ___) =>
+                            Container(color: palette.surface),
                       )
                     : Container(
                         decoration: BoxDecoration(
@@ -1241,7 +1474,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                           blurBackdrop: false,
                           includeShadow: false,
                           child: const Center(
-                            child: Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                            child: Icon(
+                              Icons.close_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
                           ),
                         )
                       : Container(
@@ -1250,9 +1487,15 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.58),
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.22),
+                            ),
                           ),
-                          child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
                 ),
               ),
@@ -1281,7 +1524,11 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       spacing: 7,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      children: _buildMinimalMetaSegments(media, ratingSrc, rating),
+                      children: _buildMinimalMetaSegments(
+                        media,
+                        ratingSrc,
+                        rating,
+                      ),
                     ),
                   ],
                 ),
@@ -1291,7 +1538,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
 
           // Action Buttons (Minimalist Solid Pill + Translucent Glass Action)
           Padding(
-            padding: EdgeInsets.fromLTRB(contentPadding, 14, contentPadding, 14),
+            padding: EdgeInsets.fromLTRB(
+              contentPadding,
+              14,
+              contentPadding,
+              14,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1301,26 +1553,44 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       child: Builder(
                         builder: (btnCtx) {
                           final dlSvc = _tryDownloadService(btnCtx);
-                          final preferOff = _trySettingsService(btnCtx, listen: true)?.preferOfflineDownloads ?? true;
-                          final anyOffline = !_isSeries && dlSvc?.findCompleted(widget.item.id) != null;
-                          final hasOfflineReady = !_isSeries &&
+                          final preferOff =
+                              _trySettingsService(
+                                btnCtx,
+                                listen: true,
+                              )?.preferOfflineDownloads ??
+                              true;
+                          final anyOffline =
+                              !_isSeries &&
+                              dlSvc?.findCompleted(widget.item.id) != null;
+                          final hasOfflineReady =
+                              !_isSeries &&
                               preferOff &&
                               dlSvc?.findCompletedForServer(
                                     widget.item.id,
                                     server: _selectedServer,
                                   ) !=
                                   null;
-                          final explicitOnline = anyOffline &&
+                          final explicitOnline =
+                              anyOffline &&
                               !hasOfflineReady &&
                               _selectedServer != null &&
                               _selectedServer!.id != _autoServer.id;
                           return ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: palette.isDark ? Colors.white : AppColors.accent,
-                              foregroundColor: palette.isDark ? Colors.black : Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                              backgroundColor: palette.isDark
+                                  ? Colors.white
+                                  : AppColors.accent,
+                              foregroundColor: palette.isDark
+                                  ? Colors.black
+                                  : Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 13,
+                              ),
                               elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
                             icon: _isLaunchingPlayer
                                 ? SizedBox(
@@ -1328,7 +1598,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                     height: 17,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: palette.isDark ? AppColors.accent : Colors.white,
+                                      color: palette.isDark
+                                          ? AppColors.accent
+                                          : Colors.white,
                                     ),
                                   )
                                 : Icon(
@@ -1341,60 +1613,53 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                               _launchStatusText ??
                                   (hasOfflineReady
                                       ? 'Play Offline'
-                                      : (explicitOnline ? 'Play Online' : 'Play Solo')),
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                      : (explicitOnline
+                                            ? 'Play Online'
+                                            : 'Play Solo')),
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            onPressed: _isLaunchingPlayer ? null : () => _playMedia(createRoom: false),
+                            onPressed: _isLaunchingPlayer
+                                ? null
+                                : () => _playMedia(createRoom: false),
                           );
                         },
                       ),
                     ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: isLiquidGlass
-                            ? LiquidGlassCard(
-                                borderRadius: 14,
-                                includeShadow: false,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: palette.textPrimary,
-                                    backgroundColor: Colors.transparent,
-                                    side: BorderSide.none,
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                  ),
-                                  icon: Icon(Icons.group_add_rounded, color: palette.accentBright, size: 18),
-                                  label: const Text(
-                                    'Watch Together',
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  onPressed: _isLaunchingPlayer
-                                      ? null
-                                      : () {
-                                          AuthGuard.runGuarded(
-                                            context,
-                                            message: 'Sign in to host a synchronized Watch Party with friends.',
-                                            onAuthorized: () => _playMedia(createRoom: true),
-                                          );
-                                        },
-                                ),
-                              )
-                            : OutlinedButton.icon(
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: isLiquidGlass
+                          ? LiquidGlassCard(
+                              borderRadius: 14,
+                              includeShadow: false,
+                              child: OutlinedButton.icon(
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: palette.textPrimary,
-                                  backgroundColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
-                                  side: BorderSide(color: palette.surfaceBorder, width: 1.0),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  backgroundColor: Colors.transparent,
+                                  side: BorderSide.none,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 13,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
                                 ),
-                                icon: const Icon(Icons.group_add_rounded, color: AppColors.accentBright, size: 18),
+                                icon: Icon(
+                                  Icons.group_add_rounded,
+                                  color: palette.accentBright,
+                                  size: 18,
+                                ),
                                 label: const Text(
                                   'Watch Together',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -1403,74 +1668,139 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                     : () {
                                         AuthGuard.runGuarded(
                                           context,
-                                          message: 'Sign in to host a synchronized Watch Party with friends.',
-                                          onAuthorized: () => _playMedia(createRoom: true),
+                                          message:
+                                              'Sign in to host a synchronized Watch Party with friends.',
+                                          onAuthorized: () =>
+                                              _playMedia(createRoom: true),
                                         );
                                       },
                               ),
-                      ),
-                      if (!_isSeries && !kIsWeb)
-                        Builder(
-                          builder: (ctx) {
-                            final dlSvc = _tryDownloadService(ctx);
-                            if (dlSvc == null) return const SizedBox.shrink();
-                            final task = dlSvc.findTask(widget.item.id);
-                            final isDone = task?.status == DownloadStatus.completed &&
-                                task?.localVideoPath != null;
-                            final isActive = task?.isActive ?? false;
-                            return Padding(
-                              padding: const EdgeInsets.only(left: 10),
-                              child: SizedBox(
-                                width: 46,
-                                height: 46,
-                                child: OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    foregroundColor: isDone ? Colors.greenAccent : palette.textPrimary,
-                                    backgroundColor: isDone
-                                        ? Colors.greenAccent.withValues(alpha: 0.14)
-                                        : (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
-                                    side: BorderSide(
-                                      color: isDone
-                                          ? Colors.greenAccent.withValues(alpha: 0.5)
-                                          : palette.surfaceBorder,
-                                    ),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                  ),
-                                  onPressed: () {
-                                    if (isDone) {
-                                      _playOfflineTask(task!);
-                                    } else if (isActive) {
-                                      AppToast.show(
-                                        context,
-                                        'Downloading ${(task!.progress * 100).round()}% • See History -> Downloads',
-                                        type: ToastType.info,
-                                      );
-                                    } else {
-                                      _showDownloadQualitySheet();
-                                    }
-                                  },
-                                  child: isActive
-                                      ? SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            value: task!.progress > 0.02 ? task.progress : null,
-                                            strokeWidth: 2.2,
-                                            color: AppColors.accentBright,
-                                          ),
-                                        )
-                                      : Icon(
-                                          isDone ? Icons.offline_pin_rounded : Icons.download_rounded,
-                                          size: 20,
-                                        ),
+                            )
+                          : OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: palette.textPrimary,
+                                backgroundColor:
+                                    (palette.isDark
+                                            ? Colors.white
+                                            : Colors.black)
+                                        .withValues(alpha: 0.06),
+                                side: BorderSide(
+                                  color: palette.surfaceBorder,
+                                  width: 1.0,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 13,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                    ],
-                  ),
+                              icon: const Icon(
+                                Icons.group_add_rounded,
+                                color: AppColors.accentBright,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'Watch Together',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onPressed: _isLaunchingPlayer
+                                  ? null
+                                  : () {
+                                      AuthGuard.runGuarded(
+                                        context,
+                                        message:
+                                            'Sign in to host a synchronized Watch Party with friends.',
+                                        onAuthorized: () =>
+                                            _playMedia(createRoom: true),
+                                      );
+                                    },
+                            ),
+                    ),
+                    if (!_isSeries && !kIsWeb)
+                      Builder(
+                        builder: (ctx) {
+                          final dlSvc = _tryDownloadService(ctx);
+                          if (dlSvc == null) return const SizedBox.shrink();
+                          final task = dlSvc.findTask(widget.item.id);
+                          final isDone =
+                              task?.status == DownloadStatus.completed &&
+                              task?.localVideoPath != null;
+                          final isActive = task?.isActive ?? false;
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 10),
+                            child: SizedBox(
+                              width: 46,
+                              height: 46,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  foregroundColor: isDone
+                                      ? Colors.greenAccent
+                                      : palette.textPrimary,
+                                  backgroundColor: isDone
+                                      ? Colors.greenAccent.withValues(
+                                          alpha: 0.14,
+                                        )
+                                      : (palette.isDark
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(alpha: 0.06),
+                                  side: BorderSide(
+                                    color: isDone
+                                        ? Colors.greenAccent.withValues(
+                                            alpha: 0.5,
+                                          )
+                                        : palette.surfaceBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  if (isDone) {
+                                    _playOfflineTask(task!);
+                                  } else if (isActive) {
+                                    AppToast.show(
+                                      context,
+                                      'Downloading ${(task!.progress * 100).round()}% • See History -> Downloads',
+                                      type: ToastType.info,
+                                    );
+                                  } else {
+                                    _showDownloadQualitySheet();
+                                  }
+                                },
+                                child: isActive
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          value: task!.progress > 0.02
+                                              ? task.progress
+                                              : null,
+                                          strokeWidth: 2.2,
+                                          color: AppColors.accentBright,
+                                        ),
+                                      )
+                                    : Icon(
+                                        isDone
+                                            ? Icons.offline_pin_rounded
+                                            : Icons.download_rounded,
+                                        size: 20,
+                                      ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
 
                 const SizedBox(height: 12),
                 SizedBox(
@@ -1481,7 +1811,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             const SizedBox(
                               width: 14,
                               height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 1.8, color: AppColors.accent),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: AppColors.accent,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -1489,7 +1822,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 'Checking available sources...',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
                           ],
@@ -1499,35 +1835,60 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                           itemCount: _servers.length + 1,
                           separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (ctx, idx) {
-                            final srv = idx == 0 ? _autoServer : _servers[idx - 1];
-                            final selected = _selectedServer?.id == srv.id ||
-                                (_selectedServer == null && srv.id == _autoServer.id);
+                            final srv = idx == 0
+                                ? _autoServer
+                                : _servers[idx - 1];
+                            final selected =
+                                _selectedServer?.id == srv.id ||
+                                (_selectedServer == null &&
+                                    srv.id == _autoServer.id);
                             final dlSvc = _tryDownloadService(ctx);
-                            final targetEpId =
-                                _isSeries && _episodes.isNotEmpty ? _episodes.first.id : null;
-                            final completedDl =
-                                dlSvc?.findCompleted(widget.item.id, episodeId: targetEpId);
-                            final anySpecificMatches = completedDl != null &&
+                            final targetEpId = _isSeries && _episodes.isNotEmpty
+                                ? _episodes.first.id
+                                : null;
+                            final completedDl = dlSvc?.findCompleted(
+                              widget.item.id,
+                              episodeId: targetEpId,
+                            );
+                            final anySpecificMatches =
+                                completedDl != null &&
                                 _servers.any(
-                                  (s) => completedDl.matchesServerIdOrName(s.id, s.name),
+                                  (s) => completedDl.matchesServerIdOrName(
+                                    s.id,
+                                    s.name,
+                                  ),
                                 );
-                            final hasOfflineOnPill = completedDl != null &&
+                            final hasOfflineOnPill =
+                                completedDl != null &&
                                 (srv.id == _autoServer.id
                                     ? !anySpecificMatches
-                                    : completedDl.matchesServerIdOrName(srv.id, srv.name));
+                                    : completedDl.matchesServerIdOrName(
+                                        srv.id,
+                                        srv.name,
+                                      ));
                             final rawFlag = (srv.flag ?? '').trim();
-                            final asciiCode = rawFlag.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
+                            final asciiCode = rawFlag
+                                .replaceAll(RegExp(r'[^\x20-\x7E]'), '')
+                                .trim();
                             return AnimatedPressable(
-                              onTap: () => setState(() => _selectedServer = srv),
+                              onTap: () =>
+                                  setState(() => _selectedServer = srv),
                               child: AnimatedContainer(
                                 duration: AppMotion.fast,
                                 curve: AppMotion.easeOut,
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: selected
-                                      ? AppColors.accent.withValues(alpha: palette.isDark ? 0.55 : 0.88)
+                                      ? AppColors.accent.withValues(
+                                          alpha: palette.isDark ? 0.55 : 0.88,
+                                        )
                                       : palette.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.pill,
+                                  ),
                                   border: Border.all(
                                     color: selected
                                         ? AppColors.accentBright
@@ -1541,14 +1902,18 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                       Icon(
                                         Icons.bolt_rounded,
                                         size: 14,
-                                        color: selected ? Colors.white : palette.textSecondary,
+                                        color: selected
+                                            ? Colors.white
+                                            : palette.textSecondary,
                                       ),
                                       const SizedBox(width: 5),
                                     ] else if (asciiCode.isNotEmpty) ...[
                                       Text(
                                         asciiCode,
                                         style: TextStyle(
-                                          color: selected ? Colors.white70 : palette.textMuted,
+                                          color: selected
+                                              ? Colors.white70
+                                              : palette.textMuted,
                                           fontSize: 10,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 0.3,
@@ -1559,20 +1924,32 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                     Text(
                                       srv.name,
                                       style: TextStyle(
-                                        color: selected ? Colors.white : palette.textSecondary,
+                                        color: selected
+                                            ? Colors.white
+                                            : palette.textSecondary,
                                         fontSize: 11.5,
-                                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
                                       ),
                                     ),
                                     if (hasOfflineOnPill) ...[
                                       const SizedBox(width: 5),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
                                         decoration: BoxDecoration(
-                                          color: Colors.greenAccent.withValues(alpha: selected ? 0.25 : 0.14),
-                                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                                          color: Colors.greenAccent.withValues(
+                                            alpha: selected ? 0.25 : 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadii.pill,
+                                          ),
                                           border: Border.all(
-                                            color: Colors.greenAccent.withValues(alpha: 0.45),
+                                            color: Colors.greenAccent
+                                                .withValues(alpha: 0.45),
                                             width: 0.8,
                                           ),
                                         ),
@@ -1596,13 +1973,21 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                           ],
                                         ),
                                       ),
-                                    ] else if (srv.badge != null && srv.badge!.isNotEmpty) ...[
+                                    ] else if (srv.badge != null &&
+                                        srv.badge!.isNotEmpty) ...[
                                       const SizedBox(width: 5),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 1,
+                                        ),
                                         decoration: BoxDecoration(
-                                          color: AppColors.accent.withValues(alpha: 0.20),
-                                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                                          color: AppColors.accent.withValues(
+                                            alpha: 0.20,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadii.pill,
+                                          ),
                                         ),
                                         child: Text(
                                           srv.badge!,
@@ -1633,7 +2018,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                 final synopsisBody = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (media.tagline != null && media.tagline!.trim().isNotEmpty) ...[
+                    if (media.tagline != null &&
+                        media.tagline!.trim().isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
@@ -1648,7 +2034,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                       ),
                     ],
                     Text(
-                      media.overview ?? 'No description available for this title.',
+                      media.overview ??
+                          'No description available for this title.',
                       style: TextStyle(
                         color: palette.textSecondary,
                         fontSize: 13,
@@ -1662,17 +2049,30 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                         runSpacing: 6,
                         children: media.genres!.map((genre) {
                           return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
                             decoration: BoxDecoration(
-                              color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.07),
-                              borderRadius: BorderRadius.circular(AppRadii.pill),
+                              color:
+                                  (palette.isDark ? Colors.white : Colors.black)
+                                      .withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.pill,
+                              ),
                               border: Border.all(
-                                color: isLiquidGlass ? palette.glassBorder : palette.surfaceBorder,
+                                color: isLiquidGlass
+                                    ? palette.glassBorder
+                                    : palette.surfaceBorder,
                               ),
                             ),
                             child: Text(
                               genre,
-                              style: TextStyle(color: palette.textSecondary, fontSize: 11, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           );
                         }).toList(),
@@ -1681,22 +2081,51 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     Builder(
                       builder: (_) {
                         final metaEntries = <({String label, String value})>[
-                          if (media.director != null && media.director!.trim().isNotEmpty)
-                            (label: _isSeries ? 'Creator' : 'Director', value: media.director!.trim()),
-                          if (media.releaseDate != null && media.releaseDate!.trim().isNotEmpty)
-                            (label: 'Release Date', value: media.releaseDate!.trim()),
-                          if (media.status != null && media.status!.trim().isNotEmpty)
+                          if (media.director != null &&
+                              media.director!.trim().isNotEmpty)
+                            (
+                              label: _isSeries ? 'Creator' : 'Director',
+                              value: media.director!.trim(),
+                            ),
+                          if (media.releaseDate != null &&
+                              media.releaseDate!.trim().isNotEmpty)
+                            (
+                              label: 'Release Date',
+                              value: media.releaseDate!.trim(),
+                            ),
+                          if (media.status != null &&
+                              media.status!.trim().isNotEmpty)
                             (label: 'Status', value: media.status!.trim()),
-                          if (media.studio != null && media.studio!.trim().isNotEmpty)
-                            (label: _isSeries ? 'Network' : 'Studio', value: media.studio!.trim()),
-                          if (media.countries != null && media.countries!.isNotEmpty)
-                            (label: 'Country', value: media.countries!.take(2).join(', ')),
-                          if (media.spokenLanguages != null && media.spokenLanguages!.isNotEmpty)
-                            (label: 'Audio Languages', value: media.spokenLanguages!.take(3).join(', ')),
-                          if (_isSeries && media.totalEpisodes != null && media.totalEpisodes! > 0)
-                            (label: 'Total Episodes', value: '${media.totalEpisodes} eps'),
+                          if (media.studio != null &&
+                              media.studio!.trim().isNotEmpty)
+                            (
+                              label: _isSeries ? 'Network' : 'Studio',
+                              value: media.studio!.trim(),
+                            ),
+                          if (media.countries != null &&
+                              media.countries!.isNotEmpty)
+                            (
+                              label: 'Country',
+                              value: media.countries!.take(2).join(', '),
+                            ),
+                          if (media.spokenLanguages != null &&
+                              media.spokenLanguages!.isNotEmpty)
+                            (
+                              label: 'Audio Languages',
+                              value: media.spokenLanguages!.take(3).join(', '),
+                            ),
+                          if (_isSeries &&
+                              media.totalEpisodes != null &&
+                              media.totalEpisodes! > 0)
+                            (
+                              label: 'Total Episodes',
+                              value: '${media.totalEpisodes} eps',
+                            ),
                           if (media.voteCount != null && media.voteCount! > 0)
-                            (label: 'Votes', value: '${media.voteCount} ratings'),
+                            (
+                              label: 'Votes',
+                              value: '${media.voteCount} ratings',
+                            ),
                         ];
                         if (metaEntries.isEmpty) return const SizedBox.shrink();
                         return Padding(
@@ -1705,10 +2134,14 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                             width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.045),
+                              color:
+                                  (palette.isDark ? Colors.white : Colors.black)
+                                      .withValues(alpha: 0.045),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: isLiquidGlass ? palette.glassBorder : palette.surfaceBorder,
+                                color: isLiquidGlass
+                                    ? palette.glassBorder
+                                    : palette.surfaceBorder,
                               ),
                             ),
                             child: Wrap(
@@ -1716,9 +2149,13 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                               runSpacing: 10,
                               children: metaEntries.map((entry) {
                                 return ConstrainedBox(
-                                  constraints: BoxConstraints(minWidth: isMobile ? 125 : 165, maxWidth: 240),
+                                  constraints: BoxConstraints(
+                                    minWidth: isMobile ? 125 : 165,
+                                    maxWidth: 240,
+                                  ),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
@@ -1752,11 +2189,13 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                     ),
                     Builder(
                       builder: (_) {
-                        final castList = (media.castMembers != null && media.castMembers!.isNotEmpty)
+                        final castList =
+                            (media.castMembers != null &&
+                                media.castMembers!.isNotEmpty)
                             ? media.castMembers!
                             : (media.cast ?? const <String>[])
-                                .map((n) => CastMember(name: n))
-                                .toList();
+                                  .map((n) => CastMember(name: n))
+                                  .toList();
                         if (castList.isEmpty) return const SizedBox.shrink();
                         return Padding(
                           padding: const EdgeInsets.only(top: 14),
@@ -1777,17 +2216,19 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   itemCount: castList.length,
-                                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(width: 12),
                                   itemBuilder: (ctx, idx) {
                                     final member = castList[idx];
-                                    final initials = member.name.trim().isNotEmpty
+                                    final initials =
+                                        member.name.trim().isNotEmpty
                                         ? member.name
-                                            .trim()
-                                            .split(RegExp(r'\s+'))
-                                            .where((p) => p.isNotEmpty)
-                                            .take(2)
-                                            .map((p) => p[0].toUpperCase())
-                                            .join()
+                                              .trim()
+                                              .split(RegExp(r'\s+'))
+                                              .where((p) => p.isNotEmpty)
+                                              .take(2)
+                                              .map((p) => p[0].toUpperCase())
+                                              .join()
                                         : '?';
                                     return SizedBox(
                                       width: 72,
@@ -1798,9 +2239,12 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                             height: 54,
                                             decoration: BoxDecoration(
                                               shape: BoxShape.circle,
-                                              color: AppColors.accent.withValues(alpha: 0.22),
+                                              color: AppColors.accent
+                                                  .withValues(alpha: 0.22),
                                               border: Border.all(
-                                                color: isLiquidGlass ? palette.glassBorder : palette.surfaceBorder,
+                                                color: isLiquidGlass
+                                                    ? palette.glassBorder
+                                                    : palette.surfaceBorder,
                                               ),
                                             ),
                                             clipBehavior: Clip.antiAlias,
@@ -1808,23 +2252,29 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                                 ? Image.network(
                                                     member.profile,
                                                     fit: BoxFit.cover,
-                                                    errorBuilder: (_, __, ___) => Center(
-                                                      child: Text(
-                                                        initials,
-                                                        style: TextStyle(
-                                                          color: palette.textPrimary,
-                                                          fontWeight: FontWeight.bold,
-                                                          fontSize: 14,
+                                                    errorBuilder:
+                                                        (_, __, ___) => Center(
+                                                          child: Text(
+                                                            initials,
+                                                            style: TextStyle(
+                                                              color: palette
+                                                                  .textPrimary,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .bold,
+                                                              fontSize: 14,
+                                                            ),
+                                                          ),
                                                         ),
-                                                      ),
-                                                    ),
                                                   )
                                                 : Center(
                                                     child: Text(
                                                       initials,
                                                       style: TextStyle(
-                                                        color: palette.textPrimary,
-                                                        fontWeight: FontWeight.bold,
+                                                        color:
+                                                            palette.textPrimary,
+                                                        fontWeight:
+                                                            FontWeight.bold,
                                                         fontSize: 14,
                                                       ),
                                                     ),
@@ -1877,289 +2327,403 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
             ),
           ),
 
-                  // TV Series: Season Dropdown + Episode Grid
-                  if (_isSeries) ...[
-                    Divider(color: palette.surfaceBorder),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(contentPadding, 10, contentPadding, 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Episodes',
-                            style: TextStyle(color: palette.textPrimary, fontSize: 17, fontWeight: FontWeight.bold),
-                          ),
-
-                          Flexible(
-                            child: Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              alignment: WrapAlignment.end,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (!kIsWeb && _episodes.isNotEmpty)
-                                  Builder(
-                                    builder: (ctx) {
-                                      final dlSvc = _tryDownloadService(ctx, listen: false);
-                                      if (dlSvc == null) return const SizedBox.shrink();
-                                      return InkWell(
-                                        borderRadius: BorderRadius.circular(8),
-                                        onTap: _showBatchSeasonDownloadSheet,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.accent.withValues(alpha: palette.isDark ? 0.35 : 0.14),
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.5)),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.download_for_offline_rounded,
-                                                color: palette.isDark ? Colors.white : AppColors.accent,
-                                                size: 15,
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Text(
-                                                'Season',
-                                                style: TextStyle(
-                                                  color: palette.isDark ? Colors.white : AppColors.accent,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                // Season selector (liquid glass popover)
-                                GlassDropdown<int>(
-                                  value: _selectedSeason,
-                                  items: media.seasons ?? const [1],
-                                  labelOf: (s) => 'Season $s',
-                                  frostedTrigger: false,
-                                  onChanged: (val) {
-                                    if (val != _selectedSeason) {
-                                      _loadEpisodes(val);
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+          // TV Series: Season Dropdown + Episode Grid
+          if (_isSeries) ...[
+            Divider(color: palette.surfaceBorder),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                contentPadding,
+                10,
+                contentPadding,
+                10,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Episodes',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
                     ),
+                  ),
 
-                    // Episode search bar (number or title)
-                    if (_episodes.isNotEmpty)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(contentPadding, 0, contentPadding, 10),
-                        child: TextField(
-                          controller: _episodeSearchController,
-                          onChanged: (v) => setState(() => _episodeSearchQuery = v),
-                          style: TextStyle(color: palette.textPrimary, fontSize: 13),
-                          decoration: InputDecoration(
-                            hintText: 'Search episode number or title...',
-                            hintStyle: TextStyle(color: palette.textMuted, fontSize: 12.5),
-                            prefixIcon: Icon(Icons.search_rounded, color: palette.textMuted, size: 18),
-                            suffixIcon: _episodeSearchQuery.isNotEmpty
-                                ? IconButton(
-                                    icon: Icon(Icons.close_rounded, color: palette.textMuted, size: 17),
-                                    onPressed: () {
-                                      _episodeSearchController.clear();
-                                      setState(() => _episodeSearchQuery = '');
-                                    },
-                                  )
-                                : null,
-                            isDense: true,
-                            filled: true,
-                            fillColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: palette.surfaceBorder),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: palette.surfaceBorder),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(color: AppColors.accentBright),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                    // Episodes Grid / List
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(contentPadding, 0, contentPadding, 20),
-                      child: _isLoadingEpisodes
-                          ? const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 8),
-                              child: EpisodeListSkeleton(count: 4),
-                            )
-                          : _episodes.isEmpty
-                              ? Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Text('No episodes found for this season.', style: TextStyle(color: palette.textSecondary)),
-                                )
-                              : Builder(
-                                  builder: (_) {
-                                    final qRaw = _episodeSearchQuery.trim().toLowerCase();
-                                    final qNum = qRaw.replaceAll(RegExp(r'[^0-9]'), '');
-                                    final visibleEpisodes = qRaw.isEmpty
-                                        ? _episodes
-                                        : _episodes.where((ep) {
-                                            final numStr = ep.number.toString();
-                                            if (qNum.isNotEmpty && numStr == qNum) return true;
-                                            if (qNum.isNotEmpty && numStr.contains(qNum) && (qRaw == numStr || qRaw.startsWith('ep') || qRaw.startsWith('e$qNum'))) {
-                                              return true;
-                                            }
-                                            return ep.title.toLowerCase().contains(qRaw) ||
-                                                (ep.overview?.toLowerCase().contains(qRaw) ?? false) ||
-                                                'ep $numStr'.contains(qRaw);
-                                          }).toList();
-                                    if (visibleEpisodes.isEmpty) {
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(vertical: 16),
-                                        child: Text('No episodes match "$_episodeSearchQuery".', style: TextStyle(color: palette.textSecondary, fontSize: 13)),
-                                      );
-                                    }
-                                    return ListView.separated(
-                                      shrinkWrap: true,
-                                      physics: const NeverScrollableScrollPhysics(),
-                                      itemCount: visibleEpisodes.length,
-                                      separatorBuilder: (_, __) => isLiquidGlass
-                                          ? const SizedBox(height: 8)
-                                          : Divider(color: palette.surfaceBorder, height: 12),
-                                      itemBuilder: (ctx, idx) {
-                                        final ep = visibleEpisodes[idx];
-                                    final epRow = InkWell(
-                                      borderRadius: BorderRadius.circular(14),
-                                      onTap: () => _playMedia(episode: ep, createRoom: false),
-                                      child: Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          vertical: isLiquidGlass ? 10 : 6,
-                                          horizontal: isLiquidGlass ? 10 : 4,
-                                        ),
-                                        child: Row(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              width: 34,
-                                              height: 34,
-                                              decoration: BoxDecoration(
-                                                color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
-                                                borderRadius: BorderRadius.circular(8),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                '${ep.number}',
-                                                style: TextStyle(
-                                                  color: palette.textPrimary,
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    ep.title,
-                                                    style: TextStyle(
-                                                      color: palette.textPrimary,
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 13,
-                                                    ),
-                                                  ),
-                                                  if (ep.overview != null && ep.overview!.isNotEmpty) ...[
-                                                    const SizedBox(height: 3),
-                                                    Text(
-                                                      ep.overview!,
-                                                      maxLines: 2,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        color: palette.textSecondary,
-                                                        fontSize: 11,
-                                                        height: 1.3,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
-                                              ),
-                                            ),
-
-                                            if (!kIsWeb)
-                                              Builder(
-                                                builder: (ctx) {
-                                                  final dlSvc = _tryDownloadService(ctx);
-                                                  if (dlSvc == null) return const SizedBox.shrink();
-                                                  final epTask = dlSvc.findTask(media.id, episodeId: ep.id);
-                                                  final epDone = epTask?.status == DownloadStatus.completed &&
-                                                      epTask?.localVideoPath != null;
-                                                  final epActive = epTask?.isActive ?? false;
-                                                  return IconButton(
-                                                    visualDensity: VisualDensity.compact,
-                                                    tooltip: epDone ? 'Play Offline' : 'Download Episode',
-                                                    icon: epActive
-                                                        ? SizedBox(
-                                                            width: 18,
-                                                            height: 18,
-                                                            child: CircularProgressIndicator(
-                                                              value: epTask!.progress > 0.02 ? epTask.progress : null,
-                                                              strokeWidth: 2,
-                                                              color: AppColors.accentBright,
-                                                            ),
-                                                          )
-                                                        : Icon(
-                                                            epDone ? Icons.offline_pin_rounded : Icons.download_rounded,
-                                                            color: epDone ? Colors.greenAccent : palette.iconMuted,
-                                                            size: 20,
-                                                          ),
-                                                    onPressed: () {
-                                                      if (epDone) {
-                                                        _playOfflineTask(epTask!);
-                                                      } else if (!epActive) {
-                                                        _showDownloadQualitySheet(episode: ep);
-                                                      }
-                                                    },
-                                                  );
-                                                },
-                                              ),
-
-                                            IconButton(
-                                              icon: const Icon(Icons.play_circle_outline, color: AppColors.accentBright, size: 24),
-                                              onPressed: () => _playMedia(episode: ep, createRoom: false),
-                                            ),
-                                          ],
+                  Flexible(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (!kIsWeb && _episodes.isNotEmpty)
+                          Builder(
+                            builder: (ctx) {
+                              final dlSvc = _tryDownloadService(
+                                ctx,
+                                listen: false,
+                              );
+                              if (dlSvc == null) return const SizedBox.shrink();
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: _showBatchSeasonDownloadSheet,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accent.withValues(
+                                      alpha: palette.isDark ? 0.35 : 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppColors.accentBright.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.download_for_offline_rounded,
+                                        color: palette.isDark
+                                            ? Colors.white
+                                            : AppColors.accent,
+                                        size: 15,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        'Season',
+                                        style: TextStyle(
+                                          color: palette.isDark
+                                              ? Colors.white
+                                              : AppColors.accent,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
                                         ),
                                       ),
-                                    );
-                                    if (!isLiquidGlass) return epRow;
-                                    return LiquidGlassCard(
-                                      borderRadius: 16,
-                                      includeShadow: false,
-                                      child: epRow,
-                                    );
-                                  },
-                                );
-                                  },
+                                    ],
+                                  ),
                                 ),
+                              );
+                            },
+                          ),
+                        // Season selector (liquid glass popover)
+                        GlassDropdown<int>(
+                          value: _selectedSeason,
+                          items: media.seasons ?? const [1],
+                          labelOf: (s) => 'Season $s',
+                          frostedTrigger: false,
+                          onChanged: (val) {
+                            if (val != _selectedSeason) {
+                              _loadEpisodes(val);
+                            }
+                          },
+                        ),
+                      ],
                     ),
-                  ],
-
-                  SizedBox(height: isMobile ? MediaQuery.of(context).padding.bottom + 16 : 16),
+                  ),
                 ],
               ),
+            ),
+
+            // Episode search bar (number or title)
+            if (_episodes.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  contentPadding,
+                  0,
+                  contentPadding,
+                  10,
+                ),
+                child: TextField(
+                  controller: _episodeSearchController,
+                  onChanged: (v) => setState(() => _episodeSearchQuery = v),
+                  style: TextStyle(color: palette.textPrimary, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: 'Search episode number or title...',
+                    hintStyle: TextStyle(
+                      color: palette.textMuted,
+                      fontSize: 12.5,
+                    ),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: palette.textMuted,
+                      size: 18,
+                    ),
+                    suffixIcon: _episodeSearchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: palette.textMuted,
+                              size: 17,
+                            ),
+                            onPressed: () {
+                              _episodeSearchController.clear();
+                              setState(() => _episodeSearchQuery = '');
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                    filled: true,
+                    fillColor: (palette.isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.06),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: palette.surfaceBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: palette.surfaceBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: AppColors.accentBright,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Episodes Grid / List
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                contentPadding,
+                0,
+                contentPadding,
+                20,
+              ),
+              child: _isLoadingEpisodes
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: EpisodeListSkeleton(count: 4),
+                    )
+                  : _episodes.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        'No episodes found for this season.',
+                        style: TextStyle(color: palette.textSecondary),
+                      ),
+                    )
+                  : Builder(
+                      builder: (_) {
+                        final qRaw = _episodeSearchQuery.trim().toLowerCase();
+                        final qNum = qRaw.replaceAll(RegExp(r'[^0-9]'), '');
+                        final visibleEpisodes = qRaw.isEmpty
+                            ? _episodes
+                            : _episodes.where((ep) {
+                                final numStr = ep.number.toString();
+                                if (qNum.isNotEmpty && numStr == qNum)
+                                  return true;
+                                if (qNum.isNotEmpty &&
+                                    numStr.contains(qNum) &&
+                                    (qRaw == numStr ||
+                                        qRaw.startsWith('ep') ||
+                                        qRaw.startsWith('e$qNum'))) {
+                                  return true;
+                                }
+                                return ep.title.toLowerCase().contains(qRaw) ||
+                                    (ep.overview?.toLowerCase().contains(
+                                          qRaw,
+                                        ) ??
+                                        false) ||
+                                    'ep $numStr'.contains(qRaw);
+                              }).toList();
+                        if (visibleEpisodes.isEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Text(
+                              'No episodes match "$_episodeSearchQuery".',
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 13,
+                              ),
+                            ),
+                          );
+                        }
+                        return ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: visibleEpisodes.length,
+                          separatorBuilder: (_, __) => isLiquidGlass
+                              ? const SizedBox(height: 8)
+                              : Divider(
+                                  color: palette.surfaceBorder,
+                                  height: 12,
+                                ),
+                          itemBuilder: (ctx, idx) {
+                            final ep = visibleEpisodes[idx];
+                            final epRow = InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () =>
+                                  _playMedia(episode: ep, createRoom: false),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  vertical: isLiquidGlass ? 10 : 6,
+                                  horizontal: isLiquidGlass ? 10 : 4,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            (palette.isDark
+                                                    ? Colors.white
+                                                    : Colors.black)
+                                                .withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        '${ep.number}',
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            ep.title,
+                                            style: TextStyle(
+                                              color: palette.textPrimary,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          if (ep.overview != null &&
+                                              ep.overview!.isNotEmpty) ...[
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              ep.overview!,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: palette.textSecondary,
+                                                fontSize: 11,
+                                                height: 1.3,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+
+                                    if (!kIsWeb)
+                                      Builder(
+                                        builder: (ctx) {
+                                          final dlSvc = _tryDownloadService(
+                                            ctx,
+                                          );
+                                          if (dlSvc == null)
+                                            return const SizedBox.shrink();
+                                          final epTask = dlSvc.findTask(
+                                            media.id,
+                                            episodeId: ep.id,
+                                          );
+                                          final epDone =
+                                              epTask?.status ==
+                                                  DownloadStatus.completed &&
+                                              epTask?.localVideoPath != null;
+                                          final epActive =
+                                              epTask?.isActive ?? false;
+                                          return IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            tooltip: epDone
+                                                ? 'Play Offline'
+                                                : 'Download Episode',
+                                            icon: epActive
+                                                ? SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          value:
+                                                              epTask!.progress >
+                                                                  0.02
+                                                              ? epTask.progress
+                                                              : null,
+                                                          strokeWidth: 2,
+                                                          color: AppColors
+                                                              .accentBright,
+                                                        ),
+                                                  )
+                                                : Icon(
+                                                    epDone
+                                                        ? Icons
+                                                              .offline_pin_rounded
+                                                        : Icons
+                                                              .download_rounded,
+                                                    color: epDone
+                                                        ? Colors.greenAccent
+                                                        : palette.iconMuted,
+                                                    size: 20,
+                                                  ),
+                                            onPressed: () {
+                                              if (epDone) {
+                                                _playOfflineTask(epTask!);
+                                              } else if (!epActive) {
+                                                _showDownloadQualitySheet(
+                                                  episode: ep,
+                                                );
+                                              }
+                                            },
+                                          );
+                                        },
+                                      ),
+
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.play_circle_outline,
+                                        color: AppColors.accentBright,
+                                        size: 24,
+                                      ),
+                                      onPressed: () => _playMedia(
+                                        episode: ep,
+                                        createRoom: false,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                            if (!isLiquidGlass) return epRow;
+                            return LiquidGlassCard(
+                              borderRadius: 16,
+                              includeShadow: false,
+                              child: epRow,
+                            );
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+
+          SizedBox(
+            height: isMobile ? MediaQuery.of(context).padding.bottom + 16 : 16,
+          ),
+        ],
+      ),
     );
 
     final Widget modalShell = useGlass
@@ -2168,7 +2732,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               borderRadius: BorderRadius.circular(cardRadius),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: palette.isDark ? 0.55 : 0.18),
+                  color: Colors.black.withValues(
+                    alpha: palette.isDark ? 0.55 : 0.18,
+                  ),
                   blurRadius: 32,
                   offset: const Offset(0, 14),
                 ),
@@ -2208,7 +2774,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               border: Border.all(color: palette.surfaceBorder),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: palette.isDark ? 0.85 : 0.22),
+                  color: Colors.black.withValues(
+                    alpha: palette.isDark ? 0.85 : 0.22,
+                  ),
                   blurRadius: 40,
                   offset: const Offset(0, 15),
                 ),

@@ -1,4 +1,4 @@
-﻿import 'dart:ui' as ui;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
@@ -35,9 +35,8 @@ UiSurfaceStyle resolveAppSurfaceStyle(
 }
 
 /// Reads user-tuned Liquid Glass optical parameters from [SettingsService] with safe defaults.
-({double blur, double depth, double dispersion, double magnification}) resolveAppLiquidGlassTuning(
-  BuildContext context,
-) {
+({double blur, double depth, double dispersion, double magnification})
+resolveAppLiquidGlassTuning(BuildContext context) {
   try {
     final s = Provider.of<SettingsService>(context);
     return (
@@ -72,7 +71,9 @@ LiquidGlassStyle resolveAppLiquidGlassStyle(
   final resolvedBlur = (tuning.blur * blurScale).clamp(0.0, 10.0);
 
   return LiquidGlassStyle(
-    shape: LiquidGlassShape.continuousRoundedRectangle(cornerRadius: cornerRadius),
+    shape: LiquidGlassShape.continuousRoundedRectangle(
+      cornerRadius: cornerRadius,
+    ),
     specular: LiquidGlassLight.specular(
       thickness: 3.4 + depthT * 2.4,
       intensity: 1.0,
@@ -86,17 +87,14 @@ LiquidGlassStyle resolveAppLiquidGlassStyle(
     blur: resolvedBlur,
     saturation: palette.isDark ? 1.35 : 1.65,
     color: palette.isDark
-        ? const Color(0xFF140C1C).withValues(alpha: darkTintAlpha ?? 0.24)
+        ? const Color(0xFF190A10).withValues(alpha: darkTintAlpha ?? 0.24)
         : Colors.white.withValues(alpha: lightTintAlpha ?? 0.36),
     refractionIndex: depth,
     refractionWidth: 14.0 + depthT * 16.0,
     magnification: tuning.magnification.clamp(1.0, 1.15),
     dispersion: tuning.dispersion.clamp(0.0, 8.0),
     shadow: includeShadow
-        ? LiquidGlassShadow(
-            blur: 22,
-            opacity: palette.isDark ? 0.30 : 0.14,
-          )
+        ? LiquidGlassShadow(blur: 22, opacity: palette.isDark ? 0.30 : 0.14)
         : null,
   );
 }
@@ -110,9 +108,10 @@ BoxDecoration buildFrostedSurfaceDecoration(
   Color? borderColor,
 }) {
   final Color fillColor = palette.isDark
-      ? (heavy ? const Color(0xBD150A1B) : const Color(0x9E160B1E))
-      : (heavy ? const Color(0xCCFDF7FC) : const Color(0xB8FFFFFF));
-  final Color resolvedBorder = borderColor ??
+      ? (heavy ? const Color(0xBD1A0810) : const Color(0x9E1C0A12))
+      : (heavy ? const Color(0xCCFDF5F8) : const Color(0xB8FFFFFF));
+  final Color resolvedBorder =
+      borderColor ??
       (palette.isDark
           ? Colors.white.withValues(alpha: heavy ? 0.18 : 0.16)
           : Colors.white.withValues(alpha: 0.85));
@@ -122,7 +121,9 @@ BoxDecoration buildFrostedSurfaceDecoration(
     border: Border.all(color: resolvedBorder, width: 0.9),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: palette.isDark ? (heavy ? 0.48 : 0.28) : (heavy ? 0.16 : 0.08)),
+        color: Colors.black.withValues(
+          alpha: palette.isDark ? (heavy ? 0.48 : 0.28) : (heavy ? 0.16 : 0.08),
+        ),
         blurRadius: heavy ? 28 : 16,
         offset: Offset(0, heavy ? 12 : 5),
       ),
@@ -186,10 +187,7 @@ class LiquidGlassCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: palette.surfaceElevated,
           borderRadius: radius,
-          border: Border.all(
-            color: palette.surfaceBorder,
-            width: 1.0,
-          ),
+          border: Border.all(color: palette.surfaceBorder, width: 1.0),
         ),
         child: child,
       );
@@ -197,7 +195,9 @@ class LiquidGlassCard extends StatelessWidget {
 
     // 3. Real Liquid Glass (liquid_glass_easy)
     if (styleMode == UiSurfaceStyle.liquidGlass) {
-      final paddedChild = padding != null ? Padding(padding: padding!, child: child) : child;
+      final paddedChild = padding != null
+          ? Padding(padding: padding!, child: child)
+          : child;
 
       if (!blurBackdrop) {
         final tuning = resolveAppLiquidGlassTuning(context);
@@ -214,14 +214,18 @@ class LiquidGlassCard extends StatelessWidget {
             borderRadius: radius,
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: palette.isDark ? 0.28 : 0.08),
+                color: Colors.black.withValues(
+                  alpha: palette.isDark ? 0.28 : 0.08,
+                ),
                 blurRadius: 14,
                 offset: const Offset(0, 4),
               ),
             ],
           ),
           child: LiquidGlassLite(
-            shape: LiquidGlassShape.continuousRoundedRectangle(cornerRadius: borderRadius),
+            shape: LiquidGlassShape.continuousRoundedRectangle(
+              cornerRadius: borderRadius,
+            ),
             specular: LiquidGlassLight.specular(
               thickness: 3.0 + depthT * 1.8,
               intensity: palette.isDark ? 0.85 : 0.95,
@@ -270,13 +274,12 @@ class LiquidGlassCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: frostedFill,
           borderRadius: radius,
-          border: Border.all(
-            color: palette.glassBorder,
-            width: 0.85,
-          ),
+          border: Border.all(color: palette.glassBorder, width: 0.85),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: palette.isDark ? 0.28 : 0.08),
+              color: Colors.black.withValues(
+                alpha: palette.isDark ? 0.28 : 0.08,
+              ),
               blurRadius: 14,
               offset: const Offset(0, 4),
             ),
@@ -304,16 +307,16 @@ class LiquidGlassCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: clampedSigma, sigmaY: clampedSigma),
+          filter: ui.ImageFilter.blur(
+            sigmaX: clampedSigma,
+            sigmaY: clampedSigma,
+          ),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
               color: palette.glassFill,
               borderRadius: radius,
-              border: Border.all(
-                color: palette.glassBorder,
-                width: 0.85,
-              ),
+              border: Border.all(color: palette.glassBorder, width: 0.85),
             ),
             child: child,
           ),
@@ -329,7 +332,8 @@ Widget? buildAgeRatingBadge(String? ageRating) {
   final raw = (ageRating ?? '').trim();
   if (raw.isEmpty) return null;
   final upper = raw.toUpperCase();
-  final isMature = upper.contains('16') ||
+  final isMature =
+      upper.contains('16') ||
       upper.contains('18') ||
       upper == 'R' ||
       upper == 'NC-17' ||
@@ -379,10 +383,12 @@ class ProgressiveBlurScrollRegion extends StatefulWidget {
   });
 
   @override
-  State<ProgressiveBlurScrollRegion> createState() => _ProgressiveBlurScrollRegionState();
+  State<ProgressiveBlurScrollRegion> createState() =>
+      _ProgressiveBlurScrollRegionState();
 }
 
-class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegion> {
+class _ProgressiveBlurScrollRegionState
+    extends State<ProgressiveBlurScrollRegion> {
   final GlobalKey _childKey = GlobalKey();
 
   @override
@@ -394,7 +400,8 @@ class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegio
     );
     final isBlurredMode = styleMode != UiSurfaceStyle.solid;
     final resolvedTint =
-        widget.tintColor ?? palette.background.withValues(alpha: palette.isDark ? 0.34 : 0.44);
+        widget.tintColor ??
+        palette.background.withValues(alpha: palette.isDark ? 0.34 : 0.44);
 
     // Keep child keyed identically across style toggles so scroll position never resets.
     final Widget preservedChild = KeyedSubtree(
@@ -482,10 +489,7 @@ class _ProgressiveBlurScrollRegionState extends State<ProgressiveBlurScrollRegio
 class FadedBlurAppBarBackground extends StatelessWidget {
   final double blurSigma;
 
-  const FadedBlurAppBarBackground({
-    super.key,
-    this.blurSigma = 20.0,
-  });
+  const FadedBlurAppBarBackground({super.key, this.blurSigma = 20.0});
 
   @override
   Widget build(BuildContext context) {
@@ -525,7 +529,9 @@ class FadedBlurAppBarBackground extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 110.0;
+        final maxH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 110.0;
         final fadeTail = (maxH * 0.22).clamp(6.0, 18.0);
         final blurHeight = (maxH - fadeTail).clamp(0.0, maxH);
 
@@ -539,7 +545,10 @@ class FadedBlurAppBarBackground extends StatelessWidget {
               height: blurHeight,
               child: ClipRect(
                 child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                  filter: ui.ImageFilter.blur(
+                    sigmaX: blurSigma,
+                    sigmaY: blurSigma,
+                  ),
                   child: const SizedBox.expand(),
                 ),
               ),
@@ -581,7 +590,9 @@ Future<T?> showAppGlassDialog<T>({
     context: context,
     barrierDismissible: barrierDismissible,
     barrierColor: effectiveBarrier,
-    barrierLabel: barrierLabel ?? MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierLabel:
+        barrierLabel ??
+        MaterialLocalizations.of(context).modalBarrierDismissLabel,
     transitionDuration: AppMotion.modal,
     pageBuilder: (ctx, _, __) {
       final page = builder(ctx);
@@ -621,10 +632,7 @@ Widget buildAppAlertDialog({
         fontSize: 18,
         fontWeight: FontWeight.bold,
       ),
-      contentTextStyle: TextStyle(
-        color: palette.textSecondary,
-        fontSize: 13.5,
-      ),
+      contentTextStyle: TextStyle(color: palette.textSecondary, fontSize: 13.5),
       style: resolveAppLiquidGlassStyle(
         context,
         cornerRadius: 26,
@@ -706,7 +714,11 @@ Widget buildAppAlertDialog({
     ),
     icon: icon,
     title: DefaultTextStyle.merge(
-      style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
+      style: TextStyle(
+        color: palette.textPrimary,
+        fontSize: 18,
+        fontWeight: FontWeight.bold,
+      ),
       child: title,
     ),
     content: ConstrainedBox(
@@ -789,12 +801,12 @@ Widget buildAppGlassDialogContainer({
         decoration: BoxDecoration(
           color: palette.surface,
           borderRadius: BorderRadius.circular(borderRadius),
-          border: Border.all(
-            color: palette.surfaceBorder,
-          ),
+          border: Border.all(color: palette.surfaceBorder),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: palette.isDark ? 0.72 : 0.18),
+              color: Colors.black.withValues(
+                alpha: palette.isDark ? 0.72 : 0.18,
+              ),
               blurRadius: 34,
               offset: const Offset(0, 14),
             ),
@@ -822,23 +834,22 @@ Widget buildAppDialogAction({
     final tint = isDestructive
         ? Colors.redAccent.withValues(alpha: 0.65)
         : (isPrimary
-            ? AppColors.accent.withValues(alpha: 0.85)
-            : (palette.isDark
-                ? Colors.white.withValues(alpha: 0.14)
-                : Colors.black.withValues(alpha: 0.08)));
+              ? AppColors.accent.withValues(alpha: 0.85)
+              : (palette.isDark
+                    ? Colors.white.withValues(alpha: 0.14)
+                    : Colors.black.withValues(alpha: 0.08)));
     return LiquidGlassButton(
       label: label,
       icon: icon,
       height: 40,
       fontSize: 13.5,
-      foregroundColor: (isPrimary || isDestructive) ? Colors.white : palette.textPrimary,
+      foregroundColor: (isPrimary || isDestructive)
+          ? Colors.white
+          : palette.textPrimary,
       touch: const LiquidGlassTouch.flexing(
         LiquidGlassFlex(stretch: 12, lean: 0.35),
       ),
-      style: LiquidGlassButton.defaultStyle.copyWith(
-        color: tint,
-        blur: 4,
-      ),
+      style: LiquidGlassButton.defaultStyle.copyWith(color: tint, blur: 4),
       onPressed: onPressed,
     );
   }
@@ -900,7 +911,9 @@ Future<T?> showAppGlassSheet<T>({
       foregroundColor: palette.textPrimary,
       padding: padding,
       barrierColor: barrierColor,
-      touch: const LiquidGlassTouch.flexing(LiquidGlassFlex(stretch: 8, lean: 0.18)),
+      touch: const LiquidGlassTouch.flexing(
+        LiquidGlassFlex(stretch: 8, lean: 0.18),
+      ),
       style: resolveAppLiquidGlassStyle(
         context,
         cornerRadius: 28,
@@ -924,7 +937,9 @@ Future<T?> showAppGlassSheet<T>({
       builder: (ctx) {
         final ctxPalette = AppColors.of(ctx);
         return RubberyPullModal(
-          onPullDismiss: isDismissible ? () => Navigator.of(ctx).maybePop() : null,
+          onPullDismiss: isDismissible
+              ? () => Navigator.of(ctx).maybePop()
+              : null,
           child: ClipRRect(
             borderRadius: topRadius,
             child: BackdropFilter(
@@ -932,8 +947,8 @@ Future<T?> showAppGlassSheet<T>({
               child: Container(
                 decoration: BoxDecoration(
                   color: ctxPalette.isDark
-                      ? const Color(0xBD150A1B)
-                      : const Color(0xD4FDF7FC),
+                      ? const Color(0xBD1A0810)
+                      : const Color(0xD4FDF5F8),
                   borderRadius: topRadius,
                   border: Border(
                     top: BorderSide(
@@ -962,10 +977,7 @@ Future<T?> showAppGlassSheet<T>({
                       ],
                       if (header != null) header,
                       Flexible(
-                        child: Padding(
-                          padding: padding,
-                          child: builder(ctx),
-                        ),
+                        child: Padding(padding: padding, child: builder(ctx)),
                       ),
                     ],
                   ),
@@ -1014,10 +1026,7 @@ Future<T?> showAppGlassSheet<T>({
               ],
               if (header != null) header,
               Flexible(
-                child: Padding(
-                  padding: padding,
-                  child: builder(ctx),
-                ),
+                child: Padding(padding: padding, child: builder(ctx)),
               ),
             ],
           ),
@@ -1101,7 +1110,9 @@ class _BackToTopGlassButtonState extends State<BackToTopGlassButton> {
                     Icons.keyboard_arrow_up_rounded,
                     size: 26,
                     color: palette.isDark ? Colors.white : palette.textPrimary,
-                    shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                    shadows: palette.isDark
+                        ? AppColors.frostedTextShadows
+                        : null,
                   ),
                 ),
               ),

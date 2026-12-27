@@ -495,7 +495,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         child: Container(
           decoration: BoxDecoration(
             color: palette.isDark
-                ? const Color(0x9E160B1E)
+                ? const Color(0x9E1C0A12)
                 : const Color(0xB8FFFFFF),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
