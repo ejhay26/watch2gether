@@ -52,21 +52,21 @@ class AppColors {
   static const Color surfaceElevated = Color(0xFF240D17);
   static const Color surfaceBorder = Color(0xFF48172B);
 
-  // 10% Accent: Signature deep red-magenta (#6B0032) & legible rose-magenta highlights
-  static const Color accent = Color(0xFF6B0032);
-  static const Color accentMid = Color(0xFFA1124E);
-  static const Color accentBright = Color(0xFFE04A80);
-  static const Color accentDim = Color(0xFF450020);
-  static const Color accentGlow = Color(0x556B0032);
+  // 10% Accent: Signature deep magenta (#5C0029) & rich magenta highlights (less pink)
+  static const Color accent = Color(0xFF5C0029);
+  static const Color accentMid = Color(0xFF8B0844);
+  static const Color accentBright = Color(0xFFC21863);
+  static const Color accentDim = Color(0xFF3A001B);
+  static const Color accentGlow = Color(0x555C0029);
 
-  static const Color textPrimary = Color(0xFFFCF2F6);
-  static const Color textSecondary = Color(0xFFC8A2B0);
-  static const Color textMuted = Color(0xFF8E6A78);
+  static const Color textPrimary = Color(0xFFFBF3F6);
+  static const Color textSecondary = Color(0xFFC4A6B3);
+  static const Color textMuted = Color(0xFF8A6A78);
 
   static const Color ratingAmber = Color(0xFFF59E0B);
-  static const Color liveIndicator = Color(0xFFE04A80);
-  static const Color warning = Color(0xFFE04A80);
-  static const Color danger = Color(0xFFD9365E);
+  static const Color liveIndicator = Color(0xFFC21863);
+  static const Color warning = Color(0xFFC21863);
+  static const Color danger = Color(0xFFCC2854);
 
   // Subtle shadow keeping foreground icons & typography solid on bright frosted glass
   static const List<Shadow> frostedTextShadows = [
@@ -88,9 +88,9 @@ class AppColors {
     iconMuted: Color(0x99FFFFFF),
     divider: Color(0x1AFFFFFF),
     glassFill: Color(0x3D1D0A12),
-    glassBorder: Color(0x2AE04A80),
+    glassBorder: Color(0x2EC21863),
     chipFill: Color(0xCC1E0B13),
-    chipBorder: Color(0x26E04A80),
+    chipBorder: Color(0x2AC21863),
   );
 
   static const AppPalette lightPalette = AppPalette(
@@ -110,7 +110,7 @@ class AppColors {
     glassFill: Color(0x94FFFFFF),
     glassBorder: Color(0x1C1C0A12),
     chipFill: Color(0xE6FFFFFF),
-    chipBorder: Color(0x246B0032),
+    chipBorder: Color(0x245C0029),
   );
 
   /// Set by SettingsService while Liquid Glass is active: lifts secondary / muted text and icon
@@ -128,7 +128,7 @@ class AppColors {
     textMuted: Color(0xFFCFAAB9),
     accent: accent,
     accentMid: accentMid,
-    accentBright: Color(0xFFEA6495),
+    accentBright: Color(0xFFD02872),
     iconMuted: Color(0xDDFFFFFF),
     divider: Color(0x2AFFFFFF),
     glassFill: Color(0x3D180A10),

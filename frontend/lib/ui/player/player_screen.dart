@@ -287,6 +287,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   final VideoZoomController _zoomController = VideoZoomController();
   String? _zoomBadgeText;
   Timer? _zoomBadgeTimer;
+  bool _showZoomMinimap = false;
+  Timer? _zoomMinimapTimer;
   Offset? _lastPointerPosition;
   StreamResult? _currentStreamResult;
   MediaItem? _details;
@@ -1070,21 +1072,40 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _applyPlaybackSpeed(double rate) async {
     setState(() => _playbackSpeed = rate);
     await _player.setRate(rate);
+    if (_isSeries) {
+      LocalStoreService().saveSeriesPrefs(_currentMediaId, playbackSpeed: rate);
+    }
   }
 
-  void _resetPerFilmSessionState() {
-    _playbackSpeed = 1.0;
-    _player.setRate(1.0);
-    _activeOnlineSubtitle = null;
-    _uploadedSubName = null;
-    _uploadedSubContent = null;
-    _currentSubtitleTrack = 'Off';
-    _lastActiveSubtitleTrack = null;
+  void _triggerZoomMinimap() {
+    if (!_zoomController.shouldShowMinimap) {
+      if (_showZoomMinimap && mounted) setState(() => _showZoomMinimap = false);
+      return;
+    }
+    if (!_showZoomMinimap && mounted) {
+      setState(() => _showZoomMinimap = true);
+    }
+    _zoomMinimapTimer?.cancel();
+    _zoomMinimapTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _showZoomMinimap = false);
+    });
+  }
+
+  void _resetPerFilmSessionState({bool isSameSeries = false}) {
+    if (!isSameSeries) {
+      _playbackSpeed = 1.0;
+      _player.setRate(1.0);
+      _activeOnlineSubtitle = null;
+      _uploadedSubName = null;
+      _uploadedSubContent = null;
+      _currentSubtitleTrack = 'Off';
+      _lastActiveSubtitleTrack = null;
+      _userPickedAudioTrack = false;
+      _lockedNativeAudioTrackId = null;
+      _lockedNativeAudioTrackLang = null;
+      _lockedNativeAudioTrackTitle = null;
+    }
     _hasPlayedCurrentSource = false;
-    _userPickedAudioTrack = false;
-    _lockedNativeAudioTrackId = null;
-    _lockedNativeAudioTrackLang = null;
-    _lockedNativeAudioTrackTitle = null;
     _lastKnownPlaybackPosition = Duration.zero;
     _remoteSkipSegments = [];
     _nativeChapters = [];
@@ -1093,6 +1114,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _autoSkippedSegmentKeys.clear();
     _zoomController.reset();
     _zoomBadgeText = null;
+    _showZoomMinimap = false;
   }
 
   ({int season, int episode}) _parseCurrentSeasonAndEpisode() {
@@ -1923,6 +1945,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         await _openMediaPreservingSession(src.url, headers: res.headers);
         if (!mounted || loadToken != _serverLoadToken) return;
         _autoSelectLanguageAudio(srv);
+        if (_isSeries) {
+          LocalStoreService().saveSeriesPrefs(
+            _currentMediaId,
+            serverId: srv.id,
+            serverName: res.provider ?? srv.name,
+            isAutoMode: _isAutoServerMode,
+          );
+        }
 
         // Sync explicit server choice across party (even when initiated by non-host synced member)
         if (isManualSwitch && mounted) {
@@ -2715,18 +2745,58 @@ class _PlayerScreenState extends State<PlayerScreen>
         throw Exception('No streaming servers available for this episode.');
       }
 
-      final wantsDub = _currentAudioTrack.toUpperCase().contains('[DUB]');
-      Server srv = servers.first;
-      if (wantsDub) {
-        srv = servers.firstWhere(
-          (s) => s.name.toUpperCase().contains('[DUB]'),
-          orElse: () => servers.first,
-        );
-      } else {
-        srv = servers.firstWhere(
-          (s) => s.name.toUpperCase().contains('[SUB]'),
-          orElse: () => servers.first,
-        );
+      final seriesPrefs = LocalStoreService().getSeriesPrefs(_currentMediaId);
+      final effectiveAuto = seriesPrefs != null
+          ? seriesPrefs.isAutoMode
+          : _isAutoServerMode;
+      final preferredServerName =
+          (_currentServer?.name ?? seriesPrefs?.serverName ?? '')
+              .trim()
+              .toLowerCase();
+      final preferredServerId =
+          (_currentServer?.id ?? seriesPrefs?.serverId ?? '').trim();
+      final preferredSrvSuffix = preferredServerId.contains('-srv-')
+          ? preferredServerId.split('-srv-').last
+          : '';
+      final savedAudio = seriesPrefs?.audioTrack ?? _currentAudioTrack;
+      final savedSub = seriesPrefs?.subtitleTrack ?? _currentSubtitleTrack;
+      final savedSpeed = seriesPrefs?.playbackSpeed ?? _playbackSpeed;
+
+      final wantsDub = savedAudio.toUpperCase().contains('[DUB]');
+      Server? matchedSrv;
+      if (!effectiveAuto &&
+          (preferredServerName.isNotEmpty || preferredSrvSuffix.isNotEmpty)) {
+        for (final s in servers) {
+          final sName = s.name.trim().toLowerCase();
+          final sSuffix = s.id.contains('-srv-')
+              ? s.id.split('-srv-').last
+              : '';
+          if (preferredSrvSuffix.isNotEmpty && sSuffix == preferredSrvSuffix) {
+            matchedSrv = s;
+            break;
+          }
+          if (preferredServerName.isNotEmpty &&
+              (sName == preferredServerName ||
+                  sName.contains(preferredServerName) ||
+                  preferredServerName.contains(sName))) {
+            matchedSrv = s;
+            break;
+          }
+        }
+      }
+      Server srv = matchedSrv ?? servers.first;
+      if (matchedSrv == null) {
+        if (wantsDub) {
+          srv = servers.firstWhere(
+            (s) => s.name.toUpperCase().contains('[DUB]'),
+            orElse: () => servers.first,
+          );
+        } else {
+          srv = servers.firstWhere(
+            (s) => s.name.toUpperCase().contains('[SUB]'),
+            orElse: () => servers.first,
+          );
+        }
       }
 
       final streamRes = await ApiService().getSources(
@@ -2743,7 +2813,14 @@ class _PlayerScreenState extends State<PlayerScreen>
         preferredQuality,
       );
       if (mounted) {
-        _resetPerFilmSessionState();
+        _resetPerFilmSessionState(isSameSeries: true);
+        _currentServer = srv;
+        _isAutoServerMode = effectiveAuto;
+        _playbackSpeed = savedSpeed;
+        if (savedSub.isNotEmpty && savedSub != 'Off') {
+          _pendingResumeSubtitleTrack = savedSub;
+          _appliedInitialResumeSubtitle = false;
+        }
         setState(() {
           _currentTitle = widget.title;
           _currentSubtitle = ep.title.isNotEmpty
@@ -2754,7 +2831,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           _currentQuality = src.quality;
           _currentStreamResult = streamRes;
         });
-        _openMedia(src.url, headers: streamRes.headers);
+        await _openMedia(src.url, headers: streamRes.headers);
+        if (savedSpeed != 1.0) {
+          await _player.setRate(savedSpeed);
+        }
         _loadAvailableServers();
         _loadSkipTimes();
         _refreshNativeChapters();
@@ -2773,6 +2853,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _initRoomAndSync() {
     final roomService = Provider.of<RoomService>(context, listen: false);
     final localStore = Provider.of<LocalStoreService>(context, listen: false);
+
+    roomService.currentPlaybackSecondsProvider = () =>
+        _player.state.position.inMilliseconds / 1000.0;
+    roomService.onJumpToTimestampRequested = (sec) {
+      if (mounted) {
+        _seek(Duration(milliseconds: (sec * 1000).round()));
+      }
+    };
 
     if (_currentRoomCode != null &&
         _currentRoomCode!.isNotEmpty &&
@@ -2877,6 +2965,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           String? serverId,
           String? serverName,
           double? position,
+          String? episodeId,
         }) async {
           if (!mounted || !_isPartySynced) return;
           final bool isSameMediaServerSwitch = mediaId == _currentMediaId;
@@ -2894,9 +2983,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                         : 'Synced Server',
                   );
           }
+          String resolvedUrl = streamUrl;
+          Map<String, String>? headers = roomService.state?.headers;
           setState(() {
             _currentTitle = title;
-            _currentStreamUrl = streamUrl;
+            _currentStreamUrl = resolvedUrl;
             _isAutoServerMode = false;
             if (nextSrv != null) {
               _currentServer = nextSrv;
@@ -2904,61 +2995,107 @@ class _PlayerScreenState extends State<PlayerScreen>
             }
           });
           roomService.localActiveMediaId = mediaId;
-          final headers = roomService.state?.headers;
           _isApplyingRemoteMediaChange = true;
           try {
-            if (isSameMediaServerSwitch) {
-              if (position != null && position > 0) {
-                _lastKnownPlaybackPosition = Duration(
-                  milliseconds: (position * 1000).round(),
+            Future<void> openTarget(
+              String targetUrl,
+              Map<String, String>? h,
+            ) async {
+              if (isSameMediaServerSwitch) {
+                if (position != null && position > 0) {
+                  _lastKnownPlaybackPosition = Duration(
+                    milliseconds: (position * 1000).round(),
+                  );
+                }
+                await _openMediaPreservingSession(targetUrl, headers: h);
+              } else {
+                await _player.stop();
+                await _player.open(
+                  Media(
+                    targetUrl,
+                    httpHeaders: h,
+                    start: (position != null && position > 0)
+                        ? Duration(milliseconds: (position * 1000).round())
+                        : null,
+                  ),
                 );
+                await _player.play();
               }
-              await _openMediaPreservingSession(streamUrl, headers: headers);
-              if (mounted) {
-                AppToast.show(
-                  context,
-                  'Party switched source: ${serverName ?? nextSrv?.name ?? 'Synced Server'}',
-                  type: ToastType.info,
+            }
+
+            try {
+              await openTarget(resolvedUrl, headers);
+            } catch (_) {
+              // Auto re-resolve from synced serverId when host's tokenized URL fails for a peer.
+              if (serverId != null && serverId.isNotEmpty) {
+                final fresh = await ApiService().getSources(
+                  serverId,
+                  title: title,
                 );
+                if (fresh != null && fresh.sources.isNotEmpty) {
+                  final picked = pickPreferredQualitySource(
+                    fresh.sources,
+                    _settingsService?.defaultQuality ?? 'Auto',
+                  );
+                  resolvedUrl = picked.url;
+                  headers = fresh.headers;
+                  if (mounted) {
+                    setState(() {
+                      _currentStreamUrl = resolvedUrl;
+                      _currentStreamResult = fresh;
+                    });
+                  }
+                  await openTarget(resolvedUrl, headers);
+                }
               }
-            } else {
-              await _player.stop();
-              await _player.open(
-                Media(
-                  streamUrl,
-                  httpHeaders: headers,
-                  start: (position != null && position > 0)
-                      ? Duration(milliseconds: (position * 1000).round())
-                      : null,
-                ),
+            }
+            if (mounted) {
+              AppToast.show(
+                context,
+                isSameMediaServerSwitch
+                    ? 'Party switched source: ${serverName ?? nextSrv?.name ?? 'Synced Server'}'
+                    : 'Now playing with party: $title',
+                type: ToastType.info,
+                duration: const Duration(seconds: 2),
               );
-              await _player.play();
-              if (mounted) {
-                AppToast.show(
-                  context,
-                  'Now playing with party: $title',
-                  type: ToastType.info,
-                );
-              }
             }
           } finally {
             _isApplyingRemoteMediaChange = false;
           }
         };
 
-    // Continuous Sync Drift Guard: Checks every 4 seconds to correct drift > 2.5s
+    // Continuous Sync Drift Guard + live member activity heartbeat
     _syncCheckTimer?.cancel();
     _syncCheckTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted) return;
       final rs = Provider.of<RoomService>(context, listen: false);
       if (!rs.isConnected || rs.state == null) return;
+      final localPos = _player.state.position.inMilliseconds / 1000.0;
+      final curEp = _parseCurrentSeasonAndEpisode();
+      final mm = (localPos ~/ 60).toString().padLeft(2, '0');
+      final ss = (localPos.round() % 60).toString().padLeft(2, '0');
+      final statusLabel = _isBuffering
+          ? 'Buffering'
+          : (_isSeries
+                ? 'Watching Ep ${curEp.episode} • $mm:$ss'
+                : 'Watching • $mm:$ss');
+      rs.updateMyActivityStatus(statusLabel);
+
       final st = rs.state!;
-      if (st.isPlaying) {
+      if (st.isPlaying && _isPartySynced) {
         final targetPos = st.currentPosition;
-        final localPos = _player.state.position.inMilliseconds / 1000.0;
-        final drift = (localPos - targetPos).abs();
+        final delta = targetPos - localPos;
+        final drift = delta.abs();
         if (drift > 3.0) {
+          _player.setRate(_playbackSpeed);
           _player.seek(Duration(milliseconds: (targetPos * 1000).toInt()));
+        } else if (drift > 1.1) {
+          // Soft playback-rate nudge to converge smoothly without hard jump.
+          _player.setRate(
+            delta > 0 ? (_playbackSpeed * 1.04) : (_playbackSpeed * 0.96),
+          );
+        } else if ((_player.state.rate - _playbackSpeed).abs() > 0.01) {
+          _player.setRate(_playbackSpeed);
         }
       }
     });
@@ -3197,6 +3334,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _switchAudioTrack(String trackLabel) async {
     _userPickedAudioTrack = true;
     setState(() => _currentAudioTrack = trackLabel);
+    if (_isSeries) {
+      LocalStoreService().saveSeriesPrefs(
+        _currentMediaId,
+        audioTrack: trackLabel,
+      );
+    }
 
     // 1. If it's a native mpv audio stream
     if (_nativeAudioTrackMap.containsKey(trackLabel)) {
@@ -3274,6 +3417,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _switchSubtitle(String sub, {bool silent = false}) async {
     final prevSub = _currentSubtitleTrack;
     setState(() => _currentSubtitleTrack = sub);
+    if (_isSeries) {
+      LocalStoreService().saveSeriesPrefs(_currentMediaId, subtitleTrack: sub);
+    }
 
     if (sub == 'Off') {
       _activeOnlineSubtitle = null;
@@ -4258,6 +4404,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _syncCheckTimer?.cancel();
     _seekFeedbackTimer?.cancel();
     _zoomBadgeTimer?.cancel();
+    _zoomMinimapTimer?.cancel();
     _volumeService?.setVirtualLandscape(false);
     _volumeService?.attachPlayerVolumeHandler(null);
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
@@ -4325,6 +4472,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted) return;
     setState(() => _zoomBadgeText = label);
     _zoomBadgeTimer?.cancel();
+    _zoomMinimapTimer?.cancel();
     _zoomBadgeTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _zoomBadgeText = null);
     });
@@ -4424,6 +4572,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
           if (mounted) {
             setState(() {});
+            _triggerZoomMinimap();
             _showZoomBadge(
               step.label,
               haptic: step.justSnapped || step.justUnlocked,
@@ -4432,13 +4581,21 @@ class _PlayerScreenState extends State<PlayerScreen>
         }
 
         void handleZoomEnd() {
-          _zoomController.endPinch();
-          if (mounted) setState(() {});
+          final bounced = _zoomController.endPinch();
+          if (mounted) {
+            setState(() {});
+            if (bounced) {
+              _showZoomBadge('Original', haptic: true);
+            }
+          }
         }
 
         void handleZoomPanUpdate(Offset delta) {
           _zoomController.updatePan(delta, _currentViewportSize(context));
-          if (mounted) setState(() {});
+          if (mounted) {
+            setState(() {});
+            _triggerZoomMinimap();
+          }
         }
 
         final gesturesOverlay = MobileGesturesOverlay(
@@ -4447,6 +4604,9 @@ class _PlayerScreenState extends State<PlayerScreen>
           onTap: _handleBackgroundTap,
           onDoubleTapLeft: () => _handleDoubleTapSeek(true),
           onDoubleTapRight: () => _handleDoubleTapSeek(false),
+          onSwipeUpFullscreen: usesPortraitMinimizeWrapper
+              ? () => _setFullscreenAnimated(true)
+              : null,
           onVolumeSwipeStart: disableEdgeVolumeHud
               ? null
               : () =>
@@ -4749,6 +4909,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ? _togglePartySync
                             : null,
                         isChatOpen: _isChatOpen,
+                        unreadChatCount: roomService.unreadCount,
                         hasEpisodes: _isSeries,
                         isEpisodesOpen: _isEpisodesOpen,
                         streamResult: _currentStreamResult,
@@ -4892,15 +5053,22 @@ class _PlayerScreenState extends State<PlayerScreen>
                           }
                         },
                         onZoomEnd: () {
-                          _zoomController.endPinch();
-                          if (mounted) setState(() {});
+                          final bounced = _zoomController.endPinch();
+                          if (mounted) {
+                            setState(() {});
+                            if (bounced)
+                              _showZoomBadge('Original', haptic: true);
+                          }
                         },
                         onZoomPanUpdate: (delta) {
                           _zoomController.updatePan(
                             delta,
                             _currentViewportSize(context),
                           );
-                          if (mounted) setState(() {});
+                          if (mounted) {
+                            setState(() {});
+                            _triggerZoomMinimap();
+                          }
                         },
                       );
                     },
@@ -4962,6 +5130,70 @@ class _PlayerScreenState extends State<PlayerScreen>
               ),
             ),
           _buildSeekFeedbackOverlay(),
+          // Compact Zoom Preview Minimap when zoomed >= 1.75x
+          if (_showZoomMinimap && _zoomController.shouldShowMinimap)
+            Positioned(
+              left: 16,
+              bottom: (_controlsVisible ? 88 : 24),
+              child: IgnorePointer(child: _buildZoomMinimap(context)),
+            ),
+          // Fullscreen typing indicator pill when chat sidebar is closed
+          if (_isFullscreen &&
+              !_isChatOpen &&
+              roomService.typingUsernames.isNotEmpty)
+            Positioned(
+              right: 16,
+              bottom:
+                  (_controlsVisible ? 88 : 24) +
+                  (roomService.latestPopupMessage != null ? 72 : 0),
+              child: GestureDetector(
+                onTap: () => setState(() {
+                  _isChatOpen = true;
+                  _isEpisodesOpen = false;
+                  _isPlayerSettingsOpen = false;
+                  _lastFullscreenSidebar = 'chat';
+                }),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: AppColors.accentBright.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.more_horiz_rounded,
+                        color: AppColors.accentBright,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${roomService.typingUsernames.first} is typing...',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          // Persistent right-side floating chat preview popup when chat is closed
+          if (!_isChatOpen && roomService.latestPopupMessage != null)
+            Positioned(
+              right: 16,
+              bottom: _controlsVisible ? 86 : 24,
+              child: _buildFloatingChatPopup(roomService),
+            ),
           if (_settingsDrawerMounted && !_isFullscreen)
             Positioned.fill(
               child: Builder(
@@ -5279,6 +5511,163 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  Widget _buildZoomMinimap(BuildContext context) {
+    const double mapW = 104.0;
+    const double mapH = 60.0;
+    final scale = _zoomController.scale.clamp(
+      1.0,
+      VideoZoomController.maxScale,
+    );
+    final vp = _currentViewportSize(context);
+    final winW = (mapW / scale).clamp(18.0, mapW);
+    final winH = (mapH / scale).clamp(12.0, mapH);
+    final maxPanX = ((scale - 1.0) * vp.width) / 2.0;
+    final maxPanY = ((scale - 1.0) * vp.height) / 2.0;
+    final normX = maxPanX > 0
+        ? (-_zoomController.pan.dx / maxPanX).clamp(-1.0, 1.0)
+        : 0.0;
+    final normY = maxPanY > 0
+        ? (-_zoomController.pan.dy / maxPanY).clamp(-1.0, 1.0)
+        : 0.0;
+    final left = ((mapW - winW) / 2.0) + (normX * (mapW - winW) / 2.0);
+    final top = ((mapH - winH) / 2.0) + (normY * (mapH - winH) / 2.0);
+
+    return Container(
+      width: mapW,
+      height: mapH,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            width: winW,
+            height: winH,
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppColors.accentBright.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: AppColors.accentBright, width: 1.5),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 4,
+            top: 2,
+            child: Text(
+              '${scale.toStringAsFixed(1)}x',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFloatingChatPopup(RoomService roomService) {
+    final msg = roomService.latestPopupMessage!;
+    final unread = roomService.unreadCount;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          setState(() {
+            _isChatOpen = true;
+            _isEpisodesOpen = false;
+            _isPlayerSettingsOpen = false;
+            _settingsDrawerMounted = false;
+            _lastFullscreenSidebar = 'chat';
+          });
+          roomService.dismissPopup();
+        },
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 270),
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceElevated.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.accentBright.withValues(alpha: 0.55),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.5),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 13,
+                backgroundColor: AppColors.accent,
+                child: Text(
+                  msg.username.isNotEmpty ? msg.username[0].toUpperCase() : '?',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      unread > 1
+                          ? '${msg.username} (+${unread - 1})'
+                          : msg.username,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.accentBright,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      msg.isSpoiler
+                          ? 'Spoiler message • Tap to view'
+                          : msg.message,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 15,
+                  color: Colors.white60,
+                ),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                onPressed: roomService.dismissPopup,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFullscreenSidebarContent(
     RoomService roomService,
     String sidebarType,
@@ -5297,6 +5686,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     return RoomChatDrawer(
       roomService: roomService,
+      onOpenParty: _createRoomOnDemand,
       onClose: () => setState(() => _isChatOpen = false),
     );
   }
@@ -5308,7 +5698,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     bool isRoomActive,
     Widget videoSlot,
   ) {
-    final showChat = isRoomActive && _isChatOpen;
+    final showChat = _isChatOpen;
     final showEpisodes = _isEpisodesOpen;
     final showSettings = _isPlayerSettingsOpen;
     final hasSidebar =
@@ -5370,7 +5760,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     bool isRoomActive, {
     Widget? videoSlot,
   }) {
-    final showChat = isRoomActive && _isChatOpen;
+    final showChat = _isChatOpen;
     final showEpisodes = _isEpisodesOpen;
     final showSettings = _isPlayerSettingsOpen;
     final hasSidebar = showChat || showEpisodes || showSettings;

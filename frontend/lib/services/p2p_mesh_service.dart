@@ -54,8 +54,23 @@ class P2PMeshService extends ChangeNotifier {
   Function(double position, int executeAtMs)? onPlayReceived;
   Function(double position)? onPauseReceived;
   Function(double position, int executeAtMs)? onSeekReceived;
-  Function(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers, {String? serverId, String? serverName, double? position})? onMediaChanged;
+  Function(
+    String mediaId,
+    String title,
+    String streamUrl,
+    String episodeId,
+    Map<String, String>? headers, {
+    String? serverId,
+    String? serverName,
+    double? position,
+  })?
+  onMediaChanged;
   Function(ChatMessage message)? onChatReceived;
+  Function(String messageId, String emoji, String userId)?
+  onChatReactionReceived;
+  Function(String userId, String username, bool isTyping)? onTypingChanged;
+  Function(String fromId, String toId)? onHostTransferred;
+  Function(String userId, String status)? onMemberStatusChanged;
   Function(Participant user)? onUserJoined;
   Function(String userId)? onUserLeft;
 
@@ -111,7 +126,9 @@ class P2PMeshService extends ChangeNotifier {
       }
 
       _availableIps = physicalIps.isNotEmpty ? physicalIps : ['127.0.0.1'];
-      _localIpAddress = preferredIp ?? (physicalIps.isNotEmpty ? physicalIps.first : '127.0.0.1');
+      _localIpAddress =
+          preferredIp ??
+          (physicalIps.isNotEmpty ? physicalIps.first : '127.0.0.1');
       return _localIpAddress;
     } catch (_) {
       _availableIps = ['127.0.0.1'];
@@ -134,7 +151,11 @@ class P2PMeshService extends ChangeNotifier {
       final parts = ip.split('.').map(int.parse).toList();
       if (parts.length != 4) return ip;
       // 64-bit safe arithmetic in Dart
-      final val = (parts[0] * 16777216) + (parts[1] * 65536) + (parts[2] * 256) + parts[3];
+      final val =
+          (parts[0] * 16777216) +
+          (parts[1] * 65536) +
+          (parts[2] * 256) +
+          parts[3];
       return val.toRadixString(36).toUpperCase().padLeft(6, '0');
     } catch (_) {
       return ip.replaceAll('.', '').substring(0, 6).toUpperCase();
@@ -202,7 +223,9 @@ class P2PMeshService extends ChangeNotifier {
       );
 
       // Listen for incoming peer WebSocket connections
-      _localServer!.transform(WebSocketTransformer()).listen((WebSocket socket) {
+      _localServer!.transform(WebSocketTransformer()).listen((
+        WebSocket socket,
+      ) {
         _handleIncomingPeerSocket(socket);
       });
 
@@ -222,11 +245,15 @@ class P2PMeshService extends ChangeNotifier {
     socket.listen(
       (data) {
         try {
-          final msg = RoomCryptoService.decryptPayload(data.toString(), _activeRoomCode ?? '');
+          final msg = RoomCryptoService.decryptPayload(
+            data.toString(),
+            _activeRoomCode ?? '',
+          );
           final type = msg['type'] as String?;
 
           if (type == 'JOIN') {
-            final uid = msg['user_id'] ?? 'peer_${_connectedPeerSockets.length}';
+            final uid =
+                msg['user_id'] ?? 'peer_${_connectedPeerSockets.length}';
             final uname = msg['username'] ?? 'Peer';
             socketPeer = Participant(id: uid, username: uname, isHost: false);
 
@@ -257,7 +284,11 @@ class P2PMeshService extends ChangeNotifier {
               final idx = _participants.indexWhere((p) => p.id == uid);
               if (idx != -1) {
                 final old = _participants[idx];
-                _participants[idx] = Participant(id: old.id, username: newName, isHost: old.isHost);
+                _participants[idx] = Participant(
+                  id: old.id,
+                  username: newName,
+                  isHost: old.isHost,
+                );
                 _updateHostRoomState();
                 _broadcastToAllPeers({
                   'type': 'USER_RENAMED',
@@ -291,14 +322,23 @@ class P2PMeshService extends ChangeNotifier {
     );
   }
 
-  void _processMessageAsHost(Map<String, dynamic> msg, [WebSocket? senderSocket]) {
+  void _processMessageAsHost(
+    Map<String, dynamic> msg, [
+    WebSocket? senderSocket,
+  ]) {
     final type = msg['type'] as String?;
     switch (type) {
       case 'PLAY':
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
-        final execAt = (msg['execute_at_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final execAt =
+            (msg['execute_at_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: true, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: true,
+            lastUpdated: DateTime.now(),
+          );
           onRoomStateChanged?.call(_state!);
         }
         onPlayReceived?.call(pos, execAt);
@@ -307,7 +347,11 @@ class P2PMeshService extends ChangeNotifier {
       case 'PAUSE':
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: false, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: false,
+            lastUpdated: DateTime.now(),
+          );
           onRoomStateChanged?.call(_state!);
         }
         onPauseReceived?.call(pos);
@@ -315,9 +359,14 @@ class P2PMeshService extends ChangeNotifier {
 
       case 'SEEK':
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
-        final execAt = (msg['execute_at_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final execAt =
+            (msg['execute_at_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            lastUpdated: DateTime.now(),
+          );
           onRoomStateChanged?.call(_state!);
         }
         onSeekReceived?.call(pos, execAt);
@@ -362,20 +411,66 @@ class P2PMeshService extends ChangeNotifier {
         break;
 
       case 'CHAT':
-        final text = msg['message'] ?? '';
-        final uid = msg['user_id'] ?? '';
-        final uname = msg['username'] ?? 'Peer';
-        final chatItem = ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          userId: uid,
-          username: uname,
-          message: text,
-          timestamp: DateTime.now(),
-        );
+        final chatItem = ChatMessage.fromJson({
+          ...msg,
+          'id': msg['id']?.toString().isNotEmpty == true
+              ? msg['id']
+              : '${DateTime.now().toUtc().millisecondsSinceEpoch}_${msg['user_id'] ?? 'peer'}',
+          'user_id': msg['user_id'] ?? '',
+          'username': msg['username'] ?? 'Peer',
+        });
+        if (_recentChat.any((c) => c.id == chatItem.id)) return;
         _recentChat.add(chatItem);
-        if (_recentChat.length > 100) _recentChat.removeAt(0);
+        if (_recentChat.length > 150) _recentChat.removeAt(0);
         _updateHostRoomState();
         onChatReceived?.call(chatItem);
+        break;
+
+      case 'CHAT_REACTION':
+        final messageId = msg['message_id']?.toString() ?? '';
+        final emoji = msg['emoji']?.toString() ?? '';
+        final uid = msg['user_id']?.toString() ?? '';
+        if (messageId.isNotEmpty && emoji.isNotEmpty && uid.isNotEmpty) {
+          _applyReactionLocal(messageId, emoji, uid);
+          onChatReactionReceived?.call(messageId, emoji, uid);
+        }
+        break;
+
+      case 'TYPING_START':
+        final uid = msg['user_id']?.toString() ?? '';
+        final uname = msg['username']?.toString() ?? 'Someone';
+        if (uid.isNotEmpty) onTypingChanged?.call(uid, uname, true);
+        break;
+
+      case 'TYPING_STOP':
+        final uid = msg['user_id']?.toString() ?? '';
+        final uname = msg['username']?.toString() ?? 'Someone';
+        if (uid.isNotEmpty) onTypingChanged?.call(uid, uname, false);
+        break;
+
+      case 'MEMBER_STATUS':
+        final uid = msg['user_id']?.toString() ?? '';
+        final status = msg['status']?.toString() ?? '';
+        if (uid.isNotEmpty) {
+          final idx = _participants.indexWhere((p) => p.id == uid);
+          if (idx != -1) {
+            _participants[idx] = _participants[idx].copyWith(
+              activityStatus: status,
+              clearActivityStatus: status.isEmpty,
+            );
+            _updateHostRoomState();
+          }
+          onMemberStatusChanged?.call(uid, status);
+        }
+        break;
+
+      case 'TRANSFER_HOST':
+        final fromId = msg['from_id']?.toString() ?? '';
+        final toId = msg['to_id']?.toString() ?? '';
+        if (toId.isNotEmpty) {
+          _applyHostTransferLocal(toId);
+          onHostTransferred?.call(fromId, toId);
+        }
         break;
 
       case 'SYNC_REQUEST':
@@ -394,13 +489,19 @@ class P2PMeshService extends ChangeNotifier {
 
   void _sendEncryptedToSocket(WebSocket socket, Map<String, dynamic> data) {
     try {
-      final payload = RoomCryptoService.encryptPayload(data, _activeRoomCode ?? '');
+      final payload = RoomCryptoService.encryptPayload(
+        data,
+        _activeRoomCode ?? '',
+      );
       socket.add(payload);
     } catch (_) {}
   }
 
   void _broadcastToAllPeers(Map<String, dynamic> data, {WebSocket? exclude}) {
-    final payload = RoomCryptoService.encryptPayload(data, _activeRoomCode ?? '');
+    final payload = RoomCryptoService.encryptPayload(
+      data,
+      _activeRoomCode ?? '',
+    );
     for (final s in List<WebSocket>.from(_connectedPeerSockets)) {
       if (s != exclude) {
         try {
@@ -454,14 +555,24 @@ class P2PMeshService extends ChangeNotifier {
 
     // 1. Attempt Direct LAN Socket Connection with explicit Handshake verification
     final directWsUri = Uri.parse('ws://$targetIp:$targetPort');
-    final directSuccess = await _attemptDirectConnection(directWsUri, userId, username);
+    final directSuccess = await _attemptDirectConnection(
+      directWsUri,
+      userId,
+      username,
+    );
     if (directSuccess) {
       return true;
     }
 
     // 2. Dual-Layer Redundancy: Attempt Go Companion Server WebSocket route on Port 8080
-    final companionWsUri = Uri.parse('ws://$targetIp:8080/ws/room/$_activeRoomCode?userId=$userId&username=${Uri.encodeComponent(username)}');
-    final companionSuccess = await _attemptDirectConnection(companionWsUri, userId, username);
+    final companionWsUri = Uri.parse(
+      'ws://$targetIp:8080/ws/room/$_activeRoomCode?userId=$userId&username=${Uri.encodeComponent(username)}',
+    );
+    final companionSuccess = await _attemptDirectConnection(
+      companionWsUri,
+      userId,
+      username,
+    );
     if (companionSuccess) {
       return true;
     }
@@ -470,12 +581,18 @@ class P2PMeshService extends ChangeNotifier {
     return false;
   }
 
-  Future<bool> _attemptDirectConnection(Uri uri, String userId, String username) async {
+  Future<bool> _attemptDirectConnection(
+    Uri uri,
+    String userId,
+    String username,
+  ) async {
     final completer = Completer<bool>();
     Timer? timeoutTimer;
 
     try {
-      final socket = await WebSocket.connect(uri.toString()).timeout(const Duration(milliseconds: 3500));
+      final socket = await WebSocket.connect(
+        uri.toString(),
+      ).timeout(const Duration(milliseconds: 3500));
       _directClientSocket = socket;
       _mode = MeshConnectionMode.directLanClient;
 
@@ -495,7 +612,10 @@ class P2PMeshService extends ChangeNotifier {
 
       socket.listen(
         (data) {
-          final msg = RoomCryptoService.decryptPayload(data.toString(), _activeRoomCode ?? '');
+          final msg = RoomCryptoService.decryptPayload(
+            data.toString(),
+            _activeRoomCode ?? '',
+          );
           _handleClientIncomingMessage(msg);
 
           if (!completer.isCompleted) {
@@ -527,14 +647,22 @@ class P2PMeshService extends ChangeNotifier {
     }
   }
 
-  Future<bool> _connectToCompanionBackend(String code, String userId, String username) async {
+  Future<bool> _connectToCompanionBackend(
+    String code,
+    String userId,
+    String username,
+  ) async {
     final base = LocalStoreService().companionBackendUrl;
     final wsScheme = base.startsWith('https') ? 'wss' : 'ws';
     final host = base.replaceFirst(RegExp(r'^https?:\/\/'), '');
-    final uri = Uri.parse('$wsScheme://$host/ws/room/$code?userId=$userId&username=${Uri.encodeComponent(username)}');
+    final uri = Uri.parse(
+      '$wsScheme://$host/ws/room/$code?userId=$userId&username=${Uri.encodeComponent(username)}',
+    );
 
     try {
-      final socket = await WebSocket.connect(uri.toString()).timeout(const Duration(milliseconds: 3500));
+      final socket = await WebSocket.connect(
+        uri.toString(),
+      ).timeout(const Duration(milliseconds: 3500));
       _directClientSocket = socket;
       _mode = MeshConnectionMode.companionServer;
       _activeRoomCode = code;
@@ -549,7 +677,10 @@ class P2PMeshService extends ChangeNotifier {
 
       socket.listen(
         (data) {
-          final msg = RoomCryptoService.decryptPayload(data.toString(), _activeRoomCode ?? '');
+          final msg = RoomCryptoService.decryptPayload(
+            data.toString(),
+            _activeRoomCode ?? '',
+          );
           _handleClientIncomingMessage(msg);
         },
         onDone: () => disconnect(),
@@ -578,9 +709,15 @@ class P2PMeshService extends ChangeNotifier {
 
       case 'PLAY':
         final pos = (jsonMap['position'] as num?)?.toDouble() ?? 0.0;
-        final execAt = (jsonMap['execute_at_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final execAt =
+            (jsonMap['execute_at_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: true, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: true,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         onPlayReceived?.call(pos, execAt);
@@ -589,7 +726,11 @@ class P2PMeshService extends ChangeNotifier {
       case 'PAUSE':
         final pos = (jsonMap['position'] as num?)?.toDouble() ?? 0.0;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: false, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: false,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         onPauseReceived?.call(pos);
@@ -597,9 +738,14 @@ class P2PMeshService extends ChangeNotifier {
 
       case 'SEEK':
         final pos = (jsonMap['position'] as num?)?.toDouble() ?? 0.0;
-        final execAt = (jsonMap['execute_at_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final execAt =
+            (jsonMap['execute_at_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         onSeekReceived?.call(pos, execAt);
@@ -644,26 +790,86 @@ class P2PMeshService extends ChangeNotifier {
         break;
 
       case 'CHAT':
-        final user = jsonMap['user'] != null ? Participant.fromJson(jsonMap['user']) : null;
-        final msg = ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          userId: user?.id ?? jsonMap['user_id'] ?? '',
-          username: user?.username ?? jsonMap['username'] ?? 'Peer',
-          message: jsonMap['message'] ?? '',
-          timestamp: DateTime.now(),
-        );
-        if (_state != null) {
-          final updatedChat = List<ChatMessage>.from(_state!.recentChat)..add(msg);
+        final msg = ChatMessage.fromJson({
+          ...jsonMap,
+          'id': jsonMap['id']?.toString().isNotEmpty == true
+              ? jsonMap['id']
+              : '${DateTime.now().toUtc().millisecondsSinceEpoch}_${jsonMap['user_id'] ?? 'peer'}',
+          'user_id':
+              (jsonMap['user'] is Map ? jsonMap['user']['id'] : null) ??
+              jsonMap['user_id'] ??
+              '',
+          'username':
+              (jsonMap['user'] is Map ? jsonMap['user']['username'] : null) ??
+              jsonMap['username'] ??
+              'Peer',
+        });
+        if (_state != null && !_state!.recentChat.any((c) => c.id == msg.id)) {
+          final updatedChat = List<ChatMessage>.from(_state!.recentChat)
+            ..add(msg);
+          if (updatedChat.length > 150) updatedChat.removeAt(0);
           _state = _state!.copyWith(recentChat: updatedChat);
           notifyListeners();
         }
         onChatReceived?.call(msg);
         break;
 
+      case 'CHAT_REACTION':
+        final messageId = jsonMap['message_id']?.toString() ?? '';
+        final emoji = jsonMap['emoji']?.toString() ?? '';
+        final uid = jsonMap['user_id']?.toString() ?? '';
+        if (messageId.isNotEmpty && emoji.isNotEmpty && uid.isNotEmpty) {
+          _applyReactionLocal(messageId, emoji, uid);
+          onChatReactionReceived?.call(messageId, emoji, uid);
+        }
+        break;
+
+      case 'TYPING_START':
+        final uid = jsonMap['user_id']?.toString() ?? '';
+        final uname = jsonMap['username']?.toString() ?? 'Someone';
+        if (uid.isNotEmpty) onTypingChanged?.call(uid, uname, true);
+        break;
+
+      case 'TYPING_STOP':
+        final uid = jsonMap['user_id']?.toString() ?? '';
+        final uname = jsonMap['username']?.toString() ?? 'Someone';
+        if (uid.isNotEmpty) onTypingChanged?.call(uid, uname, false);
+        break;
+
+      case 'MEMBER_STATUS':
+        final uid = jsonMap['user_id']?.toString() ?? '';
+        final status = jsonMap['status']?.toString() ?? '';
+        if (uid.isNotEmpty && _state != null) {
+          final updatedParts = _state!.participants.map((p) {
+            if (p.id == uid) {
+              return p.copyWith(
+                activityStatus: status,
+                clearActivityStatus: status.isEmpty,
+              );
+            }
+            return p;
+          }).toList();
+          _state = _state!.copyWith(participants: updatedParts);
+          notifyListeners();
+          onMemberStatusChanged?.call(uid, status);
+        }
+        break;
+
+      case 'TRANSFER_HOST':
+        final fromId = jsonMap['from_id']?.toString() ?? '';
+        final toId = jsonMap['to_id']?.toString() ?? '';
+        if (toId.isNotEmpty) {
+          _applyHostTransferLocal(toId);
+          onHostTransferred?.call(fromId, toId);
+        }
+        break;
+
       case 'USER_JOINED':
         if (jsonMap['user'] != null && _state != null) {
           final joined = Participant.fromJson(jsonMap['user']);
-          final updatedParts = List<Participant>.from(_state!.participants.where((p) => p.id != joined.id))..add(joined);
+          final updatedParts = List<Participant>.from(
+            _state!.participants.where((p) => p.id != joined.id),
+          )..add(joined);
           _state = _state!.copyWith(participants: updatedParts);
           notifyListeners();
           onUserJoined?.call(joined);
@@ -673,7 +879,9 @@ class P2PMeshService extends ChangeNotifier {
       case 'USER_LEFT':
         if (jsonMap['user'] != null && _state != null) {
           final leftId = jsonMap['user']['id'];
-          final updatedParts = _state!.participants.where((p) => p.id != leftId).toList();
+          final updatedParts = _state!.participants
+              .where((p) => p.id != leftId)
+              .toList();
           _state = _state!.copyWith(participants: updatedParts);
           notifyListeners();
           onUserLeft?.call(leftId);
@@ -685,7 +893,8 @@ class P2PMeshService extends ChangeNotifier {
         final newName = jsonMap['new_name'] as String?;
         if (uid != null && newName != null && _state != null) {
           final updatedParts = _state!.participants.map((p) {
-            if (p.id == uid) return Participant(id: p.id, username: newName, isHost: p.isHost);
+            if (p.id == uid)
+              return Participant(id: p.id, username: newName, isHost: p.isHost);
             return p;
           }).toList();
           _state = _state!.copyWith(participants: updatedParts);
@@ -700,19 +909,12 @@ class P2PMeshService extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch;
     final execAt = executeAtMs ?? (now + 120);
 
-    final msg = {
-      'type': 'PLAY',
-      'position': position,
-      'execute_at_ms': execAt,
-    };
+    final msg = {'type': 'PLAY', 'position': position, 'execute_at_ms': execAt};
     _dispatchOutgoing(msg);
   }
 
   void sendPause(double position) {
-    final msg = {
-      'type': 'PAUSE',
-      'position': position,
-    };
+    final msg = {'type': 'PAUSE', 'position': position};
     _dispatchOutgoing(msg);
   }
 
@@ -720,11 +922,7 @@ class P2PMeshService extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch;
     final execAt = executeAtMs ?? (now + 120);
 
-    final msg = {
-      'type': 'SEEK',
-      'position': position,
-      'execute_at_ms': execAt,
-    };
+    final msg = {'type': 'SEEK', 'position': position, 'execute_at_ms': execAt};
     _dispatchOutgoing(msg);
   }
 
@@ -771,22 +969,141 @@ class P2PMeshService extends ChangeNotifier {
     _dispatchOutgoing(msg);
   }
 
-  void sendChat(String text, {required String userId, required String username}) {
-    final msg = {
-      'type': 'CHAT',
-      'message': text,
+  void _applyReactionLocal(String messageId, String emoji, String userId) {
+    final source = _state?.recentChat ?? _recentChat;
+    final idx = source.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final updated = List<ChatMessage>.from(source);
+    final msg = updated[idx];
+    final nextMap = <String, List<String>>{};
+    msg.reactions.forEach((k, v) => nextMap[k] = List<String>.from(v));
+    final list = nextMap.putIfAbsent(emoji, () => []);
+    if (list.contains(userId)) {
+      list.remove(userId);
+      if (list.isEmpty) nextMap.remove(emoji);
+    } else {
+      list.add(userId);
+    }
+    updated[idx] = msg.copyWith(reactions: nextMap);
+    _recentChat
+      ..clear()
+      ..addAll(updated);
+    if (_state != null) {
+      _state = _state!.copyWith(recentChat: updated);
+      notifyListeners();
+    }
+  }
+
+  void _applyHostTransferLocal(String newHostId) {
+    final myId = LocalStoreService().peerId;
+    _isHost = myId == newHostId;
+    if (_state != null) {
+      final updatedParts = _state!.participants
+          .map((p) => p.copyWith(isHost: p.id == newHostId))
+          .toList();
+      _participants
+        ..clear()
+        ..addAll(updatedParts);
+      _state = _state!.copyWith(
+        hostId: newHostId,
+        participants: updatedParts,
+        lastUpdated: DateTime.now(),
+      );
+      onRoomStateChanged?.call(_state!);
+      notifyListeners();
+    }
+  }
+
+  ChatMessage sendChat(
+    String text, {
+    required String userId,
+    required String username,
+    String? replyToId,
+    String? replyToUsername,
+    String? replyToPreview,
+    String? stickerId,
+    bool isSystem = false,
+    bool isSpoiler = false,
+  }) {
+    final nowUtc = DateTime.now().toUtc();
+    final msgId = '${nowUtc.millisecondsSinceEpoch}_$userId';
+    final chatMsg = ChatMessage(
+      id: msgId,
+      userId: userId,
+      username: username,
+      message: text,
+      timestamp: nowUtc,
+      replyToId: replyToId,
+      replyToUsername: replyToUsername,
+      replyToPreview: replyToPreview,
+      stickerId: stickerId,
+      isSystem: isSystem,
+      isSpoiler: isSpoiler,
+    );
+    if (_mode == MeshConnectionMode.directLanHost) {
+      _recentChat.add(chatMsg);
+      if (_recentChat.length > 150) _recentChat.removeAt(0);
+      _updateHostRoomState();
+    }
+    final msg = {'type': 'CHAT', ...chatMsg.toJson()};
+    _dispatchOutgoing(msg);
+    return chatMsg;
+  }
+
+  void sendReaction(String messageId, String emoji, {required String userId}) {
+    _applyReactionLocal(messageId, emoji, userId);
+    _dispatchOutgoing({
+      'type': 'CHAT_REACTION',
+      'message_id': messageId,
+      'emoji': emoji,
+      'user_id': userId,
+    });
+  }
+
+  void sendTyping({
+    required String userId,
+    required String username,
+    required bool isTyping,
+  }) {
+    _dispatchOutgoing({
+      'type': isTyping ? 'TYPING_START' : 'TYPING_STOP',
       'user_id': userId,
       'username': username,
-    };
-    _dispatchOutgoing(msg);
+    });
+  }
+
+  void sendMemberStatus({required String userId, required String status}) {
+    if (_state != null) {
+      final updatedParts = _state!.participants.map((p) {
+        if (p.id == userId) {
+          return p.copyWith(
+            activityStatus: status,
+            clearActivityStatus: status.isEmpty,
+          );
+        }
+        return p;
+      }).toList();
+      _state = _state!.copyWith(participants: updatedParts);
+      notifyListeners();
+    }
+    _dispatchOutgoing({
+      'type': 'MEMBER_STATUS',
+      'user_id': userId,
+      'status': status,
+    });
+  }
+
+  void sendTransferHost({required String fromId, required String toId}) {
+    _applyHostTransferLocal(toId);
+    _dispatchOutgoing({
+      'type': 'TRANSFER_HOST',
+      'from_id': fromId,
+      'to_id': toId,
+    });
   }
 
   void sendRename(String newName, {required String userId}) {
-    final msg = {
-      'type': 'RENAME',
-      'user_id': userId,
-      'new_name': newName,
-    };
+    final msg = {'type': 'RENAME', 'user_id': userId, 'new_name': newName};
     _dispatchOutgoing(msg);
   }
 
@@ -848,18 +1165,20 @@ class P2PMeshService extends ChangeNotifier {
       'headers': s.headers,
       'playback_position': s.playbackPosition,
       'is_playing': s.isPlaying,
-      'participants': s.participants.map((p) => {
-        'id': p.id,
-        'username': p.username,
-        'is_host': p.isHost,
-      }).toList(),
-      'recent_chat': s.recentChat.map((c) => {
-        'id': c.id,
-        'user_id': c.userId,
-        'username': c.username,
-        'message': c.message,
-        'timestamp': c.timestamp.toIso8601String(),
-      }).toList(),
+      'participants': s.participants
+          .map((p) => {'id': p.id, 'username': p.username, 'is_host': p.isHost})
+          .toList(),
+      'recent_chat': s.recentChat
+          .map(
+            (c) => {
+              'id': c.id,
+              'user_id': c.userId,
+              'username': c.username,
+              'message': c.message,
+              'timestamp': c.timestamp.toIso8601String(),
+            },
+          )
+          .toList(),
     };
   }
 }

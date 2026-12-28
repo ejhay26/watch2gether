@@ -39,6 +39,7 @@ class DesktopHUD extends StatefulWidget {
   final String? roomCode;
   final int participantCount;
   final bool isChatOpen;
+  final int unreadChatCount;
   final bool hasEpisodes;
   final bool isEpisodesOpen;
   final StreamResult? streamResult;
@@ -100,6 +101,7 @@ class DesktopHUD extends StatefulWidget {
     this.roomCode,
     this.participantCount = 1,
     required this.isChatOpen,
+    this.unreadChatCount = 0,
     this.hasEpisodes = false,
     this.isEpisodesOpen = false,
     this.isBuffering = false,
@@ -343,6 +345,53 @@ class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
       return isLeft ? Icons.replay_30_rounded : Icons.forward_30_rounded;
     }
     return isLeft ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded;
+  }
+
+  Widget _buildHudChatButton({
+    required bool isChatOpen,
+    required int unreadCount,
+    required VoidCallback onPressed,
+  }) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          icon: Icon(
+            isChatOpen
+                ? Icons.chat_bubble_rounded
+                : Icons.chat_bubble_outline_rounded,
+            color: isChatOpen ? AppColors.accentBright : Colors.white,
+            size: 20,
+          ),
+          tooltip: isChatOpen ? 'Close Chat' : 'Open Chat',
+          visualDensity: VisualDensity.compact,
+          onPressed: onPressed,
+        ),
+        if (!isChatOpen && unreadCount > 0)
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+              decoration: BoxDecoration(
+                color: AppColors.accentBright,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.black, width: 1),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                unreadCount > 9 ? '9+' : '$unreadCount',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   String _formatDuration(Duration d) {
@@ -1457,25 +1506,20 @@ class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
                                     ),
                                   ],
                                   const SizedBox(width: 6),
-                                  // Chat Button
-                                  IconButton(
-                                    icon: Icon(
-                                      isChatOpen
-                                          ? Icons.chat_bubble_rounded
-                                          : Icons.chat_bubble_outline_rounded,
-                                      color: isChatOpen
-                                          ? AppColors.accent
-                                          : Colors.white,
-                                      size: 20,
-                                    ),
-                                    tooltip: isChatOpen
-                                        ? 'Close Chat'
-                                        : 'Open Chat',
-                                    visualDensity: VisualDensity.compact,
+                                  // Chat Button with unread badge
+                                  _buildHudChatButton(
+                                    isChatOpen: isChatOpen,
+                                    unreadCount: widget.unreadChatCount,
                                     onPressed: onToggleChat,
                                   ),
                                 ] else if (isFullscreen) ...[
-                                  // Solo Mode: Button to initiate a room on demand
+                                  // Solo Mode: Always keep Chat accessible + Party button
+                                  _buildHudChatButton(
+                                    isChatOpen: isChatOpen,
+                                    unreadCount: widget.unreadChatCount,
+                                    onPressed: onToggleChat,
+                                  ),
+                                  const SizedBox(width: 4),
                                   ElevatedButton.icon(
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.accent

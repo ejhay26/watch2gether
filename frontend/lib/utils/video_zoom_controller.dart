@@ -21,7 +21,9 @@ class VideoZoomStepResult {
 /// intentional breakout pull past [breakoutDelta] to continue past a lock.
 class VideoZoomController {
   static const double minScale = 1.0;
+  static const double rubberBandMinScale = 0.90;
   static const double maxScale = 3.0;
+  static const double minimapThreshold = 1.75;
   static const double snapTolerance = 0.08;
   static const double breakoutDelta = 0.16;
 
@@ -34,21 +36,33 @@ class VideoZoomController {
   double get scale => _scale;
   Offset get pan => _pan;
   bool get isZoomed => _scale > 1.015;
+  bool get shouldShowMinimap => _scale >= minimapThreshold;
   bool get isPanLockedAt15x => _scale > 1.405 && _scale < 1.595;
   double? get activeLockedSnap => _lockedSnap;
 
   /// Computes the scale needed to fill [viewportSize] without black bars for [videoAspect].
-  static double computeFitScale(Size viewportSize, {double videoAspect = 16 / 9}) {
-    if (viewportSize.width <= 0 || viewportSize.height <= 0 || videoAspect <= 0) {
+  static double computeFitScale(
+    Size viewportSize, {
+    double videoAspect = 16 / 9,
+  }) {
+    if (viewportSize.width <= 0 ||
+        viewportSize.height <= 0 ||
+        videoAspect <= 0) {
       return 1.0;
     }
     final viewportAspect = viewportSize.width / viewportSize.height;
-    final ratio = math.max(viewportAspect / videoAspect, videoAspect / viewportAspect);
+    final ratio = math.max(
+      viewportAspect / videoAspect,
+      videoAspect / viewportAspect,
+    );
     return ratio.clamp(minScale, maxScale);
   }
 
   /// Returns ordered snap stops applicable to [viewportSize].
-  static List<double> snapStopsFor(Size viewportSize, {double videoAspect = 16 / 9}) {
+  static List<double> snapStopsFor(
+    Size viewportSize, {
+    double videoAspect = 16 / 9,
+  }) {
     final stops = <double>[1.0, 1.5];
     final fit = computeFitScale(viewportSize, videoAspect: videoAspect);
     if (fit > 1.06 && fit < 2.85 && (fit - 1.5).abs() > 0.07) {
@@ -59,7 +73,11 @@ class VideoZoomController {
   }
 
   /// Human-readable label for a zoom scale ratio.
-  static String labelFor(double s, Size viewportSize, {double videoAspect = 16 / 9}) {
+  static String labelFor(
+    double s,
+    Size viewportSize, {
+    double videoAspect = 16 / 9,
+  }) {
     if ((s - 1.0).abs() <= 0.03) return 'Original';
     final fit = computeFitScale(viewportSize, videoAspect: videoAspect);
     if (fit > 1.06 && (s - fit).abs() <= 0.035) {
@@ -77,10 +95,30 @@ class VideoZoomController {
     required Size viewportSize,
     double videoAspect = 16 / 9,
   }) {
-    final raw = (_gestureStartScale * gestureScale).clamp(minScale, maxScale);
+    final rawUnclamped = _gestureStartScale * gestureScale;
+    // Allow tactile rubber-band overscroll down to 0.90x while pinching out; springs back to 1.0x on release.
+    final raw = rawUnclamped < minScale
+        ? (minScale - ((minScale - rawUnclamped) * 0.35)).clamp(
+            rubberBandMinScale,
+            minScale,
+          )
+        : rawUnclamped.clamp(minScale, maxScale);
     final stops = snapStopsFor(viewportSize, videoAspect: videoAspect);
 
-    if (_justBrokenSnap != null && (raw - _justBrokenSnap!).abs() >= breakoutDelta) {
+    if (raw < minScale) {
+      _lockedSnap = null;
+      _scale = raw;
+      _pan = Offset.zero;
+      return VideoZoomStepResult(
+        scale: _scale,
+        justSnapped: false,
+        justUnlocked: false,
+        label: 'Original',
+      );
+    }
+
+    if (_justBrokenSnap != null &&
+        (raw - _justBrokenSnap!).abs() >= breakoutDelta) {
       _justBrokenSnap = null;
     }
 
@@ -111,7 +149,8 @@ class VideoZoomController {
         continue;
       }
       if ((raw - stop).abs() <= snapTolerance) {
-        final changedLock = _lockedSnap == null || (_lockedSnap! - stop).abs() > 0.01;
+        final changedLock =
+            _lockedSnap == null || (_lockedSnap! - stop).abs() > 0.01;
         _lockedSnap = stop;
         _scale = stop;
         if (stop <= 1.01) {
@@ -138,13 +177,16 @@ class VideoZoomController {
     );
   }
 
-  void endPinch() {
+  /// Returns whether the gesture bounced back from rubber-band underscroll (< 1.0x).
+  bool endPinch() {
     _justBrokenSnap = null;
+    final bouncedFromMin = _scale < minScale - 0.002;
     if (_scale < 1.02) {
       _scale = 1.0;
       _pan = Offset.zero;
       _lockedSnap = 1.0;
     }
+    return bouncedFromMin;
   }
 
   /// Discrete step zoom for desktop wheel or button adjustments, still honoring snap stops.
@@ -158,7 +200,8 @@ class VideoZoomController {
     final stops = snapStopsFor(viewportSize, videoAspect: videoAspect);
     for (final stop in stops) {
       if (prevLock != null && (stop - prevLock).abs() < 0.02) continue;
-      final crossed = (delta > 0 && _scale < stop && raw >= stop - 0.04) ||
+      final crossed =
+          (delta > 0 && _scale < stop && raw >= stop - 0.04) ||
           (delta < 0 && _scale > stop && raw <= stop + 0.04) ||
           (raw - stop).abs() <= 0.04;
       if (crossed) {
@@ -201,16 +244,16 @@ class VideoZoomController {
   }
 
   void _clampPan(Size viewportSize) {
-    if (!isZoomed || isPanLockedAt15x || viewportSize.width <= 0 || viewportSize.height <= 0) {
+    if (!isZoomed ||
+        isPanLockedAt15x ||
+        viewportSize.width <= 0 ||
+        viewportSize.height <= 0) {
       _pan = Offset.zero;
       return;
     }
     final maxX = ((_scale - 1.0) * viewportSize.width) / 2.0;
     final maxY = ((_scale - 1.0) * viewportSize.height) / 2.0;
-    _pan = Offset(
-      _pan.dx.clamp(-maxX, maxX),
-      _pan.dy.clamp(-maxY, maxY),
-    );
+    _pan = Offset(_pan.dx.clamp(-maxX, maxX), _pan.dy.clamp(-maxY, maxY));
   }
 
   void reset() {

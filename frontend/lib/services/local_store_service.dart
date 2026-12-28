@@ -77,6 +77,45 @@ class PersistentGroup {
   };
 }
 
+class SeriesPlaybackPrefs {
+  final String? serverId;
+  final String? serverName;
+  final bool isAutoMode;
+  final String? audioTrack;
+  final String? subtitleTrack;
+  final double playbackSpeed;
+
+  const SeriesPlaybackPrefs({
+    this.serverId,
+    this.serverName,
+    this.isAutoMode = true,
+    this.audioTrack,
+    this.subtitleTrack,
+    this.playbackSpeed = 1.0,
+  });
+
+  factory SeriesPlaybackPrefs.fromJson(Map<String, dynamic> json) {
+    return SeriesPlaybackPrefs(
+      serverId: json['server_id']?.toString(),
+      serverName: json['server_name']?.toString(),
+      isAutoMode: json['is_auto_mode'] as bool? ?? true,
+      audioTrack: json['audio_track']?.toString(),
+      subtitleTrack: json['subtitle_track']?.toString(),
+      playbackSpeed: ((json['playback_speed'] as num?)?.toDouble() ?? 1.0)
+          .clamp(0.25, 4.0),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    if (serverId != null) 'server_id': serverId,
+    if (serverName != null) 'server_name': serverName,
+    'is_auto_mode': isAutoMode,
+    if (audioTrack != null) 'audio_track': audioTrack,
+    if (subtitleTrack != null) 'subtitle_track': subtitleTrack,
+    'playback_speed': playbackSpeed,
+  };
+}
+
 class LocalStoreService extends ChangeNotifier {
   static final LocalStoreService _instance = LocalStoreService._internal();
   factory LocalStoreService() => _instance;
@@ -91,6 +130,7 @@ class LocalStoreService extends ChangeNotifier {
   static const String _keyGroups = 'wt_persistent_groups_v2';
   static const String _keyBackendUrl = 'wt_companion_backend_url';
   static const String _keyDirectMeshPort = 'wt_mesh_direct_port';
+  static const String _keySeriesPrefs = 'wt_series_playback_prefs_v1';
 
   String _peerId = '';
   String _username = '';
@@ -102,6 +142,7 @@ class LocalStoreService extends ChangeNotifier {
   List<WatchHistoryItem> _history = [];
   List<MediaItem> _favorites = [];
   List<PersistentGroup> _groups = [];
+  final Map<String, SeriesPlaybackPrefs> _seriesPrefs = {};
   bool _isInitialized = false;
 
   String get peerId => _peerId;
@@ -214,6 +255,22 @@ class LocalStoreService extends ChangeNotifier {
               .toList();
         } catch (_) {
           _groups = [];
+        }
+      }
+
+      // 6. Load Per-Series Playback Preferences
+      final rawSeriesPrefs = prefs.getString(_keySeriesPrefs);
+      if (rawSeriesPrefs != null && rawSeriesPrefs.isNotEmpty) {
+        try {
+          final map = jsonDecode(rawSeriesPrefs) as Map<String, dynamic>;
+          _seriesPrefs.clear();
+          map.forEach((k, v) {
+            if (v is Map<String, dynamic>) {
+              _seriesPrefs[k] = SeriesPlaybackPrefs.fromJson(v);
+            }
+          });
+        } catch (_) {
+          _seriesPrefs.clear();
         }
       }
 
@@ -512,6 +569,45 @@ class LocalStoreService extends ChangeNotifier {
     _groups.removeWhere((g) => g.groupId == groupId);
     await _persistGroups();
     notifyListeners();
+  }
+
+  // --- Per-Series Playback Preferences (source, audio, subtitles, speed) ---
+  SeriesPlaybackPrefs? getSeriesPrefs(String mediaId) {
+    final key = mediaId.trim();
+    if (key.isEmpty) return null;
+    return _seriesPrefs[key];
+  }
+
+  Future<void> saveSeriesPrefs(
+    String mediaId, {
+    String? serverId,
+    String? serverName,
+    bool? isAutoMode,
+    String? audioTrack,
+    String? subtitleTrack,
+    double? playbackSpeed,
+  }) async {
+    final key = mediaId.trim();
+    if (key.isEmpty) return;
+    final prev = _seriesPrefs[key];
+    _seriesPrefs[key] = SeriesPlaybackPrefs(
+      serverId: serverId ?? prev?.serverId,
+      serverName: serverName ?? prev?.serverName,
+      isAutoMode: isAutoMode ?? prev?.isAutoMode ?? true,
+      audioTrack: audioTrack == '' ? null : (audioTrack ?? prev?.audioTrack),
+      subtitleTrack: subtitleTrack == ''
+          ? null
+          : (subtitleTrack ?? prev?.subtitleTrack),
+      playbackSpeed: (playbackSpeed ?? prev?.playbackSpeed ?? 1.0).clamp(
+        0.25,
+        4.0,
+      ),
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = _seriesPrefs.map((k, v) => MapEntry(k, v.toJson()));
+      await prefs.setString(_keySeriesPrefs, jsonEncode(encoded));
+    } catch (_) {}
   }
 
   Future<void> _persistGroups() async {

@@ -38,8 +38,23 @@ class OnlineRoomService extends ChangeNotifier {
   Function(double position, int executeAtMs)? onPlayReceived;
   Function(double position)? onPauseReceived;
   Function(double position, int executeAtMs)? onSeekReceived;
-  Function(String mediaId, String title, String streamUrl, String episodeId, Map<String, String>? headers, {String? serverId, String? serverName, double? position})? onMediaChanged;
+  Function(
+    String mediaId,
+    String title,
+    String streamUrl,
+    String episodeId,
+    Map<String, String>? headers, {
+    String? serverId,
+    String? serverName,
+    double? position,
+  })?
+  onMediaChanged;
   Function(ChatMessage message)? onChatReceived;
+  Function(String messageId, String emoji, String userId)?
+  onChatReactionReceived;
+  Function(String userId, String username, bool isTyping)? onTypingChanged;
+  Function(String fromId, String toId)? onHostTransferred;
+  Function(String userId, String status)? onMemberStatusChanged;
   Function(Participant user)? onUserJoined;
   Function(String userId)? onUserLeft;
 
@@ -59,9 +74,24 @@ class OnlineRoomService extends ChangeNotifier {
 
   static String generateRoomCode() {
     const prefixes = [
-      'SKY', 'STAR', 'NOVA', 'LION', 'MOON', 'COSMO',
-      'MARS', 'ECHO', 'WAVE', 'APEX', 'ZEN', 'SOLAR',
-      'NEO', 'ORBIT', 'NEXUS', 'PULSE', 'TITAN', 'CYBER'
+      'SKY',
+      'STAR',
+      'NOVA',
+      'LION',
+      'MOON',
+      'COSMO',
+      'MARS',
+      'ECHO',
+      'WAVE',
+      'APEX',
+      'ZEN',
+      'SOLAR',
+      'NEO',
+      'ORBIT',
+      'NEXUS',
+      'PULSE',
+      'TITAN',
+      'CYBER',
     ];
     final rnd = Random.secure();
     final prefix = prefixes[rnd.nextInt(prefixes.length)];
@@ -89,7 +119,14 @@ class OnlineRoomService extends ChangeNotifier {
     _status = OnlineConnectionStatus.connecting;
     notifyListeners();
 
-    final hostParticipant = Participant(id: userId, username: username, isHost: true);
+    final hostParticipant = Participant(
+      id: userId,
+      username: username,
+      isHost: true,
+      appVersion: kAppSyncVersion,
+      syncProtocolVersion: kSyncProtocolVersion,
+      joinedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
+    );
     _participants.clear();
     _participants.add(hostParticipant);
     _recentChat.clear();
@@ -106,12 +143,16 @@ class OnlineRoomService extends ChangeNotifier {
       lastUpdated: DateTime.now(),
       participants: List.from(_participants),
       recentChat: List.from(_recentChat),
+      hostAppVersion: kAppSyncVersion,
+      syncProtocolVersion: kSyncProtocolVersion,
     );
 
     final cleanTopic = 'w2g_${cleanCode(_activeRoomCode!)}';
 
     try {
-      final ws = await WebSocket.connect(_defaultWssUrl).timeout(const Duration(seconds: 8));
+      final ws = await WebSocket.connect(
+        _defaultWssUrl,
+      ).timeout(const Duration(seconds: 8));
       _socket = ws;
 
       _socketListen(ws, cleanTopic);
@@ -156,7 +197,9 @@ class OnlineRoomService extends ChangeNotifier {
     final completer = Completer<bool>();
 
     try {
-      final ws = await WebSocket.connect(_defaultWssUrl).timeout(const Duration(seconds: 8));
+      final ws = await WebSocket.connect(
+        _defaultWssUrl,
+      ).timeout(const Duration(seconds: 8));
       _socket = ws;
 
       // Handle handshake timeout
@@ -166,11 +209,15 @@ class OnlineRoomService extends ChangeNotifier {
         }
       });
 
-      _socketListen(ws, cleanTopic, onJoinedRoomState: () {
-        if (!completer.isCompleted) {
-          completer.complete(true);
-        }
-      });
+      _socketListen(
+        ws,
+        cleanTopic,
+        onJoinedRoomState: () {
+          if (!completer.isCompleted) {
+            completer.complete(true);
+          }
+        },
+      );
 
       // Join Phoenix Channel
       _sendPhxJoin(ws, cleanTopic);
@@ -184,6 +231,9 @@ class OnlineRoomService extends ChangeNotifier {
           'id': userId,
           'username': username,
           'is_host': false,
+          'app_version': kAppSyncVersion,
+          'sync_protocol_version': kSyncProtocolVersion,
+          'joined_at_ms': DateTime.now().toUtc().millisecondsSinceEpoch,
         },
       });
 
@@ -205,7 +255,11 @@ class OnlineRoomService extends ChangeNotifier {
 
   // --- 4. WebSocket Event Handling & Decryption ---
 
-  void _socketListen(WebSocket ws, String cleanTopic, {VoidCallback? onJoinedRoomState}) {
+  void _socketListen(
+    WebSocket ws,
+    String cleanTopic, {
+    VoidCallback? onJoinedRoomState,
+  }) {
     ws.listen(
       (data) {
         try {
@@ -222,7 +276,10 @@ class OnlineRoomService extends ChangeNotifier {
 
               final encryptedData = innerPayload['data'] as String?;
               if (encryptedData != null && _activeRoomCode != null) {
-                final decrypted = RoomCryptoService.decryptPayload(encryptedData, _activeRoomCode!);
+                final decrypted = RoomCryptoService.decryptPayload(
+                  encryptedData,
+                  _activeRoomCode!,
+                );
                 _handleDecryptedEvent(decrypted, onJoinedRoomState);
               }
             }
@@ -242,7 +299,10 @@ class OnlineRoomService extends ChangeNotifier {
     );
   }
 
-  void _handleDecryptedEvent(Map<String, dynamic> msg, VoidCallback? onJoinedRoomState) {
+  void _handleDecryptedEvent(
+    Map<String, dynamic> msg,
+    VoidCallback? onJoinedRoomState,
+  ) {
     final type = msg['type'] as String?;
     if (type == null) return;
 
@@ -282,9 +342,15 @@ class OnlineRoomService extends ChangeNotifier {
 
       case 'PLAY':
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
-        final execAt = (msg['execute_at_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final execAt =
+            (msg['execute_at_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: true, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: true,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         onPlayReceived?.call(pos, execAt);
@@ -293,7 +359,11 @@ class OnlineRoomService extends ChangeNotifier {
       case 'PAUSE':
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: false, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: false,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         onPauseReceived?.call(pos);
@@ -301,9 +371,14 @@ class OnlineRoomService extends ChangeNotifier {
 
       case 'SEEK':
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
-        final execAt = (msg['execute_at_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final execAt =
+            (msg['execute_at_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         onSeekReceived?.call(pos, execAt);
@@ -313,7 +388,11 @@ class OnlineRoomService extends ChangeNotifier {
         final pos = (msg['position'] as num?)?.toDouble() ?? 0.0;
         final isPlaying = msg['is_playing'] as bool? ?? true;
         if (_state != null) {
-          _state = _state!.copyWith(playbackPosition: pos, isPlaying: isPlaying, lastUpdated: DateTime.now());
+          _state = _state!.copyWith(
+            playbackPosition: pos,
+            isPlaying: isPlaying,
+            lastUpdated: DateTime.now(),
+          );
           notifyListeners();
         }
         break;
@@ -357,21 +436,82 @@ class OnlineRoomService extends ChangeNotifier {
         break;
 
       case 'CHAT':
-        final user = msg['user'] != null ? Participant.fromJson(msg['user']) : null;
-        final chatMsg = ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          userId: user?.id ?? msg['user_id'] ?? '',
-          username: user?.username ?? msg['username'] ?? 'Peer',
-          message: msg['message'] ?? '',
-          timestamp: DateTime.now(),
-        );
+        final chatMsg = ChatMessage.fromJson({
+          ...msg,
+          'id': msg['id']?.toString().isNotEmpty == true
+              ? msg['id']
+              : '${DateTime.now().toUtc().millisecondsSinceEpoch}_${msg['user_id'] ?? 'peer'}',
+          'user_id':
+              (msg['user'] is Map ? msg['user']['id'] : null) ??
+              msg['user_id'] ??
+              '',
+          'username':
+              (msg['user'] is Map ? msg['user']['username'] : null) ??
+              msg['username'] ??
+              'Peer',
+        });
+        if (_recentChat.any((c) => c.id == chatMsg.id)) break;
         _recentChat.add(chatMsg);
-        if (_recentChat.length > 100) _recentChat.removeAt(0);
+        if (_recentChat.length > 150) _recentChat.removeAt(0);
         if (_state != null) {
           _state = _state!.copyWith(recentChat: List.from(_recentChat));
           notifyListeners();
         }
         onChatReceived?.call(chatMsg);
+        break;
+
+      case 'CHAT_REACTION':
+        final messageId = msg['message_id']?.toString() ?? '';
+        final emoji = msg['emoji']?.toString() ?? '';
+        final uid = msg['user_id']?.toString() ?? '';
+        if (messageId.isNotEmpty && emoji.isNotEmpty && uid.isNotEmpty) {
+          _applyReactionLocal(messageId, emoji, uid);
+          onChatReactionReceived?.call(messageId, emoji, uid);
+        }
+        break;
+
+      case 'TYPING_START':
+        final uid = msg['user_id']?.toString() ?? '';
+        final uname = msg['username']?.toString() ?? 'Someone';
+        if (uid.isNotEmpty) {
+          onTypingChanged?.call(uid, uname, true);
+        }
+        break;
+
+      case 'TYPING_STOP':
+        final uid = msg['user_id']?.toString() ?? '';
+        final uname = msg['username']?.toString() ?? 'Someone';
+        if (uid.isNotEmpty) {
+          onTypingChanged?.call(uid, uname, false);
+        }
+        break;
+
+      case 'MEMBER_STATUS':
+        final uid = msg['user_id']?.toString() ?? '';
+        final status = msg['status']?.toString() ?? '';
+        if (uid.isNotEmpty) {
+          final idx = _participants.indexWhere((p) => p.id == uid);
+          if (idx != -1) {
+            _participants[idx] = _participants[idx].copyWith(
+              activityStatus: status,
+              clearActivityStatus: status.isEmpty,
+            );
+            if (_state != null) {
+              _state = _state!.copyWith(participants: List.from(_participants));
+              notifyListeners();
+            }
+          }
+          onMemberStatusChanged?.call(uid, status);
+        }
+        break;
+
+      case 'TRANSFER_HOST':
+        final fromId = msg['from_id']?.toString() ?? '';
+        final toId = msg['to_id']?.toString() ?? '';
+        if (toId.isNotEmpty) {
+          _applyHostTransferLocal(toId);
+          onHostTransferred?.call(fromId, toId);
+        }
         break;
 
       case 'USER_JOINED':
@@ -390,8 +530,17 @@ class OnlineRoomService extends ChangeNotifier {
       case 'USER_LEFT':
         final leftId = msg['user_id'] as String?;
         if (leftId != null) {
+          final leftWasHost = _participants.any(
+            (p) => p.id == leftId && p.isHost,
+          );
           _participants.removeWhere((p) => p.id == leftId);
-          if (_state != null) {
+          if (leftWasHost && _participants.isNotEmpty) {
+            // Auto-promote the longest-connected remaining participant.
+            _participants.sort((a, b) => a.joinedAtMs.compareTo(b.joinedAtMs));
+            final nextHost = _participants.first;
+            _applyHostTransferLocal(nextHost.id);
+            onHostTransferred?.call(leftId, nextHost.id);
+          } else if (_state != null) {
             _state = _state!.copyWith(participants: List.from(_participants));
             notifyListeners();
           }
@@ -405,8 +554,7 @@ class OnlineRoomService extends ChangeNotifier {
         if (uid != null && newName != null && newName.isNotEmpty) {
           final idx = _participants.indexWhere((p) => p.id == uid);
           if (idx != -1) {
-            final old = _participants[idx];
-            _participants[idx] = Participant(id: old.id, username: newName, isHost: old.isHost);
+            _participants[idx] = _participants[idx].copyWith(username: newName);
             if (_state != null) {
               _state = _state!.copyWith(participants: List.from(_participants));
               notifyListeners();
@@ -424,7 +572,11 @@ class OnlineRoomService extends ChangeNotifier {
     final execAt = executeAtMs ?? (now + 120);
 
     if (_state != null) {
-      _state = _state!.copyWith(playbackPosition: position, isPlaying: true, lastUpdated: DateTime.now());
+      _state = _state!.copyWith(
+        playbackPosition: position,
+        isPlaying: true,
+        lastUpdated: DateTime.now(),
+      );
       notifyListeners();
     }
 
@@ -437,14 +589,15 @@ class OnlineRoomService extends ChangeNotifier {
 
   void sendPause(double position) {
     if (_state != null) {
-      _state = _state!.copyWith(playbackPosition: position, isPlaying: false, lastUpdated: DateTime.now());
+      _state = _state!.copyWith(
+        playbackPosition: position,
+        isPlaying: false,
+        lastUpdated: DateTime.now(),
+      );
       notifyListeners();
     }
 
-    _broadcastEncrypted({
-      'type': 'PAUSE',
-      'position': position,
-    });
+    _broadcastEncrypted({'type': 'PAUSE', 'position': position});
   }
 
   void sendSeek(double position, {int? executeAtMs}) {
@@ -452,7 +605,10 @@ class OnlineRoomService extends ChangeNotifier {
     final execAt = executeAtMs ?? (now + 120);
 
     if (_state != null) {
-      _state = _state!.copyWith(playbackPosition: position, lastUpdated: DateTime.now());
+      _state = _state!.copyWith(
+        playbackPosition: position,
+        lastUpdated: DateTime.now(),
+      );
       notifyListeners();
     }
 
@@ -505,26 +661,134 @@ class OnlineRoomService extends ChangeNotifier {
     });
   }
 
-  void sendChat(String text, {required String userId, required String username}) {
+  void _applyReactionLocal(String messageId, String emoji, String userId) {
+    final idx = _recentChat.indexWhere((m) => m.id == messageId);
+    if (idx == -1) return;
+    final msg = _recentChat[idx];
+    final nextMap = <String, List<String>>{};
+    msg.reactions.forEach((k, v) => nextMap[k] = List<String>.from(v));
+    final list = nextMap.putIfAbsent(emoji, () => []);
+    if (list.contains(userId)) {
+      list.remove(userId);
+      if (list.isEmpty) nextMap.remove(emoji);
+    } else {
+      list.add(userId);
+    }
+    _recentChat[idx] = msg.copyWith(reactions: nextMap);
+    if (_state != null) {
+      _state = _state!.copyWith(recentChat: List.from(_recentChat));
+      notifyListeners();
+    }
+  }
+
+  void _applyHostTransferLocal(String newHostId) {
+    _isHost = _currentUserId != null && _currentUserId == newHostId;
+    for (var i = 0; i < _participants.length; i++) {
+      _participants[i] = _participants[i].copyWith(
+        isHost: _participants[i].id == newHostId,
+      );
+    }
+    if (_isHost) {
+      _startHostPeriodicSync();
+    } else {
+      _hostSyncTimer?.cancel();
+      _hostSyncTimer = null;
+    }
+    if (_state != null) {
+      _state = _state!.copyWith(
+        hostId: newHostId,
+        participants: List.from(_participants),
+        lastUpdated: DateTime.now(),
+      );
+      onRoomStateChanged?.call(_state!);
+      notifyListeners();
+    }
+  }
+
+  ChatMessage sendChat(
+    String text, {
+    required String userId,
+    required String username,
+    String? replyToId,
+    String? replyToUsername,
+    String? replyToPreview,
+    String? stickerId,
+    bool isSystem = false,
+    bool isSpoiler = false,
+  }) {
+    final nowUtc = DateTime.now().toUtc();
+    final msgId = '${nowUtc.millisecondsSinceEpoch}_$userId';
     final chatMsg = ChatMessage(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: msgId,
       userId: userId,
       username: username,
       message: text,
-      timestamp: DateTime.now(),
+      timestamp: nowUtc,
+      replyToId: replyToId,
+      replyToUsername: replyToUsername,
+      replyToPreview: replyToPreview,
+      stickerId: stickerId,
+      isSystem: isSystem,
+      isSpoiler: isSpoiler,
     );
     _recentChat.add(chatMsg);
-    if (_recentChat.length > 100) _recentChat.removeAt(0);
+    if (_recentChat.length > 150) _recentChat.removeAt(0);
     if (_state != null) {
       _state = _state!.copyWith(recentChat: List.from(_recentChat));
       notifyListeners();
     }
 
+    _broadcastEncrypted({'type': 'CHAT', ...chatMsg.toJson()});
+    return chatMsg;
+  }
+
+  void sendReaction(String messageId, String emoji, {required String userId}) {
+    _applyReactionLocal(messageId, emoji, userId);
     _broadcastEncrypted({
-      'type': 'CHAT',
-      'message': text,
+      'type': 'CHAT_REACTION',
+      'message_id': messageId,
+      'emoji': emoji,
+      'user_id': userId,
+    });
+  }
+
+  void sendTyping({
+    required String userId,
+    required String username,
+    required bool isTyping,
+  }) {
+    _broadcastEncrypted({
+      'type': isTyping ? 'TYPING_START' : 'TYPING_STOP',
       'user_id': userId,
       'username': username,
+    });
+  }
+
+  void sendMemberStatus({required String userId, required String status}) {
+    final idx = _participants.indexWhere((p) => p.id == userId);
+    if (idx != -1) {
+      _participants[idx] = _participants[idx].copyWith(
+        activityStatus: status,
+        clearActivityStatus: status.isEmpty,
+      );
+      if (_state != null) {
+        _state = _state!.copyWith(participants: List.from(_participants));
+        notifyListeners();
+      }
+    }
+    _broadcastEncrypted({
+      'type': 'MEMBER_STATUS',
+      'user_id': userId,
+      'status': status,
+    });
+  }
+
+  void sendTransferHost({required String fromId, required String toId}) {
+    _applyHostTransferLocal(toId);
+    _broadcastEncrypted({
+      'type': 'TRANSFER_HOST',
+      'from_id': fromId,
+      'to_id': toId,
     });
   }
 
@@ -565,7 +829,10 @@ class OnlineRoomService extends ChangeNotifier {
     if (_socket == null || _activeRoomCode == null) return;
     try {
       final cleanTopic = 'w2g_${cleanCode(_activeRoomCode!)}';
-      final encryptedJson = RoomCryptoService.encryptPayload(data, _activeRoomCode!);
+      final encryptedJson = RoomCryptoService.encryptPayload(
+        data,
+        _activeRoomCode!,
+      );
       final msg = jsonEncode({
         'topic': 'realtime:$cleanTopic',
         'event': 'broadcast',
@@ -575,7 +842,7 @@ class OnlineRoomService extends ChangeNotifier {
           'payload': {
             'sender_id': _currentUserId ?? 'anon',
             'data': encryptedJson,
-          }
+          },
         },
         'ref': (_ref++).toString(),
       });
@@ -592,8 +859,10 @@ class OnlineRoomService extends ChangeNotifier {
       'payload': {
         'config': {
           'broadcast': {'self': false, 'ack': false},
-          'presence': {'key': _currentUserId ?? 'peer_${Random().nextInt(9999)}'}
-        }
+          'presence': {
+            'key': _currentUserId ?? 'peer_${Random().nextInt(9999)}',
+          },
+        },
       },
       'ref': (_ref++).toString(),
     });
@@ -659,6 +928,9 @@ class OnlineRoomService extends ChangeNotifier {
       'last_updated': s.lastUpdated.toIso8601String(),
       'participants': s.participants.map((p) => p.toJson()).toList(),
       'recent_chat': s.recentChat.map((c) => c.toJson()).toList(),
+      'host_app_version': s.hostAppVersion ?? kAppSyncVersion,
+      'sync_protocol_version': s.syncProtocolVersion,
+      'buffer_wait_enabled': s.bufferWaitEnabled,
     };
   }
 
@@ -670,10 +942,7 @@ class OnlineRoomService extends ChangeNotifier {
 
     if (_activeRoomCode != null && _currentUserId != null) {
       try {
-        _broadcastEncrypted({
-          'type': 'USER_LEFT',
-          'user_id': _currentUserId,
-        });
+        _broadcastEncrypted({'type': 'USER_LEFT', 'user_id': _currentUserId});
       } catch (_) {}
     }
 

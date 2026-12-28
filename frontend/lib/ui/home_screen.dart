@@ -33,6 +33,7 @@ import 'auth/auth_modal.dart';
 import 'auth/profile_dialog.dart';
 import 'media/media_overview_modal.dart';
 import 'player/player_screen.dart';
+import 'player/room_chat_drawer.dart';
 import 'splash/splash_loading_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -149,6 +150,11 @@ class _HomeScreenState extends State<HomeScreen> {
     "2000s",
   ];
 
+  // Sticky top Watch Party invitation state (replaces lingering bottom SnackBar)
+  Map<String, dynamic>? _pendingPartyInvite;
+  int _partyInviteCountdown = 0;
+  Timer? _partyInviteTimer;
+
   List<MediaItem> get _filteredItems {
     return _items.where((it) {
       // 1. Genre filter (skip substring check when backend filtered results are loaded)
@@ -204,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> {
             headers, {
             String? serverId,
             String? serverName,
+            String? hostName,
           }) {
             if (!mounted) return;
             _showPartyPromptBanner(
@@ -214,6 +221,7 @@ class _HomeScreenState extends State<HomeScreen> {
               headers,
               serverId: serverId,
               serverName: serverName,
+              hostName: hostName,
             );
           };
       _runAfterIntro(_handleStartupPrompts);
@@ -251,13 +259,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     };
     SplashLoadingScreen.introCompleted.addListener(listener);
-    Future.delayed(const Duration(milliseconds: 2400), () {
-      if (!executed) {
-        executed = true;
-        SplashLoadingScreen.introCompleted.removeListener(listener);
-        if (mounted) action();
-      }
-    });
   }
 
   void _handleStartupPrompts() {
@@ -577,6 +578,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _partyInviteTimer?.cancel();
     _scrollController.dispose();
     _searchFocusNode.dispose();
     _keyboardFocusNode.dispose();
@@ -709,87 +711,253 @@ class _HomeScreenState extends State<HomeScreen> {
     Map<String, String>? headers, {
     String? serverId,
     String? serverName,
+    String? hostName,
   }) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 15),
-        backgroundColor: const Color(0xFF1E2235),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.accent, width: 1.5),
-        ),
-        content: Row(
-          children: [
-            const Icon(
-              Icons.movie_filter_rounded,
-              color: AppColors.accent,
-              size: 22,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "Party Started Watching!",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+    _partyInviteTimer?.cancel();
+    setState(() {
+      _pendingPartyInvite = {
+        'mediaId': mediaId,
+        'title': title,
+        'streamUrl': streamUrl,
+        'episodeId': episodeId,
+        'headers': headers,
+        'serverId': serverId,
+        'serverName': serverName,
+        'hostName': (hostName != null && hostName.trim().isNotEmpty)
+            ? hostName.trim()
+            : 'Party',
+      };
+      _partyInviteCountdown = 12;
+    });
+    _partyInviteTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted || _pendingPartyInvite == null) {
+        t.cancel();
+        return;
+      }
+      if (_partyInviteCountdown <= 1) {
+        t.cancel();
+        setState(() {
+          _pendingPartyInvite = null;
+          _partyInviteCountdown = 0;
+        });
+        AppToast.show(
+          context,
+          'Tap the Groups indicator anytime to join',
+          type: ToastType.info,
+          duration: const Duration(seconds: 3),
+        );
+      } else {
+        setState(() => _partyInviteCountdown--);
+      }
+    });
+  }
+
+  void _dismissPartyInvite({bool showHint = true}) {
+    _partyInviteTimer?.cancel();
+    if (_pendingPartyInvite != null && mounted) {
+      setState(() {
+        _pendingPartyInvite = null;
+        _partyInviteCountdown = 0;
+      });
+      if (showHint) {
+        AppToast.show(
+          context,
+          'Tap the Groups indicator anytime to join',
+          type: ToastType.info,
+          duration: const Duration(seconds: 3),
+        );
+      }
+    }
+  }
+
+  void _acceptPartyInvite() {
+    final inv = _pendingPartyInvite;
+    if (inv == null) return;
+    _dismissPartyInvite(showHint: false);
+    final rs = Provider.of<RoomService>(context, listen: false);
+    final serverId = inv['serverId'] as String?;
+    final serverName = inv['serverName'] as String?;
+    final effectiveSrvId = (serverId != null && serverId.isNotEmpty)
+        ? serverId
+        : (rs.state?.serverId ?? '');
+    final effectiveSrvName = (serverName != null && serverName.isNotEmpty)
+        ? serverName
+        : (rs.state?.serverName ?? 'Synced Server');
+    final syncedSrv = effectiveSrvId.isNotEmpty
+        ? Server(id: effectiveSrvId, name: effectiveSrvName)
+        : null;
+    final streamUrl = inv['streamUrl'] as String? ?? '';
+    final headers = inv['headers'] as Map<String, String>?;
+    final streamRes = StreamResult(
+      sources: [StreamSource(url: streamUrl, quality: "1080p", isM3U8: true)],
+      subtitles: [],
+      headers: headers ?? {},
+      provider: effectiveSrvName,
+    );
+    Navigator.of(context).push(
+      PlayerScreen.createRoute(
+        title: inv['title'] as String? ?? 'Party Stream',
+        streamUrl: streamUrl,
+        mediaId: inv['mediaId'] as String? ?? '',
+        episodeId: inv['episodeId'] as String? ?? '',
+        initialRoomCode: rs.currentRoomId,
+        streamResult: streamRes,
+        selectedServer: syncedSrv,
+      ),
+    );
+  }
+
+  Widget _buildStickyPartyInviteCard(double topPad) {
+    final inv = _pendingPartyInvite;
+    if (inv == null) return const SizedBox.shrink();
+    return Positioned(
+      top: topPad + kToolbarHeight + 6,
+      left: 14,
+      right: 14,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: const Duration(milliseconds: 260),
+            curve: AppMotion.easeOut,
+            builder: (context, t, child) => Opacity(
+              opacity: t,
+              child: Transform.translate(
+                offset: Offset(0, (1.0 - t) * -14),
+                child: child,
               ),
             ),
-          ],
-        ),
-        action: SnackBarAction(
-          label: "JOIN STREAM",
-          textColor: AppColors.accent,
-          onPressed: () {
-            final rs = Provider.of<RoomService>(context, listen: false);
-            final effectiveSrvId = (serverId != null && serverId.isNotEmpty)
-                ? serverId
-                : (rs.state?.serverId ?? '');
-            final effectiveSrvName =
-                (serverName != null && serverName.isNotEmpty)
-                ? serverName
-                : (rs.state?.serverName ?? 'Synced Server');
-            final syncedSrv = effectiveSrvId.isNotEmpty
-                ? Server(id: effectiveSrvId, name: effectiveSrvName)
-                : null;
-            final streamRes = StreamResult(
-              sources: [
-                StreamSource(url: streamUrl, quality: "1080p", isM3U8: true),
-              ],
-              subtitles: [],
-              headers: headers ?? {},
-              provider: effectiveSrvName,
-            );
-            Navigator.of(context).push(
-              PlayerScreen.createRoute(
-                title: title,
-                streamUrl: streamUrl,
-                mediaId: mediaId,
-                episodeId: episodeId,
-                initialRoomCode: rs.currentRoomId,
-                streamResult: streamRes,
-                selectedServer: syncedSrv,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: AppColors.accentBright.withValues(alpha: 0.55),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.accent.withValues(alpha: 0.35),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.movie_filter_rounded,
+                              color: AppColors.accentBright,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${inv['hostName']} started watching',
+                                  style: const TextStyle(
+                                    color: AppColors.accentBright,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  inv['title'] as String? ?? 'Movie',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${_partyInviteCountdown}s',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => _dismissPartyInvite(),
+                            child: const Text(
+                              'Cancel',
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.accent,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 17,
+                            ),
+                            label: const Text(
+                              'Join',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            onPressed: _acceptPartyInvite,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
@@ -1808,294 +1976,390 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     } else if (mounted) {
-      AppToast.show(context, "Joined party $code", type: ToastType.success);
+      AppToast.show(
+        context,
+        "Joined party $code",
+        type: ToastType.success,
+        duration: const Duration(seconds: 2),
+      );
     }
   }
 
-  void _showActivePartySheet(BuildContext context, RoomService roomService) {
+  void _showActivePartySheet(
+    BuildContext context,
+    RoomService roomService, {
+    bool openChat = false,
+  }) {
     final code = roomService.currentRoomId ?? "";
-    final parts = roomService.state?.participants ?? [];
+    int activeTab = openChat ? 1 : 0; // 0 = Members, 1 = Chat
 
     showAppGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       grabber: true,
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-      builder: (ctx) {
-        final palette = AppColors.of(ctx);
-        final cardFill = (palette.isDark ? Colors.black : Colors.white)
-            .withValues(alpha: 0.25);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+      builder: (ctx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final liveRs = Provider.of<RoomService>(sheetCtx);
+          final parts = liveRs.state?.participants ?? [];
+          final palette = AppColors.of(sheetCtx);
+          final cardFill = (palette.isDark ? Colors.black : Colors.white)
+              .withValues(alpha: 0.25);
+          return SizedBox(
+            height:
+                MediaQuery.of(sheetCtx).size.height *
+                (activeTab == 1 ? 0.68 : 0.56),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Icon(
-                      Icons.groups_rounded,
-                      color: AppColors.accentBright,
-                      size: 24,
-                    ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    Row(
                       children: [
-                        Text(
-                          "Party Session",
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 17,
-                          ),
+                        const Icon(
+                          Icons.groups_rounded,
+                          color: AppColors.accentBright,
+                          size: 22,
                         ),
-                        Text(
-                          "Party Code: $code",
-                          style: const TextStyle(
-                            color: AppColors.accentBright,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            letterSpacing: 1.5,
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Party $code",
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15.5,
+                              ),
+                            ),
+                            Text(
+                              "${parts.length} online",
+                              style: const TextStyle(
+                                color: AppColors.accentBright,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: Icon(
+                            Icons.copy_rounded,
+                            color: palette.iconMuted,
+                            size: 19,
                           ),
+                          tooltip: "Copy Party Code",
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: code));
+                            AppToast.show(
+                              context,
+                              "Party code copied",
+                              type: ToastType.success,
+                              duration: const Duration(seconds: 2),
+                            );
+                          },
                         ),
                       ],
                     ),
                   ],
                 ),
-                IconButton(
-                  icon: Icon(
-                    Icons.copy_rounded,
-                    color: palette.iconMuted,
-                    size: 20,
+                const SizedBox(height: 10),
+                // Members | Chat Segmented Switcher
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: palette.glassBorder),
                   ),
-                  tooltip: "Copy Party Code",
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: code));
-                    AppToast.show(
-                      context,
-                      "Party Code $code copied to clipboard!",
-                      type: ToastType.success,
-                    );
-                  },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setSheetState(() => activeTab = 0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              color: activeTab == 0
+                                  ? AppColors.accent
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Members (${parts.length})',
+                              style: TextStyle(
+                                color: activeTab == 0
+                                    ? Colors.white
+                                    : palette.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setSheetState(() => activeTab = 1),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 7),
+                            decoration: BoxDecoration(
+                              color: activeTab == 1
+                                  ? AppColors.accent
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            alignment: Alignment.center,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'Chat',
+                                  style: TextStyle(
+                                    color: activeTab == 1
+                                        ? Colors.white
+                                        : palette.textSecondary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (liveRs.unreadCount > 0 &&
+                                    activeTab != 1) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.accentBright,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${liveRs.unreadCount}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: activeTab == 1
+                      ? RoomChatDrawer(
+                          roomService: liveRs,
+                          embeddedInSheet: true,
+                          onClose: () => Navigator.of(sheetCtx).pop(),
+                        )
+                      : ListView(
+                          children: [
+                            if (liveRs.state != null &&
+                                liveRs.state!.streamUrl.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: cardFill,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.accent.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.movie_filter_rounded,
+                                      color: AppColors.accentBright,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        liveRs.state!.title.isNotEmpty
+                                            ? liveRs.state!.title
+                                            : 'Film',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ),
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.accent,
+                                        foregroundColor: Colors.white,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.play_arrow_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'Rejoin',
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                                      onPressed: () {
+                                        Navigator.of(sheetCtx).pop();
+                                        _joinActivePartyStream(liveRs.state!);
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            for (final p in parts)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cardFill,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: palette.glassBorder,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 13,
+                                      backgroundColor: p.isHost
+                                          ? AppColors.accent
+                                          : palette.surfaceBorder,
+                                      child: Text(
+                                        p.username.isNotEmpty
+                                            ? p.username[0].toUpperCase()
+                                            : 'U',
+                                        style: TextStyle(
+                                          color: p.isHost
+                                              ? Colors.white
+                                              : palette.textPrimary,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            p.username,
+                                            style: TextStyle(
+                                              color: palette.textPrimary,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          if (p.activityStatus != null &&
+                                              p.activityStatus!.isNotEmpty)
+                                            Text(
+                                              p.activityStatus!,
+                                              style: TextStyle(
+                                                color: palette.textSecondary,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (p.isHost)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.accent.withValues(
+                                            alpha: 0.3,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'HOST',
+                                          style: TextStyle(
+                                            color: AppColors.accentBright,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.exit_to_app_rounded, size: 17),
+                    label: const Text(
+                      "Leave Party",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: () {
+                      liveRs.leaveParty();
+                      Navigator.of(sheetCtx).pop();
+                      AppToast.show(
+                        context,
+                        "Left watch party",
+                        type: ToastType.info,
+                        duration: const Duration(seconds: 2),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
-            Divider(color: palette.divider, height: 24),
-            if (roomService.state != null &&
-                roomService.state!.streamUrl.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cardFill,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.accent.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppColors.accent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.movie_filter_rounded,
-                        color: AppColors.accentBright,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  color: Colors.greenAccent,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Text(
-                                "CURRENTLY STREAMING",
-                                style: TextStyle(
-                                  color: AppColors.accentBright,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.0,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            roomService.state!.title.isNotEmpty
-                                ? roomService.state!.title
-                                : "Film",
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                      ),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                      label: const Text(
-                        "Rejoin",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        _joinActivePartyStream(roomService.state!);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-            Text(
-              "Members Online (${parts.length})",
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 12.5,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: parts.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (context, i) {
-                  final p = parts[i];
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cardFill,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: palette.glassBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 12,
-                          backgroundColor: p.isHost
-                              ? AppColors.accent
-                              : palette.surfaceBorder,
-                          child: Text(
-                            p.username.isNotEmpty
-                                ? p.username[0].toUpperCase()
-                                : "U",
-                            style: TextStyle(
-                              color: p.isHost
-                                  ? Colors.white
-                                  : palette.textPrimary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            p.username,
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                        if (p.isHost)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.accent.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Text(
-                              "HOST",
-                              style: TextStyle(
-                                color: AppColors.accentBright,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.redAccent,
-                  side: const BorderSide(color: Colors.redAccent),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                icon: const Icon(Icons.exit_to_app_rounded, size: 18),
-                label: const Text(
-                  "Leave Party",
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                onPressed: () {
-                  roomService.leaveParty();
-                  Navigator.of(ctx).pop();
-                  AppToast.show(
-                    context,
-                    "Left watch party",
-                    type: ToastType.info,
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -2360,6 +2624,29 @@ class _HomeScreenState extends State<HomeScreen> {
                   fontSize: 12,
                 ),
               ),
+              if (roomService.unreadCount > 0) ...[
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.accentBright,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    roomService.unreadCount > 9
+                        ? '9+'
+                        : '${roomService.unreadCount}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 4),
               Icon(
                 Icons.keyboard_arrow_down_rounded,
@@ -2795,6 +3082,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
     final playbackService = Provider.of<PlaybackService>(context);
+    final roomService = Provider.of<RoomService>(context);
     final palette = AppColors.of(context);
     final mq = MediaQuery.of(context);
     final screenWidth = mq.size.width;
@@ -3131,6 +3419,105 @@ class _HomeScreenState extends State<HomeScreen> {
                   context,
                   isMobile,
                   isPinned: true,
+                ),
+              ),
+
+            if (_pendingPartyInvite != null)
+              _buildStickyPartyInviteCard(topPad),
+
+            if (roomService.isInParty && roomService.latestPopupMessage != null)
+              Positioned(
+                right: 14,
+                top:
+                    topPad +
+                    kToolbarHeight +
+                    (_pendingPartyInvite != null ? 108.0 : 8.0),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      roomService.dismissPopup();
+                      _showActivePartySheet(
+                        context,
+                        roomService,
+                        openChat: true,
+                      );
+                    },
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceElevated.withValues(
+                          alpha: 0.94,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.accentBright.withValues(alpha: 0.55),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            blurRadius: 14,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.chat_bubble_rounded,
+                            color: AppColors.accentBright,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  roomService.latestPopupMessage!.username,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.accentBright,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  roomService.latestPopupMessage!.isSpoiler
+                                      ? 'Spoiler • Tap to open'
+                                      : roomService.latestPopupMessage!.message,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: Colors.white60,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 24,
+                              minHeight: 24,
+                            ),
+                            onPressed: roomService.dismissPopup,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
 

@@ -20,6 +20,7 @@ class MobileGesturesOverlay extends StatefulWidget {
   final VoidCallback? onMinimizeDragStart;
   final ValueChanged<double>? onMinimizeDragUpdate;
   final ValueChanged<double>? onMinimizeDragEnd;
+  final VoidCallback? onSwipeUpFullscreen;
 
   const MobileGesturesOverlay({
     super.key,
@@ -40,6 +41,7 @@ class MobileGesturesOverlay extends StatefulWidget {
     this.onMinimizeDragStart,
     this.onMinimizeDragUpdate,
     this.onMinimizeDragEnd,
+    this.onSwipeUpFullscreen,
   });
 
   @override
@@ -56,6 +58,8 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
   bool _isPinchZoom = false;
   bool _isZoomPan = false;
   bool _isMinimizeDrag = false;
+  bool _canSwipeUpFullscreen = false;
+  double _verticalDragAccum = 0.0;
 
   @override
   void dispose() {
@@ -105,12 +109,22 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
     final bool hasVolumeSwipe = widget.onVolumeSwipeUpdate != null;
     final bool hasZoom = widget.onZoomUpdate != null;
     final bool hasMinimize = widget.onMinimizeDragUpdate != null;
-    final bool hasScaleOrDrag = hasVolumeSwipe || hasZoom || hasMinimize || widget.isZoomed;
+    final bool hasSwipeUpFs = widget.onSwipeUpFullscreen != null;
+    final bool hasScaleOrDrag =
+        hasVolumeSwipe ||
+        hasZoom ||
+        hasMinimize ||
+        hasSwipeUpFs ||
+        widget.isZoomed;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final screenWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 360.0;
-        final screenHeight = constraints.maxHeight > 0 ? constraints.maxHeight : 260.0;
+        final screenWidth = constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : 360.0;
+        final screenHeight = constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : 260.0;
 
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
@@ -131,18 +145,30 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
                   _isZoomPan = false;
                   _isRightVolumeDrag = false;
                   _isMinimizeDrag = false;
+                  _canSwipeUpFullscreen = false;
+                  _verticalDragAccum = 0.0;
 
                   if (hasZoom && details.pointerCount >= 2) {
                     _isPinchZoom = true;
                     widget.onZoomStart?.call();
-                  } else if (widget.isZoomed && widget.onZoomPanUpdate != null) {
+                  } else if (widget.isZoomed &&
+                      widget.onZoomPanUpdate != null) {
                     _isZoomPan = true;
-                  } else if (hasVolumeSwipe && details.localFocalPoint.dx >= screenWidth * 0.72) {
+                  } else if (hasVolumeSwipe &&
+                      details.localFocalPoint.dx >= screenWidth * 0.72) {
                     _isRightVolumeDrag = true;
                     widget.onVolumeSwipeStart?.call();
-                  } else if (hasMinimize) {
-                    _isMinimizeDrag = true;
-                    widget.onMinimizeDragStart?.call();
+                  } else if (hasMinimize || hasSwipeUpFs) {
+                    if (hasMinimize) {
+                      _isMinimizeDrag = true;
+                      widget.onMinimizeDragStart?.call();
+                    }
+                    // Protect right-edge volume zone AND bottom seekbar strip.
+                    if (hasSwipeUpFs &&
+                        details.localFocalPoint.dx < screenWidth * 0.72 &&
+                        details.localFocalPoint.dy < screenHeight - 54.0) {
+                      _canSwipeUpFullscreen = true;
+                    }
                   }
                 }
               : null,
@@ -179,8 +205,13 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
                     );
                     return;
                   }
-                  if (_isMinimizeDrag) {
-                    widget.onMinimizeDragUpdate?.call(details.focalPointDelta.dy);
+                  if (_isMinimizeDrag || _canSwipeUpFullscreen) {
+                    _verticalDragAccum += details.focalPointDelta.dy;
+                    if (_isMinimizeDrag) {
+                      widget.onMinimizeDragUpdate?.call(
+                        details.focalPointDelta.dy,
+                      );
+                    }
                   }
                 }
               : null,
@@ -194,10 +225,19 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
                     _isRightVolumeDrag = false;
                     widget.onVolumeSwipeEnd?.call();
                   }
-                  if (_isMinimizeDrag) {
+                  final vy = details.velocity.pixelsPerSecond.dy;
+                  if (_canSwipeUpFullscreen &&
+                      (_verticalDragAccum <= -48.0 || vy <= -450.0)) {
+                    _canSwipeUpFullscreen = false;
                     _isMinimizeDrag = false;
-                    widget.onMinimizeDragEnd?.call(details.velocity.pixelsPerSecond.dy);
+                    _verticalDragAccum = 0.0;
+                    widget.onSwipeUpFullscreen?.call();
+                  } else if (_isMinimizeDrag) {
+                    _isMinimizeDrag = false;
+                    widget.onMinimizeDragEnd?.call(vy);
                   }
+                  _canSwipeUpFullscreen = false;
+                  _verticalDragAccum = 0.0;
                   _isZoomPan = false;
                 }
               : null,
@@ -205,18 +245,31 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
             fit: StackFit.expand,
             children: [
               widget.child,
-              if (widget.showBuiltinIndicator && _showIndicator && _indicatorText != null)
+              if (widget.showBuiltinIndicator &&
+                  _showIndicator &&
+                  _indicatorText != null)
                 Positioned.fill(
                   child: IgnorePointer(
                     child: Align(
-                      alignment: _isLeft ? const Alignment(-0.64, 0.0) : const Alignment(0.64, 0.0),
+                      alignment: _isLeft
+                          ? const Alignment(-0.64, 0.0)
+                          : const Alignment(0.64, 0.0),
                       child: Container(
-                        key: Key(_isLeft ? 'seek_indicator_left' : 'seek_indicator_right'),
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                        key: Key(
+                          _isLeft
+                              ? 'seek_indicator_left'
+                              : 'seek_indicator_right',
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 11,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.74),
                           borderRadius: BorderRadius.circular(24),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.16),
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
