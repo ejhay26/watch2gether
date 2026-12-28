@@ -80,8 +80,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   void initState() {
     super.initState();
+    LocalStoreService().addListener(_onLocalStoreChanged);
     _loadHistory();
     _loadDownloadsDir();
+  }
+
+  @override
+  void dispose() {
+    LocalStoreService().removeListener(_onLocalStoreChanged);
+    super.dispose();
+  }
+
+  void _onLocalStoreChanged() {
+    if (!mounted) return;
+    final live = LocalStoreService().history;
+    setState(() {
+      _items = List<WatchHistoryItem>.from(live);
+      _isLoading = false;
+      _error = null;
+    });
   }
 
   Future<void> _loadDownloadsDir() async {
@@ -218,10 +235,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
           SnackBar(
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.only(bottom: 84, left: 16, right: 16),
-            backgroundColor: const Color(0xFF1E2235),
+            backgroundColor: AppColors.surfaceElevated,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: Color(0xFF334155)),
+              side: const BorderSide(color: AppColors.surfaceBorder),
             ),
             content: Text('Removed "${item.title}" from history'),
             duration: const Duration(seconds: 2),

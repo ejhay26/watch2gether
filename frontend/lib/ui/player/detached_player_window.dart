@@ -26,11 +26,13 @@ class DetachedPlayerApp extends StatefulWidget {
   State<DetachedPlayerApp> createState() => _DetachedPlayerAppState();
 }
 
-class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListener {
+class _DetachedPlayerAppState extends State<DetachedPlayerApp>
+    with WindowListener {
   late final Player _player;
   late final VideoController _controller;
   Timer? _pollTimer;
   Duration _position = Duration.zero;
+  Duration _buffered = Duration.zero;
   Duration _duration = Duration.zero;
   bool _isPlaying = true;
   bool _isMuted = false;
@@ -60,9 +62,17 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
     _player.stream.position.listen((p) {
       if (mounted) setState(() => _position = p);
     });
+    _player.stream.buffer.listen((b) {
+      if (mounted &&
+          (b - _buffered).abs() >= const Duration(milliseconds: 400)) {
+        setState(() => _buffered = b);
+      }
+    });
     _player.stream.duration.listen((d) async {
       if (mounted) setState(() => _duration = d);
-      if (!_appliedInitialSeek && d > Duration.zero && widget.payload.positionMs > 0) {
+      if (!_appliedInitialSeek &&
+          d > Duration.zero &&
+          widget.payload.positionMs > 0) {
         _appliedInitialSeek = true;
         await _player.seek(Duration(milliseconds: widget.payload.positionMs));
       }
@@ -72,19 +82,22 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
     });
 
     _openStream();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _pollMainCommand());
+    _pollTimer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => _pollMainCommand(),
+    );
   }
 
   Future<void> _openStream() async {
     if (_player.platform is NativePlayer) {
       try {
         final np = _player.platform as NativePlayer;
-        await np.setProperty(
-          'demuxer-lavf-o',
-          'allowed_extensions=ALL',
-        );
+        await np.setProperty('demuxer-lavf-o', 'allowed_extensions=ALL');
         await np.setProperty('volume-max', '${AudioDsp.maxVolumeBoostPercent}');
-        await np.setProperty('hwdec', widget.payload.hardwareAccel ? 'auto-safe' : 'no');
+        await np.setProperty(
+          'hwdec',
+          widget.payload.hardwareAccel ? 'auto-safe' : 'no',
+        );
         if (AudioDsp.supportsFullLavfiAudioFilters &&
             widget.payload.audioFilter.isNotEmpty) {
           await np.setProperty('af', widget.payload.audioFilter);
@@ -93,18 +106,18 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
     }
     String openTarget = widget.payload.streamUrl;
     final trimmed = openTarget.trim();
-    final isLocal = trimmed.startsWith('file://') ||
+    final isLocal =
+        trimmed.startsWith('file://') ||
         trimmed.startsWith('/') ||
         RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed) ||
         (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'));
     if (isLocal && trimmed.toLowerCase().endsWith('.m3u8')) {
-      openTarget = await LocalOfflineMediaServer.instance.registerPlaylistFile(trimmed);
+      openTarget = await LocalOfflineMediaServer.instance.registerPlaylistFile(
+        trimmed,
+      );
     }
     await _player.open(
-      Media(
-        openTarget,
-        httpHeaders: isLocal ? null : widget.payload.headers,
-      ),
+      Media(openTarget, httpHeaders: isLocal ? null : widget.payload.headers),
       play: widget.payload.isPlaying,
     );
     await _player.setVolume(
@@ -114,8 +127,11 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
       ),
     );
     await _player.setRate(widget.payload.speed.clamp(0.5, 2.0));
-    if (widget.payload.subtitleUrl != null && widget.payload.subtitleUrl!.isNotEmpty) {
-      await _player.setSubtitleTrack(SubtitleTrack.uri(widget.payload.subtitleUrl!));
+    if (widget.payload.subtitleUrl != null &&
+        widget.payload.subtitleUrl!.isNotEmpty) {
+      await _player.setSubtitleTrack(
+        SubtitleTrack.uri(widget.payload.subtitleUrl!),
+      );
     }
   }
 
@@ -218,6 +234,9 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
     final progress = _duration.inMilliseconds > 0
         ? (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
+    final bufferedProgress = _duration.inMilliseconds > 0
+        ? (_buffered.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
 
     return MaterialApp(
       title: '${widget.payload.title} • Floating',
@@ -283,22 +302,36 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                                 ),
                                 IconButton(
                                   icon: Icon(
-                                    _alwaysOnTop ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                                    color: _alwaysOnTop ? AppColors.accentBright : Colors.white70,
+                                    _alwaysOnTop
+                                        ? Icons.push_pin_rounded
+                                        : Icons.push_pin_outlined,
+                                    color: _alwaysOnTop
+                                        ? AppColors.accentBright
+                                        : Colors.white70,
                                     size: 16,
                                   ),
-                                  tooltip: _alwaysOnTop ? 'Disable Always on Top' : 'Enable Always on Top',
+                                  tooltip: _alwaysOnTop
+                                      ? 'Disable Always on Top'
+                                      : 'Enable Always on Top',
                                   visualDensity: VisualDensity.compact,
                                   onPressed: _toggleAlwaysOnTop,
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.open_in_full_rounded, color: Colors.white, size: 17),
+                                  icon: const Icon(
+                                    Icons.open_in_full_rounded,
+                                    color: Colors.white,
+                                    size: 17,
+                                  ),
                                   tooltip: 'Return to Main Window',
                                   visualDensity: VisualDensity.compact,
                                   onPressed: _reattachToMain,
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    color: Colors.white70,
+                                    size: 18,
+                                  ),
                                   tooltip: 'Close Floating Player',
                                   visualDensity: VisualDensity.compact,
                                   onPressed: _closeWindowOnly,
@@ -311,10 +344,19 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 22),
+                                icon: const Icon(
+                                  Icons.replay_10_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
                                 onPressed: () {
-                                  final target = _position - const Duration(seconds: 10);
-                                  _player.seek(target < Duration.zero ? Duration.zero : target);
+                                  final target =
+                                      _position - const Duration(seconds: 10);
+                                  _player.seek(
+                                    target < Duration.zero
+                                        ? Duration.zero
+                                        : target,
+                                  );
                                 },
                               ),
                               const SizedBox(width: 8),
@@ -324,16 +366,27 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                                 foregroundColor: Colors.white,
                                 onPressed: () => _player.playOrPause(),
                                 child: Icon(
-                                  _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                  _isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
                                 ),
                               ),
                               const SizedBox(width: 8),
                               IconButton(
-                                icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 22),
+                                icon: const Icon(
+                                  Icons.forward_10_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
                                 onPressed: () {
-                                  final target = _position + const Duration(seconds: 10);
-                                  final maxDur = _duration > Duration.zero ? _duration : target;
-                                  _player.seek(target > maxDur ? maxDur : target);
+                                  final target =
+                                      _position + const Duration(seconds: 10);
+                                  final maxDur = _duration > Duration.zero
+                                      ? _duration
+                                      : target;
+                                  _player.seek(
+                                    target > maxDur ? maxDur : target,
+                                  );
                                 },
                               ),
                             ],
@@ -345,7 +398,9 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                               children: [
                                 IconButton(
                                   icon: Icon(
-                                    _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                                    _isMuted
+                                        ? Icons.volume_off_rounded
+                                        : Icons.volume_up_rounded,
                                     color: Colors.white,
                                     size: 16,
                                   ),
@@ -359,8 +414,13 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                                   child: SliderTheme(
                                     data: SliderTheme.of(context).copyWith(
                                       trackHeight: 3,
-                                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 5,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                            overlayRadius: 10,
+                                          ),
                                     ),
                                     child: Slider(
                                       value: progress,
@@ -368,8 +428,14 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                                       inactiveColor: Colors.white24,
                                       onChanged: _duration.inMilliseconds > 0
                                           ? (v) => _player.seek(
-                                                Duration(milliseconds: (v * _duration.inMilliseconds).round()),
-                                              )
+                                              Duration(
+                                                milliseconds:
+                                                    (v *
+                                                            _duration
+                                                                .inMilliseconds)
+                                                        .round(),
+                                              ),
+                                            )
                                           : null,
                                     ),
                                   ),
@@ -378,6 +444,56 @@ class _DetachedPlayerAppState extends State<DetachedPlayerApp> with WindowListen
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Persistent flush bottom seekbar line when hover controls are hidden
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                left: 0,
+                right: 0,
+                bottom: _hovering ? -4.0 : 0.0,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: (!_hovering && _duration > Duration.zero)
+                        ? 1.0
+                        : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: SizedBox(
+                      height: 2.5,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final maxW = constraints.maxWidth;
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Color(0x33FFFFFF)),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: SizedBox(
+                                  width: maxW * bufferedProgress,
+                                  height: 2.5,
+                                  child: const ColoredBox(
+                                    color: Color(0x55FFFFFF),
+                                  ),
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: SizedBox(
+                                  width: maxW * progress,
+                                  height: 2.5,
+                                  child: const ColoredBox(
+                                    color: AppColors.accentBright,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),

@@ -5,6 +5,7 @@ class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
+    self.title = "JakiFlix"
     self.backgroundColor = NSColor.black
     self.titlebarAppearsTransparent = true
     self.isOpaque = true

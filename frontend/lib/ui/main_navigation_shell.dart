@@ -1,4 +1,4 @@
-﻿import "dart:io" show Platform;
+import "dart:io" show Platform;
 import "package:flutter/foundation.dart" show kIsWeb;
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
@@ -23,14 +23,16 @@ class MainNavigationShell extends StatefulWidget {
   State<MainNavigationShell> createState() => _MainNavigationShellState();
 }
 
-class _MainNavigationShellState extends State<MainNavigationShell> with WindowListener {
+class _MainNavigationShellState extends State<MainNavigationShell>
+    with WindowListener {
   int _currentIndex = 0;
   final Set<int> _visibleTabs = {0};
   final FocusNode _exploreSearchFocus = FocusNode();
   final GlobalKey _tabsHostKey = GlobalKey();
   bool _isExitPromptOpen = false;
 
-  bool get _isDesktop => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+  bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
   @override
   void initState() {
@@ -68,11 +70,19 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
         context: ctx,
         title: Row(
           children: [
-            Icon(Icons.exit_to_app_rounded, color: palette.accentBright, size: 22),
+            Icon(
+              Icons.exit_to_app_rounded,
+              color: palette.accentBright,
+              size: 22,
+            ),
             const SizedBox(width: 10),
             Text(
               'Quit JakiFlix?',
-              style: TextStyle(color: palette.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
         ),
@@ -120,7 +130,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
           duration: AppMotion.fast,
           curve: AppMotion.easeOut,
           onEnd: () {
-            if (mounted && _currentIndex != index && _visibleTabs.contains(index)) {
+            if (mounted &&
+                _currentIndex != index &&
+                _visibleTabs.contains(index)) {
               setState(() => _visibleTabs.remove(index));
             }
           },
@@ -129,10 +141,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
             duration: AppMotion.fast,
             curve: AppMotion.easeOut,
             child: RepaintBoundary(
-              child: TickerMode(
-                enabled: isActive,
-                child: child,
-              ),
+              child: TickerMode(enabled: isActive, child: child),
             ),
           ),
         ),
@@ -143,17 +152,79 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
   @override
   Widget build(BuildContext context) {
     return Selector<PlaybackService, bool>(
-      selector: (_, p) => p.isInAndroidPip && p.isFloating && p.controller != null,
+      selector: (_, p) =>
+          p.isInAndroidPip && p.isFloating && p.controller != null,
       builder: (context, inPip, _) {
         if (!kIsWeb && Platform.isAndroid && inPip) {
-          final playbackService = Provider.of<PlaybackService>(context, listen: false);
+          final playbackService = Provider.of<PlaybackService>(
+            context,
+            listen: false,
+          );
+          final pipPlayer = playbackService.controller!.player;
           return Scaffold(
             backgroundColor: Colors.black,
-            body: Center(
-              child: Video(
-                controller: playbackService.controller!,
-                controls: NoVideoControls,
-              ),
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                Center(
+                  child: Video(
+                    controller: playbackService.controller!,
+                    controls: NoVideoControls,
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: StreamBuilder<Duration>(
+                    stream: pipPlayer.stream.position,
+                    initialData: pipPlayer.state.position,
+                    builder: (context, posSnap) {
+                      final durMs = pipPlayer.state.duration.inMilliseconds;
+                      if (durMs <= 0) return const SizedBox.shrink();
+                      final posMs = (posSnap.data ?? pipPlayer.state.position)
+                          .inMilliseconds;
+                      final bufMs = pipPlayer.state.buffer.inMilliseconds;
+                      final played = (posMs / durMs).clamp(0.0, 1.0);
+                      final buffered = (bufMs / durMs).clamp(0.0, 1.0);
+                      return SizedBox(
+                        height: 2.5,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final w = constraints.maxWidth;
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                const ColoredBox(color: Color(0x33FFFFFF)),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: SizedBox(
+                                    width: w * buffered,
+                                    height: 2.5,
+                                    child: const ColoredBox(
+                                      color: Color(0x55FFFFFF),
+                                    ),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: SizedBox(
+                                    width: w * played,
+                                    height: 2.5,
+                                    child: const ColoredBox(
+                                      color: AppColors.accentBright,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           );
         }
@@ -177,10 +248,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
                 index: 2,
                 child: HistoryScreen(onNavigateHome: () => _selectTab(0)),
               ),
-              _buildAnimatedTab(
-                index: 3,
-                child: const SettingsScreen(),
-              ),
+              _buildAnimatedTab(index: 3, child: const SettingsScreen()),
             ],
           ),
         );
@@ -248,10 +316,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> with WindowLi
               await SystemNavigator.pop();
             }
           },
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: shellBody,
-          ),
+          child: Scaffold(backgroundColor: Colors.transparent, body: shellBody),
         );
       },
     );

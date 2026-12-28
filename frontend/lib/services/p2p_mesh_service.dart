@@ -71,6 +71,7 @@ class P2PMeshService extends ChangeNotifier {
   Function(String userId, String username, bool isTyping)? onTypingChanged;
   Function(String fromId, String toId)? onHostTransferred;
   Function(String userId, String status)? onMemberStatusChanged;
+  Function(Map<String, dynamic> packet)? onCustomPacketReceived;
   Function(Participant user)? onUserJoined;
   Function(String userId)? onUserLeft;
 
@@ -481,6 +482,10 @@ class P2PMeshService extends ChangeNotifier {
           });
         }
         return;
+
+      default:
+        onCustomPacketReceived?.call(msg);
+        break;
     }
 
     // Broadcast to other peers
@@ -901,6 +906,10 @@ class P2PMeshService extends ChangeNotifier {
           notifyListeners();
         }
         break;
+
+      default:
+        onCustomPacketReceived?.call(jsonMap);
+        break;
     }
   }
 
@@ -1102,6 +1111,30 @@ class P2PMeshService extends ChangeNotifier {
     });
   }
 
+  void sendCustomPacket(Map<String, dynamic> packet) {
+    _dispatchOutgoing({'sender_id': LocalStoreService().peerId, ...packet});
+  }
+
+  void updateLocalState(
+    RoomStateData nextState, {
+    bool broadcastFullState = false,
+  }) {
+    _state = nextState;
+    _participants
+      ..clear()
+      ..addAll(nextState.participants);
+    _recentChat
+      ..clear()
+      ..addAll(nextState.recentChat);
+    if (broadcastFullState && _isHost) {
+      _dispatchOutgoing({
+        'type': 'ROOM_STATE',
+        'room_state': _serializeState(nextState),
+      });
+    }
+    notifyListeners();
+  }
+
   void sendRename(String newName, {required String userId}) {
     final msg = {'type': 'RENAME', 'user_id': userId, 'new_name': newName};
     _dispatchOutgoing(msg);
@@ -1152,33 +1185,5 @@ class P2PMeshService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Map<String, dynamic> _serializeState(RoomStateData s) {
-    return {
-      'room_id': s.roomId,
-      'host_id': s.hostId,
-      'media_id': s.mediaId,
-      'title': s.title,
-      'stream_url': s.streamUrl,
-      'episode_id': s.episodeId,
-      if (s.serverId != null) 'server_id': s.serverId,
-      if (s.serverName != null) 'server_name': s.serverName,
-      'headers': s.headers,
-      'playback_position': s.playbackPosition,
-      'is_playing': s.isPlaying,
-      'participants': s.participants
-          .map((p) => {'id': p.id, 'username': p.username, 'is_host': p.isHost})
-          .toList(),
-      'recent_chat': s.recentChat
-          .map(
-            (c) => {
-              'id': c.id,
-              'user_id': c.userId,
-              'username': c.username,
-              'message': c.message,
-              'timestamp': c.timestamp.toIso8601String(),
-            },
-          )
-          .toList(),
-    };
-  }
+  Map<String, dynamic> _serializeState(RoomStateData s) => s.toJson();
 }

@@ -560,6 +560,10 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
               ),
             ),
 
+          // Smart Active Stream Context Strip (avoids repeating movie title on every bubble)
+          if (rs.isInParty && !_showParticipants)
+            _buildSmartStreamContextStrip(rs),
+
           // Main body
           Expanded(
             child: !rs.isInParty
@@ -762,7 +766,7 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
               ),
             ),
 
-          // Message Input Bar
+          // Message Input Bar (respects atomic canChat / canReact permissions)
           if (rs.isInParty && !_showParticipants)
             Container(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
@@ -772,112 +776,156 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
               ),
               child: Row(
                 children: [
-                  IconButton(
-                    icon: Icon(
-                      Icons.emoji_emotions_outlined,
-                      size: 20,
-                      color: _showStickerPicker
-                          ? AppColors.accentBright
-                          : AppColors.textSecondary,
+                  if (rs.canSendReaction)
+                    IconButton(
+                      icon: Icon(
+                        Icons.emoji_emotions_outlined,
+                        size: 20,
+                        color: _showStickerPicker
+                            ? AppColors.accentBright
+                            : AppColors.textSecondary,
+                      ),
+                      tooltip: 'Stickers',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(
+                        () => _showStickerPicker = !_showStickerPicker,
+                      ),
                     ),
-                    tooltip: 'Stickers',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(
-                      () => _showStickerPicker = !_showStickerPicker,
+                  if (rs.canSendChat)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.schedule_rounded,
+                        size: 19,
+                        color: AppColors.textSecondary,
+                      ),
+                      tooltip: 'Insert current timestamp',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _insertCurrentTimestamp,
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.schedule_rounded,
-                      size: 19,
-                      color: AppColors.textSecondary,
-                    ),
-                    tooltip: 'Insert current timestamp',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _insertCurrentTimestamp,
-                  ),
                   Expanded(
-                    child: TextField(
-                      controller: _textController,
-                      focusNode: _inputFocus,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                      ),
-                      textInputAction: TextInputAction.send,
-                      decoration: InputDecoration(
-                        hintText: _markNextAsSpoiler
-                            ? 'Spoiler message...'
-                            : 'Message party...',
-                        hintStyle: TextStyle(
-                          color: _markNextAsSpoiler
-                              ? AppColors.accentBright.withValues(alpha: 0.75)
-                              : AppColors.textMuted,
-                          fontSize: 12.5,
-                        ),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _markNextAsSpoiler
-                                ? Icons.visibility_off_rounded
-                                : Icons.visibility_outlined,
-                            size: 16,
-                            color: _markNextAsSpoiler
-                                ? AppColors.accentBright
-                                : AppColors.textMuted,
+                    child: rs.canSendChat
+                        ? TextField(
+                            controller: _textController,
+                            focusNode: _inputFocus,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                            ),
+                            textInputAction: TextInputAction.send,
+                            decoration: InputDecoration(
+                              hintText: _markNextAsSpoiler
+                                  ? 'Spoiler message...'
+                                  : 'Message party...',
+                              hintStyle: TextStyle(
+                                color: _markNextAsSpoiler
+                                    ? AppColors.accentBright.withValues(
+                                        alpha: 0.75,
+                                      )
+                                    : AppColors.textMuted,
+                                fontSize: 12.5,
+                              ),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _markNextAsSpoiler
+                                      ? Icons.visibility_off_rounded
+                                      : Icons.visibility_outlined,
+                                  size: 16,
+                                  color: _markNextAsSpoiler
+                                      ? AppColors.accentBright
+                                      : AppColors.textMuted,
+                                ),
+                                tooltip: 'Mark as spoiler',
+                                onPressed: () => setState(
+                                  () =>
+                                      _markNextAsSpoiler = !_markNextAsSpoiler,
+                                ),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              isDense: true,
+                              filled: true,
+                              fillColor: AppColors.surface,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide: const BorderSide(
+                                  color: AppColors.surfaceBorder,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide: BorderSide(
+                                  color: _markNextAsSpoiler
+                                      ? AppColors.accentBright
+                                      : AppColors.surfaceBorder,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide: const BorderSide(
+                                  color: AppColors.accentBright,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) => _sendMessage(),
+                          )
+                        : Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: AppColors.surfaceBorder,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 14,
+                                  color: AppColors.textMuted,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    rs.canSendReaction
+                                        ? 'Chat muted by Host (stickers active)'
+                                        : 'Chat & reactions muted by Host',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: AppColors.textMuted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          tooltip: 'Mark as spoiler',
-                          onPressed: () => setState(
-                            () => _markNextAsSpoiler = !_markNextAsSpoiler,
-                          ),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        isDense: true,
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: const BorderSide(
-                            color: AppColors.surfaceBorder,
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: BorderSide(
-                            color: _markNextAsSpoiler
-                                ? AppColors.accentBright
-                                : AppColors.surfaceBorder,
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: const BorderSide(
-                            color: AppColors.accentBright,
-                          ),
-                        ),
-                      ),
-                      onSubmitted: (_) => _sendMessage(),
-                    ),
                   ),
-                  const SizedBox(width: 6),
-                  Material(
-                    color: AppColors.accent,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: _sendMessage,
-                      child: const Padding(
-                        padding: EdgeInsets.all(9),
-                        child: Icon(
-                          Icons.send_rounded,
-                          color: Colors.white,
-                          size: 18,
+                  if (rs.canSendChat) ...[
+                    const SizedBox(width: 6),
+                    Material(
+                      color: AppColors.accent,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _sendMessage,
+                        child: const Padding(
+                          padding: EdgeInsets.all(9),
+                          child: Icon(
+                            Icons.send_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -965,15 +1013,471 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
     );
   }
 
+  Widget _buildSmartStreamContextStrip(RoomService rs) {
+    final streams = rs.activeRoomStreams;
+    if (streams.isEmpty) return const SizedBox.shrink();
+    final myMediaId = rs.localActiveMediaId ?? '';
+
+    if (streams.length == 1 &&
+        myMediaId.isNotEmpty &&
+        streams.first.stream.mediaId == myMediaId) {
+      final s = streams.first;
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceElevated.withValues(alpha: 0.72),
+          border: const Border(
+            bottom: BorderSide(color: AppColors.surfaceBorder),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: Colors.greenAccent,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                'Synced together • ${s.stream.title} (${s.watchers.length})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated.withValues(alpha: 0.72),
+        border: const Border(
+          bottom: BorderSide(color: AppColors.surfaceBorder),
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final entry in streams)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap:
+                      entry.stream.isJoinable &&
+                          entry.stream.mediaId != myMediaId
+                      ? () => rs.requestJoinMemberStream(entry.stream)
+                      : null,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: entry.stream.mediaId == myMediaId
+                          ? AppColors.accent.withValues(alpha: 0.4)
+                          : Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: entry.stream.mediaId == myMediaId
+                            ? AppColors.accentBright
+                            : AppColors.surfaceBorder,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          entry.stream.mediaId == myMediaId
+                              ? Icons.check_circle_rounded
+                              : Icons.play_circle_fill_rounded,
+                          size: 13,
+                          color: AppColors.accentBright,
+                        ),
+                        const SizedBox(width: 5),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 145),
+                          child: Text(
+                            '${entry.stream.title} (${entry.watchers.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (entry.stream.isJoinable &&
+                            entry.stream.mediaId != myMediaId) ...[
+                          const SizedBox(width: 5),
+                          const Text(
+                            'Join',
+                            style: TextStyle(
+                              color: AppColors.accentBright,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openMemberPermissionsSheet(Participant target) {
+    final rs = widget.roomService;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surfaceElevated,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final hasOverride =
+                rs.state?.memberOverrides.containsKey(target.id) ?? false;
+            final perms = rs.permissionsFor(target.id);
+
+            void updatePerm(MemberPermissions next) {
+              rs.setMemberPermissionOverride(target.id, next);
+              setModalState(() {});
+            }
+
+            Widget toggleTile({
+              required IconData icon,
+              required String title,
+              required String subtitle,
+              required bool value,
+              required ValueChanged<bool> onChanged,
+            }) {
+              return SwitchListTile.adaptive(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                secondary: Icon(icon, color: AppColors.accentBright, size: 19),
+                title: Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+                value: value,
+                activeTrackColor: AppColors.accentBright,
+                onChanged: onChanged,
+              );
+            }
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor: _avatarColorFor(target.id),
+                            child: Text(
+                              target.username.isNotEmpty
+                                  ? target.username[0].toUpperCase()
+                                  : '?',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${target.username} • Permissions',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  hasOverride
+                                      ? 'Custom override (${perms.shortSummary})'
+                                      : 'Using room default (${perms.shortSummary})',
+                                  style: const TextStyle(
+                                    color: AppColors.accentBright,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (hasOverride)
+                            TextButton(
+                              onPressed: () {
+                                rs.setMemberPermissionOverride(target.id, null);
+                                setModalState(() {});
+                              },
+                              child: const Text(
+                                'Reset',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const Divider(color: AppColors.surfaceBorder, height: 18),
+                      toggleTile(
+                        icon: Icons.play_arrow_rounded,
+                        title: 'Play & Pause',
+                        subtitle: 'Pause or resume synced room video',
+                        value: perms.canPlayPause,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canPlayPause: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.fast_forward_rounded,
+                        title: 'Seek & Skip Intro',
+                        subtitle: 'Scrub timeline, ±10s, skip chapters',
+                        value: perms.canSeek,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canSeek: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.dns_rounded,
+                        title: 'Switch Party Server',
+                        subtitle:
+                            'Change source for everyone (local fallback stays free)',
+                        value: perms.canChangeSource,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canChangeSource: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.skip_next_rounded,
+                        title: 'Switch Episode',
+                        subtitle: 'Change episodes within the current series',
+                        value: perms.canChangeEpisode,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canChangeEpisode: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.movie_creation_outlined,
+                        title: 'Pick New Movie / Show',
+                        subtitle: 'Broadcast a new title to the party',
+                        value: perms.canChangeMedia,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canChangeMedia: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.speed_rounded,
+                        title: 'Sync Playback Speed',
+                        subtitle: 'Change shared 1.0x / 1.25x / 1.5x speed',
+                        value: perms.canSetSpeed,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canSetSpeed: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        title: 'Send Chat Messages',
+                        subtitle: 'Type messages, replies, and spoilers',
+                        value: perms.canChat,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canChat: v)),
+                      ),
+                      toggleTile(
+                        icon: Icons.emoji_emotions_outlined,
+                        title: 'Stickers & Emoji Reactions',
+                        subtitle: 'Silent animated reactions & stickers',
+                        value: perms.canReact,
+                        onChanged: (v) =>
+                            updatePerm(perms.copyWith(canReact: v)),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.accentBright,
+                                side: const BorderSide(
+                                  color: AppColors.surfaceBorder,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.workspace_premium_rounded,
+                                size: 17,
+                              ),
+                              label: const Text('Make Host'),
+                              onPressed: () {
+                                Navigator.of(sheetCtx).pop();
+                                _confirmTransferHost(target);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.redAccent,
+                                side: const BorderSide(color: Colors.redAccent),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.person_remove_rounded,
+                                size: 17,
+                              ),
+                              label: const Text('Remove'),
+                              onPressed: () {
+                                Navigator.of(sheetCtx).pop();
+                                rs.kickMember(target.id);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _buildParticipantsList(List<Participant> participants) {
     final rs = widget.roomService;
     final myId = rs.currentUserId;
     final iAmHost = rs.isHost;
+    final curDefault =
+        rs.state?.defaultPermissions ?? MemberPermissions.coWatch;
+    final playingMyOwnSideVideo =
+        !iAmHost &&
+        rs.localActiveMediaId != null &&
+        rs.localActiveMediaId!.isNotEmpty &&
+        rs.localActiveMediaId != (rs.state?.mediaId ?? '');
 
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        if (iAmHost)
+        if (iAmHost) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.surfaceBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Default Member Permissions',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final preset in [
+                      (label: 'Co-Watch', perms: MemberPermissions.coWatch),
+                      (
+                        label: 'Play/Pause Only',
+                        perms: MemberPermissions.playPauseOnly,
+                      ),
+                      (
+                        label: 'Cinema (View Only)',
+                        perms: MemberPermissions.cinemaHostOnly,
+                      ),
+                      (
+                        label: 'Open Control',
+                        perms: MemberPermissions.openControl,
+                      ),
+                    ])
+                      GestureDetector(
+                        onTap: () => rs.setRoomDefaultPermissions(
+                          preset.perms,
+                          presetLabel: preset.label,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: curDefault.shortSummary == preset.label
+                                ? AppColors.accent
+                                : Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: curDefault.shortSummary == preset.label
+                                  ? AppColors.accentBright
+                                  : AppColors.surfaceBorder,
+                            ),
+                          ),
+                          child: Text(
+                            preset.label,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1003,7 +1507,7 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                         ),
                       ),
                       Text(
-                        'Pause if a member buffers',
+                        'Hold & auto-resume if a member buffers',
                         style: TextStyle(
                           color: AppColors.textMuted,
                           fontSize: 10.5,
@@ -1016,6 +1520,66 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                   value: rs.bufferWaitEnabled,
                   activeTrackColor: AppColors.accentBright,
                   onChanged: rs.setBufferWaitEnabled,
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (playingMyOwnSideVideo)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.surfaceBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'My Video Watch-Along Access',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final mode in SideStreamControlMode.values)
+                      GestureDetector(
+                        onTap: () => rs.setMySideStreamMode(mode),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: rs.mySideStreamControlMode == mode
+                                ? AppColors.accent
+                                : Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: rs.mySideStreamControlMode == mode
+                                  ? AppColors.accentBright
+                                  : AppColors.surfaceBorder,
+                            ),
+                          ),
+                          child: Text(
+                            mode.label,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -1081,20 +1645,54 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                               ),
                           ],
                         ),
-                        if (p.activityStatus != null &&
-                            p.activityStatus!.isNotEmpty)
-                          Text(
-                            p.activityStatus!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 11,
-                            ),
+                        Text(
+                          (p.activityStatus != null &&
+                                  p.activityStatus!.isNotEmpty)
+                              ? p.activityStatus!
+                              : (p.isHost
+                                    ? 'Room Host'
+                                    : rs.permissionsFor(p.id).shortSummary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
                           ),
+                        ),
                       ],
                     ),
                   ),
+                  if (p.id != myId &&
+                      p.activeStream != null &&
+                      p.activeStream!.isJoinable &&
+                      p.activeStream!.mediaId != (rs.localActiveMediaId ?? ''))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () =>
+                            rs.requestJoinMemberStream(p.activeStream!),
+                        child: const Text(
+                          'Join',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (p.isHost)
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -1119,24 +1717,19 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                       ),
                     )
                   else if (iAmHost)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    IconButton(
+                      icon: const Icon(
+                        Icons.tune_rounded,
+                        color: AppColors.accentBright,
+                        size: 18,
                       ),
-                      onPressed: () => _confirmTransferHost(p),
-                      child: const Text(
-                        'Make Host',
-                        style: TextStyle(
-                          color: AppColors.accentBright,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      tooltip: 'Member Permissions',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 30,
+                        minHeight: 30,
                       ),
+                      onPressed: () => _openMemberPermissionsSheet(p),
                     ),
                 ],
               ),
@@ -1327,8 +1920,10 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                 if (showHeader)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 3),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Wrap(
+                      spacing: 5,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           isMine ? 'You' : msg.username,
@@ -1338,7 +1933,6 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(width: 6),
                         Text(
                           msg.formattedLocalTime,
                           style: const TextStyle(
@@ -1346,6 +1940,7 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
                             fontSize: 9.5,
                           ),
                         ),
+                        _buildMessageVideoContextBadge(msg, isMine: isMine),
                       ],
                     ),
                   ),
@@ -1512,6 +2107,91 @@ class _RoomChatDrawerState extends State<RoomChatDrawer> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMessageVideoContextBadge(
+    ChatMessage msg, {
+    required bool isMine,
+  }) {
+    final senderMediaId = msg.senderMediaId ?? '';
+    final senderTitle = (msg.senderMediaTitle ?? '').trim();
+    if (senderMediaId.isEmpty || senderTitle.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final rs = widget.roomService;
+    final myMediaId = rs.localActiveMediaId ?? '';
+    final myPos = rs.currentPlaybackSecondsProvider?.call();
+
+    // Same video as viewer: hide title clutter; only show subtle timestamp if > 15s apart (unsynced/solo)!
+    if (myMediaId.isNotEmpty && myMediaId == senderMediaId) {
+      if (!isMine &&
+          msg.senderPositionSec != null &&
+          myPos != null &&
+          (msg.senderPositionSec! - myPos).abs() > 15.0) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.07),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            'at ${formatPlaybackTimestamp(msg.senderPositionSec!)}',
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
+    // Different video than viewer (or viewer is browsing): show compact tappable [▶ Title] chip!
+    final matchingStream = rs.activeRoomStreams
+        .where((s) => s.stream.mediaId == senderMediaId)
+        .map((s) => s.stream)
+        .firstOrNull;
+
+    return GestureDetector(
+      onTap: (matchingStream != null && matchingStream.isJoinable)
+          ? () => rs.requestJoinMemberStream(matchingStream)
+          : null,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: AppColors.accent.withValues(alpha: 0.28),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: AppColors.accentBright.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.play_arrow_rounded,
+              size: 11,
+              color: AppColors.accentBright,
+            ),
+            const SizedBox(width: 2),
+            Flexible(
+              child: Text(
+                senderTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

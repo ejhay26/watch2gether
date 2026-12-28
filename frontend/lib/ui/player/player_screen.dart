@@ -289,6 +289,12 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _zoomBadgeTimer;
   bool _showZoomMinimap = false;
   Timer? _zoomMinimapTimer;
+  int _lastAutoSavedPositionSeconds = 0;
+  Timer? _peerBufferingDebounceTimer;
+  final List<DateTime> _recentBufferStalls = [];
+  bool _wasPlayingBeforeBufferHold = false;
+  VoidCallback? _prevOnKickedFromRoom;
+  Function(ActiveMemberStream)? _prevOnJoinMemberStreamRequested;
   Offset? _lastPointerPosition;
   StreamResult? _currentStreamResult;
   MediaItem? _details;
@@ -549,25 +555,87 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _player.stream.buffering.listen((buffering) {
       if (mounted) setState(() => _isBuffering = buffering);
+      final rs = Provider.of<RoomService>(context, listen: false);
+
+      if (buffering) {
+        if (_hasPlayedCurrentSource && !_isSwitchingSource && !_isOffline) {
+          _peerBufferingDebounceTimer?.cancel();
+          _peerBufferingDebounceTimer = Timer(
+            const Duration(milliseconds: 1500),
+            () {
+              if (!mounted || !_isBuffering) return;
+              if (rs.isInParty && _isPartySynced) {
+                rs.reportPeerBuffering(
+                  isBuffering: true,
+                  position: _player.state.position.inMilliseconds / 1000.0,
+                );
+              }
+              // Track repeated stalls within 45s to offer 1-tap local quality step-down
+              final now = DateTime.now();
+              _recentBufferStalls.removeWhere(
+                (t) => now.difference(t).inSeconds > 45,
+              );
+              _recentBufferStalls.add(now);
+              if (_recentBufferStalls.length >= 2 &&
+                  (_detectedVideoHeight ?? 1080) >= 720 &&
+                  _resolvedQualityOptions.length > 1) {
+                _recentBufferStalls.clear();
+                final lowOpt = _resolvedQualityOptions.lastWhere(
+                  (s) =>
+                      s.quality.contains('480') ||
+                      s.quality.contains('360') ||
+                      s.quality.toLowerCase().contains('saver'),
+                  orElse: () => _resolvedQualityOptions.last,
+                );
+                if (lowOpt.quality != _currentQuality) {
+                  AppToast.show(
+                    context,
+                    'Slow network detected — lower your local quality?',
+                    type: ToastType.warning,
+                    duration: const Duration(seconds: 5),
+                    actionLabel: 'Use ${lowOpt.quality}',
+                    onAction: () => _switchSource(lowOpt),
+                  );
+                }
+              }
+            },
+          );
+        }
+      } else {
+        _peerBufferingDebounceTimer?.cancel();
+        if (rs.isInParty && _isPartySynced) {
+          rs.reportPeerBuffering(
+            isBuffering: false,
+            position: _player.state.position.inMilliseconds / 1000.0,
+          );
+          if (_hasPlayedCurrentSource) {
+            rs.reportLocalStreamReady();
+          }
+        }
+      }
+
       if (buffering &&
           !_isOffline &&
           !_isSwitchingSource &&
           !_hasPlayedCurrentSource) {
         _bufferingWatchdog?.cancel();
-        _bufferingWatchdog = Timer(const Duration(seconds: 35), () {
+        final timeoutSec = (rs.isInParty && _isPartySynced) ? 14 : 35;
+        _bufferingWatchdog = Timer(Duration(seconds: timeoutSec), () {
           if (mounted &&
               !_isSwitchingSource &&
               !_hasPlayedCurrentSource &&
               _isBuffering &&
               _player.state.position == Duration.zero) {
-            // Player has been stuck buffering for 35 seconds without playback progress
             if (_currentServer != null) {
               setState(() {
                 _serverStatuses[_currentServer!.id] = ServerStateStatus.failed;
               });
+              if (rs.isInParty) {
+                rs.updateMyActivityStatus('Switching backup mirror...');
+              }
               AppToast.show(
                 context,
-                'Stream stalled on ${_currentServer!.name}. Auto-fetching next server...',
+                'Stream stalled on ${_currentServer!.name}. Trying backup mirror...',
                 type: ToastType.warning,
               );
               _autoFetchNextSource(_currentServer!);
@@ -583,8 +651,19 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (_isSwitchingSource) return;
       if (pos > Duration.zero) {
         _bufferingWatchdog?.cancel();
-        _hasPlayedCurrentSource = true;
+        if (!_hasPlayedCurrentSource) {
+          _hasPlayedCurrentSource = true;
+          final rs = Provider.of<RoomService>(context, listen: false);
+          if (rs.isInParty && _isPartySynced) {
+            rs.reportLocalStreamReady();
+          }
+        }
         _lastKnownPlaybackPosition = pos;
+        // Crash-safe 2-second throttled disk autosave (updates History & Home live!)
+        if ((pos.inSeconds - _lastAutoSavedPositionSeconds).abs() >= 2) {
+          _lastAutoSavedPositionSeconds = pos.inSeconds;
+          _saveWatchHistorySnapshot(overridePositionSeconds: pos.inSeconds);
+        }
         _maybeAutoSkipAt(pos, _player.state.duration);
       }
     });
@@ -935,6 +1014,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final roomService = Provider.of<RoomService>(context, listen: false);
     if (!_isApplyingRemoteMediaChange &&
         roomService.isInParty &&
+        _isPartySynced &&
         roomService.isHost) {
       roomService.sendChangeMedia(
         widget.mediaId,
@@ -1070,6 +1150,20 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _applyPlaybackSpeed(double rate) async {
+    final rs = Provider.of<RoomService>(context, listen: false);
+    if (rs.isInParty && _isPartySynced) {
+      final perms = rs.effectivePlaybackPermissions(isPartySynced: true);
+      if (!perms.canSetSpeed) {
+        AppToast.show(
+          context,
+          'Speed is locked to Party (${(rs.state?.playbackSpeed ?? 1.0).toStringAsFixed(2)}x) — switch to Solo to change locally',
+          type: ToastType.warning,
+          duration: const Duration(seconds: 3),
+        );
+        return;
+      }
+      rs.sendPlaybackSpeed(rate);
+    }
     setState(() => _playbackSpeed = rate);
     await _player.setRate(rate);
     if (_isSeries) {
@@ -1954,20 +2048,42 @@ class _PlayerScreenState extends State<PlayerScreen>
           );
         }
 
-        // Sync explicit server choice across party (even when initiated by non-host synced member)
+        // Smart two-tier server behavior: sync room-wide if permitted, else keep as local ISP fallback!
         if (isManualSwitch && mounted) {
           final roomService = Provider.of<RoomService>(context, listen: false);
-          if (roomService.isInParty && _isPartySynced && !roomService.isHost) {
-            roomService.sendChangeMedia(
-              widget.mediaId,
-              _currentTitle,
-              src.url,
-              _currentEpisodeId ?? widget.episodeId ?? '',
-              headers: res.headers,
-              serverId: srv.id,
-              serverName: res.provider ?? srv.name,
-              position: _lastKnownPlaybackPosition.inMilliseconds / 1000.0,
+          if (roomService.isInParty && _isPartySynced) {
+            final perms = roomService.effectivePlaybackPermissions(
+              isPartySynced: true,
             );
+            if (perms.canChangeSource) {
+              roomService.sendChangeMedia(
+                widget.mediaId,
+                _currentTitle,
+                src.url,
+                _currentEpisodeId ?? widget.episodeId ?? '',
+                headers: res.headers,
+                serverId: srv.id,
+                serverName: res.provider ?? srv.name,
+                position: _lastKnownPlaybackPosition.inMilliseconds / 1000.0,
+                isSourceSwitchOnly: true,
+              );
+            } else {
+              // Keep timestamp synced to the party on their own local fallback mirror!
+              final targetSec = roomService.currentPosition;
+              if (targetSec > 1.0) {
+                await _player.seek(
+                  Duration(milliseconds: (targetSec * 1000).round()),
+                );
+              }
+              if (mounted) {
+                AppToast.show(
+                  context,
+                  'Switched your local mirror to ${srv.name} (timestamp stays synced)',
+                  type: ToastType.info,
+                  duration: const Duration(seconds: 3),
+                );
+              }
+            }
           }
         }
 
@@ -2831,6 +2947,33 @@ class _PlayerScreenState extends State<PlayerScreen>
           _currentQuality = src.quality;
           _currentStreamResult = streamRes;
         });
+        if (roomService.isInParty && _isPartySynced) {
+          final perms = roomService.effectivePlaybackPermissions(
+            isPartySynced: true,
+          );
+          if (perms.canChangeEpisode) {
+            roomService.sendChangeMedia(
+              _currentMediaId,
+              _currentTitle,
+              src.url,
+              ep.id,
+              headers: streamRes.headers,
+              serverId: srv.id,
+              serverName: streamRes.provider ?? srv.name,
+              position: 0.0,
+              isSameSeriesEpisode: true,
+            );
+          } else {
+            setState(() => _isPartySynced = false);
+            roomService.syncedStreamOwnerId = roomService.currentUserId;
+            AppToast.show(
+              context,
+              'Switched to Solo Watch-Along for Episode ${ep.number}',
+              type: ToastType.info,
+              duration: const Duration(seconds: 3),
+            );
+          }
+        }
         await _openMedia(src.url, headers: streamRes.headers);
         if (savedSpeed != 1.0) {
           await _player.setRate(savedSpeed);
@@ -2861,6 +3004,80 @@ class _PlayerScreenState extends State<PlayerScreen>
         _seek(Duration(milliseconds: (sec * 1000).round()));
       }
     };
+    roomService.onSpeedChangedReceived = (spd) {
+      if (!mounted || !_isPartySynced) return;
+      setState(() => _playbackSpeed = spd);
+      _player.setRate(spd);
+    };
+    roomService.onBufferWaitHoldChanged = (holding, waitingOn) {
+      if (!mounted || !_isPartySynced) return;
+      if (holding) {
+        _wasPlayingBeforeBufferHold = _player.state.playing;
+        if (_wasPlayingBeforeBufferHold) _player.pause();
+        setState(() {});
+      } else {
+        if (_wasPlayingBeforeBufferHold ||
+            (roomService.state?.isPlaying ?? false)) {
+          _player.play();
+        }
+        setState(() {});
+      }
+    };
+    roomService.onReadyCheckStateChanged =
+        (holding, readyCount, expectedCount) {
+          if (!mounted || !_isPartySynced) return;
+          if (holding) {
+            if (_player.state.playing) _player.pause();
+          } else if (roomService.state?.isPlaying ?? true) {
+            _player.play();
+          }
+          setState(() {});
+        };
+    _prevOnKickedFromRoom = roomService.onKickedFromRoom;
+    roomService.onKickedFromRoom = () {
+      if (!mounted) {
+        _prevOnKickedFromRoom?.call();
+        return;
+      }
+      setState(() => _isPartySynced = false);
+      AppToast.show(
+        context,
+        'You were removed from the Watch Party',
+        type: ToastType.warning,
+      );
+    };
+    _prevOnJoinMemberStreamRequested = roomService.onJoinMemberStreamRequested;
+    roomService.onJoinMemberStreamRequested = (stream) async {
+      if (!mounted) {
+        _prevOnJoinMemberStreamRequested?.call(stream);
+        return;
+      }
+      setState(() {
+        _isPartySynced = true;
+        _currentMediaId = stream.mediaId;
+        _currentTitle = stream.title;
+        _currentEpisodeId = stream.episodeId;
+        _currentStreamUrl = stream.streamUrl;
+        if (stream.serverId != null && stream.serverId!.isNotEmpty) {
+          _currentServer = Server(
+            id: stream.serverId!,
+            name: stream.serverName ?? 'Synced Server',
+          );
+        }
+      });
+      _isApplyingRemoteMediaChange = true;
+      try {
+        await _openMedia(
+          stream.streamUrl,
+          headers: stream.headers,
+          start: Duration(
+            milliseconds: (stream.positionSeconds * 1000).round(),
+          ),
+        );
+      } finally {
+        _isApplyingRemoteMediaChange = false;
+      }
+    };
 
     if (_currentRoomCode != null &&
         _currentRoomCode!.isNotEmpty &&
@@ -2873,8 +3090,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       _isChatOpen = true;
     }
 
-    // If host enters player and room is already connected, broadcast media immediately!
+    // If host enters player synced and room is already connected, broadcast media immediately!
     if (roomService.isInParty &&
+        _isPartySynced &&
         roomService.isHost &&
         _currentStreamUrl.isNotEmpty) {
       roomService.sendChangeMedia(
@@ -3064,7 +3282,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
         };
 
-    // Continuous Sync Drift Guard + live member activity heartbeat
+    // Continuous Sync Drift Guard + live member activity & stream advertisement
     _syncCheckTimer?.cancel();
     _syncCheckTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted) return;
@@ -3074,28 +3292,72 @@ class _PlayerScreenState extends State<PlayerScreen>
       final curEp = _parseCurrentSeasonAndEpisode();
       final mm = (localPos ~/ 60).toString().padLeft(2, '0');
       final ss = (localPos.round() % 60).toString().padLeft(2, '0');
+      final shortTitle = _currentTitle.length > 22
+          ? '${_currentTitle.substring(0, 22)}…'
+          : _currentTitle;
       final statusLabel = _isBuffering
-          ? 'Buffering'
+          ? 'Buffering • $shortTitle'
           : (_isSeries
-                ? 'Watching Ep ${curEp.episode} • $mm:$ss'
-                : 'Watching • $mm:$ss');
+                ? '$shortTitle E${curEp.episode} • $mm:$ss'
+                : '$shortTitle • $mm:$ss');
       rs.updateMyActivityStatus(statusLabel);
 
+      final effectiveOwner = _isPartySynced
+          ? (rs.syncedStreamOwnerId ?? rs.state!.hostId)
+          : rs.currentUserId;
+      rs.advertiseMyActiveStream(
+        ActiveMemberStream(
+          ownerId: rs.currentUserId,
+          ownerName: rs.username ?? 'Member',
+          mediaId: _currentMediaId,
+          title: _currentTitle,
+          streamUrl: _currentStreamUrl,
+          episodeId: _currentEpisodeId ?? '',
+          serverId: _currentServer?.id,
+          serverName: _currentStreamResult?.provider ?? _currentServer?.name,
+          headers: _currentStreamResult?.headers,
+          positionSeconds: localPos,
+          isPlaying: _player.state.playing,
+          isBuffering: _isBuffering,
+          controlMode: rs.mySideStreamControlMode,
+        ),
+        syncedOwnerId: effectiveOwner,
+      );
+
+      // CRITICAL SLOW-NET GUARD: Never seek mpv while buffering, switching source, or holding on buffer-wait!
+      if (_isBuffering ||
+          _isSwitchingSource ||
+          rs.isPausedForBufferWait ||
+          rs.isWaitingOnInitialReadyCheck) {
+        return;
+      }
+
       final st = rs.state!;
-      if (st.isPlaying && _isPartySynced) {
-        final targetPos = st.currentPosition;
-        final delta = targetPos - localPos;
-        final drift = delta.abs();
-        if (drift > 3.0) {
-          _player.setRate(_playbackSpeed);
-          _player.seek(Duration(milliseconds: (targetPos * 1000).toInt()));
-        } else if (drift > 1.1) {
-          // Soft playback-rate nudge to converge smoothly without hard jump.
-          _player.setRate(
-            delta > 0 ? (_playbackSpeed * 1.04) : (_playbackSpeed * 0.96),
-          );
-        } else if ((_player.state.rate - _playbackSpeed).abs() > 0.01) {
-          _player.setRate(_playbackSpeed);
+      if (_isPartySynced) {
+        final owner = rs.syncedStreamOwnerId ?? st.hostId;
+        double targetPos = st.currentPosition;
+        bool leaderPlaying = st.isPlaying;
+        if (owner != st.hostId) {
+          final leader = st.participants.where((p) => p.id == owner).toList();
+          if (leader.isNotEmpty && leader.first.activeStream != null) {
+            targetPos = leader.first.activeStream!.positionSeconds;
+            leaderPlaying = leader.first.activeStream!.isPlaying;
+          }
+        }
+        if (leaderPlaying && owner != rs.currentUserId) {
+          final delta = targetPos - localPos;
+          final drift = delta.abs();
+          if (drift > 5.0) {
+            _player.setRate(_playbackSpeed);
+            _player.seek(Duration(milliseconds: (targetPos * 1000).toInt()));
+          } else if (drift > 1.1) {
+            // Smooth 1.05x / 0.95x catch-up without flushing stream buffer
+            _player.setRate(
+              delta > 0 ? (_playbackSpeed * 1.05) : (_playbackSpeed * 0.95),
+            );
+          } else if ((_player.state.rate - _playbackSpeed).abs() > 0.01) {
+            _player.setRate(_playbackSpeed);
+          }
         }
       }
     });
@@ -4176,14 +4438,28 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _togglePlayPause() {
     final roomService = Provider.of<RoomService>(context, listen: false);
+    if (roomService.isInParty && _isPartySynced) {
+      final perms = roomService.effectivePlaybackPermissions(
+        isPartySynced: true,
+      );
+      if (!perms.canPlayPause) {
+        AppToast.show(
+          context,
+          'Playback is controlled by Host — tap Synced pill to watch Solo',
+          type: ToastType.warning,
+          duration: const Duration(seconds: 2),
+        );
+        return;
+      }
+    }
     if (_player.state.playing) {
       _player.pause();
-      if (roomService.isConnected) {
+      if (roomService.isInParty && _isPartySynced) {
         roomService.sendPause(_player.state.position.inMilliseconds / 1000.0);
       }
     } else {
       _player.play();
-      if (roomService.isConnected) {
+      if (roomService.isInParty && _isPartySynced) {
         roomService.sendPlay(_player.state.position.inMilliseconds / 1000.0);
       }
     }
@@ -4192,11 +4468,29 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _seek(Duration target) {
+    final roomService = Provider.of<RoomService>(context, listen: false);
+    if (roomService.isInParty && _isPartySynced) {
+      final perms = roomService.effectivePlaybackPermissions(
+        isPartySynced: true,
+      );
+      if (!perms.canSeek) {
+        final partySec = roomService.currentPosition;
+        if (partySec > 0) {
+          _player.seek(Duration(milliseconds: (partySec * 1000).round()));
+        }
+        AppToast.show(
+          context,
+          'Seeking is locked by Host — tap Synced pill to scrub Solo',
+          type: ToastType.warning,
+          duration: const Duration(seconds: 2),
+        );
+        return;
+      }
+    }
     _player.seek(target);
     _lastKnownPlaybackPosition = target;
     _saveWatchHistorySnapshot(overridePositionSeconds: target.inSeconds);
-    final roomService = Provider.of<RoomService>(context, listen: false);
-    if (roomService.isConnected) {
+    if (roomService.isInParty && _isPartySynced) {
       roomService.sendSeek(target.inMilliseconds / 1000.0);
     }
     _onUserInteraction();
@@ -4405,19 +4699,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     _seekFeedbackTimer?.cancel();
     _zoomBadgeTimer?.cancel();
     _zoomMinimapTimer?.cancel();
+    _peerBufferingDebounceTimer?.cancel();
     _volumeService?.setVirtualLandscape(false);
     _volumeService?.attachPlayerVolumeHandler(null);
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
 
     final roomService = Provider.of<RoomService>(context, listen: false);
-    roomService.localActiveMediaId = null;
     roomService.onRoomStateReceived = null;
     roomService.onPlayReceived = null;
     roomService.onPauseReceived = null;
     roomService.onSeekReceived = null;
     roomService.onMediaChangedReceived = null;
+    roomService.onSpeedChangedReceived = null;
+    roomService.onBufferWaitHoldChanged = null;
+    roomService.onReadyCheckStateChanged = null;
+    roomService.onKickedFromRoom = _prevOnKickedFromRoom;
+    roomService.onJoinMemberStreamRequested = _prevOnJoinMemberStreamRequested;
 
     if (!_disposedForPiP) {
+      roomService.advertiseMyActiveStream(null, syncedOwnerId: null);
+      roomService.updateMyActivityStatus('Browsing');
       _saveWatchHistorySnapshot();
       _playbackService?.unregisterPipVideoController(_controller);
       _playbackService?.syncAndroidAutoPip(false);
@@ -4472,7 +4773,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (!mounted) return;
     setState(() => _zoomBadgeText = label);
     _zoomBadgeTimer?.cancel();
-    _zoomMinimapTimer?.cancel();
     _zoomBadgeTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _zoomBadgeText = null);
     });
@@ -5130,6 +5430,78 @@ class _PlayerScreenState extends State<PlayerScreen>
               ),
             ),
           _buildSeekFeedbackOverlay(),
+          // Slow-net Ready-Check / Buffer-Wait floating status pill
+          if (roomService.isInParty &&
+              _isPartySynced &&
+              (roomService.isWaitingOnInitialReadyCheck ||
+                  roomService.isPausedForBufferWait))
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 54,
+              left: 16,
+              right: 16,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: AppColors.accentBright.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.accentBright,
+                        ),
+                      ),
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Text(
+                          roomService.isWaitingOnInitialReadyCheck
+                              ? 'Waiting for party to load (${roomService.readyPeerCount}/${roomService.expectedReadyPeerCount} ready)...'
+                              : 'Waiting for ${roomService.bufferingPeerSummary ?? "member"}\'s connection...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () {
+                          if (roomService.isWaitingOnInitialReadyCheck) {
+                            roomService.releaseInitialReadyCheck();
+                          } else {
+                            roomService.dismissBufferWaitHold();
+                          }
+                          _player.play();
+                        },
+                        child: const Text(
+                          'Continue',
+                          style: TextStyle(
+                            color: AppColors.accentBright,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           // Compact Zoom Preview Minimap when zoomed >= 1.75x
           if (_showZoomMinimap && _zoomController.shouldShowMinimap)
             Positioned(

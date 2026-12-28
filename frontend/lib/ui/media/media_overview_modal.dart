@@ -1226,10 +1226,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           if (shouldSync) {
             roomCode = roomService.currentRoomId;
             isPartySynced = true;
+            roomService.confirmPartyInviteJoin();
           } else {
-            roomCode = null;
+            // Keep roomCode connected so chat & Watch-Along presence stay active while watching solo!
+            roomCode = roomService.currentRoomId;
             isPartySynced = false;
           }
+        } else if (!roomService.canBroadcastNewRoomMedia) {
+          // Member doesn't have permission to overwrite the room's main movie -> launch freely as their own Solo Watch-Along!
+          roomCode = roomService.currentRoomId;
+          isPartySynced = false;
         } else if (isPartyWatchingOther) {
           final shouldSwitch = await showAppGlassDialog<bool>(
             context: context,
@@ -1271,7 +1277,7 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               serverName: streamRes.provider ?? activeServer?.name,
             );
           } else {
-            roomCode = null;
+            roomCode = roomService.currentRoomId;
             isPartySynced = false;
           }
         } else {

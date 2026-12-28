@@ -196,6 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     _scrollController.addListener(_onHomeScroll);
+    LocalStoreService().addListener(_onHomeLocalStoreChanged);
     _loadTrending();
     _loadRecentHistory();
     _seedInitialDiscoveryShelves();
@@ -211,6 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
             String? serverId,
             String? serverName,
             String? hostName,
+            String? sessionId,
           }) {
             if (!mounted) return;
             _showPartyPromptBanner(
@@ -222,8 +224,22 @@ class _HomeScreenState extends State<HomeScreen> {
               serverId: serverId,
               serverName: serverName,
               hostName: hostName,
+              sessionId: sessionId,
             );
           };
+      roomService.onKickedFromRoom = () {
+        if (!mounted) return;
+        AppToast.show(
+          context,
+          'You were removed from the Watch Party',
+          type: ToastType.warning,
+          duration: const Duration(seconds: 3),
+        );
+      };
+      roomService.onJoinMemberStreamRequested = (stream) {
+        if (!mounted) return;
+        _joinSpecificMemberStream(stream);
+      };
       _runAfterIntro(_handleStartupPrompts);
     });
   }
@@ -577,7 +593,45 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void _onHomeLocalStoreChanged() {
+    if (!mounted) return;
+    setState(() {
+      _recentHistory = List<WatchHistoryItem>.from(LocalStoreService().history);
+    });
+  }
+
+  void _joinSpecificMemberStream(ActiveMemberStream stream) {
+    final rs = Provider.of<RoomService>(context, listen: false);
+    final syncedSrv = (stream.serverId != null && stream.serverId!.isNotEmpty)
+        ? Server(
+            id: stream.serverId!,
+            name: stream.serverName ?? 'Synced Server',
+          )
+        : null;
+    final streamRes = StreamResult(
+      sources: [
+        StreamSource(url: stream.streamUrl, quality: '1080p', isM3U8: true),
+      ],
+      subtitles: [],
+      headers: stream.headers ?? {},
+      provider: stream.serverName ?? 'Synced Server',
+    );
+    Navigator.of(context).push(
+      PlayerScreen.createRoute(
+        title: stream.title,
+        streamUrl: stream.streamUrl,
+        mediaId: stream.mediaId,
+        episodeId: stream.episodeId,
+        initialRoomCode: rs.currentRoomId,
+        streamResult: streamRes,
+        selectedServer: syncedSrv,
+        initialPositionSeconds: stream.positionSeconds.round(),
+      ),
+    );
+  }
+
   void dispose() {
+    LocalStoreService().removeListener(_onHomeLocalStoreChanged);
     _partyInviteTimer?.cancel();
     _scrollController.dispose();
     _searchFocusNode.dispose();
@@ -712,6 +766,7 @@ class _HomeScreenState extends State<HomeScreen> {
     String? serverId,
     String? serverName,
     String? hostName,
+    String? sessionId,
   }) {
     _partyInviteTimer?.cancel();
     setState(() {
@@ -723,6 +778,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'headers': headers,
         'serverId': serverId,
         'serverName': serverName,
+        'sessionId': sessionId,
         'hostName': (hostName != null && hostName.trim().isNotEmpty)
             ? hostName.trim()
             : 'Party',
@@ -775,6 +831,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (inv == null) return;
     _dismissPartyInvite(showHint: false);
     final rs = Provider.of<RoomService>(context, listen: false);
+    rs.confirmPartyInviteJoin(sessionId: inv['sessionId'] as String?);
     final serverId = inv['serverId'] as String?;
     final serverName = inv['serverName'] as String?;
     final effectiveSrvId = (serverId != null && serverId.isNotEmpty)
@@ -915,8 +972,49 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 8),
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
                         children: [
+                          Builder(
+                            builder: (ctx) {
+                              final liveRs = Provider.of<RoomService>(ctx);
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.accent.withValues(
+                                    alpha: 0.28,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: AppColors.accentBright.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.people_alt_rounded,
+                                      size: 12,
+                                      color: AppColors.accentBright,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      '${liveRs.inviteConfirmedCount}/${liveRs.totalMemberCount} joined',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                          const Spacer(),
                           TextButton(
                             onPressed: () => _dismissPartyInvite(),
                             child: const Text(

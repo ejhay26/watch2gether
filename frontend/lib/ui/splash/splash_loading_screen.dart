@@ -351,7 +351,7 @@ class _TomoIntroPainter extends CustomPainter {
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = (2.2 * (1.0 - eased)).clamp(0.6, 2.2)
-              ..color = const Color(0xFFD94B7F).withValues(alpha: rippleAlpha),
+              ..color = const Color(0xFFC21863).withValues(alpha: rippleAlpha),
           );
         }
       }
@@ -388,14 +388,14 @@ class _TomoIntroPainter extends CustomPainter {
         ),
         Paint()
           ..color = const Color(
-            0xFF6B0032,
-          ).withValues(alpha: 0.34 * squircleFade * (1.0 - zoomT))
+            0xFF5C0029,
+          ).withValues(alpha: 0.38 * squircleFade * (1.0 - zoomT))
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18.0),
       );
       canvas.drawRRect(
         squircleRRect,
         Paint()
-          ..color = const Color(0xFF0E0509).withValues(alpha: squircleFade),
+          ..color = const Color(0xFF0B0307).withValues(alpha: squircleFade),
       );
       canvas.drawRRect(
         squircleRRect,
@@ -403,8 +403,8 @@ class _TomoIntroPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2
           ..color = const Color(
-            0xFF9E104E,
-          ).withValues(alpha: 0.52 * squircleFade),
+            0xFF8B0844,
+          ).withValues(alpha: 0.56 * squircleFade),
       );
     }
 
@@ -430,7 +430,7 @@ class _TomoIntroPainter extends CustomPainter {
       final gradShader = ui.Gradient.linear(
         Offset(-emblemHalf, -emblemHalf),
         Offset(emblemHalf, emblemHalf),
-        const [Color(0xFFA3124F), Color(0xFF6B0032)],
+        const [Color(0xFFC21863), Color(0xFF5C0029)],
       );
       canvas.drawPath(
         playPath,

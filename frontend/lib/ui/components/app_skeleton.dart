@@ -37,7 +37,8 @@ class AppSkeletonizer extends StatelessWidget {
   }
 }
 
-/// Home screen loading skeleton: horizontal category shelves mirroring the real poster cards.
+/// Home screen loading skeleton: horizontal category shelves mirroring the real poster cards,
+/// dynamically filling tall desktop & mobile viewports vertically.
 class HomeFeedSkeleton extends StatelessWidget {
   final bool isMobile;
 
@@ -45,13 +46,21 @@ class HomeFeedSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.of(context).size.height;
+    final shelfHeight = isMobile ? 236.0 : 272.0;
+    final shelfCount = ((screenHeight / shelfHeight).ceil()).clamp(3, 6);
+
     return AppSkeletonizer(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CategoryShelfSkeleton(isMobile: isMobile, wrapInSkeletonizer: false),
-          const SizedBox(height: 6),
-          CategoryShelfSkeleton(isMobile: isMobile, wrapInSkeletonizer: false),
+          for (int i = 0; i < shelfCount; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            CategoryShelfSkeleton(
+              isMobile: isMobile,
+              wrapInSkeletonizer: false,
+            ),
+          ],
         ],
       ),
     );
@@ -59,6 +68,7 @@ class HomeFeedSkeleton extends StatelessWidget {
 }
 
 /// Horizontal category shelf skeleton used on initial Home load and infinite bottom lazy-load.
+/// Dynamically computes card count so ultra-wide and 1080p/1440p/4K desktops fill edge-to-edge.
 class CategoryShelfSkeleton extends StatelessWidget {
   final bool isMobile;
   final bool wrapInSkeletonizer;
@@ -72,9 +82,12 @@ class CategoryShelfSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppColors.of(context);
+    final screenWidth = MediaQuery.of(context).size.width;
     final hPad = isMobile ? 16.0 : 24.0;
     final cardWidth = isMobile ? 128.0 : 152.0;
     final shelfHeight = isMobile ? 236.0 : 272.0;
+    final dynamicCardCount =
+        (((screenWidth - hPad) / (cardWidth + 12.0)).ceil() + 1).clamp(5, 20);
 
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,7 +108,7 @@ class CategoryShelfSkeleton extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             physics: const NeverScrollableScrollPhysics(),
             padding: EdgeInsets.symmetric(horizontal: hPad),
-            itemCount: 5,
+            itemCount: dynamicCardCount,
             separatorBuilder: (_, __) => const SizedBox(width: 12),
             itemBuilder: (_, __) => Container(
               width: cardWidth,
@@ -154,17 +167,24 @@ class ExploreGridSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppColors.of(context);
+    final mqSize = MediaQuery.of(context).size;
+    final cols = crossAxisCount.clamp(2, 14);
+    final approxCardHeight = ((mqSize.width / cols) / 0.67) + 12.0;
+    final fullRows = ((mqSize.height / approxCardHeight).ceil() + 1).clamp(
+      3,
+      8,
+    );
     return AppSkeletonizer(
       child: GridView.builder(
         padding: padding,
         physics: const NeverScrollableScrollPhysics(),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: crossAxisCount,
+          crossAxisCount: cols,
           childAspectRatio: 0.67,
           crossAxisSpacing: 10,
           mainAxisSpacing: 12,
         ),
-        itemCount: crossAxisCount * 3,
+        itemCount: cols * fullRows,
         itemBuilder: (_, __) => Container(
           decoration: BoxDecoration(
             color: palette.surface,

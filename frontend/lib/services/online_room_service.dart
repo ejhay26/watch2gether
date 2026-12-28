@@ -55,6 +55,7 @@ class OnlineRoomService extends ChangeNotifier {
   Function(String userId, String username, bool isTyping)? onTypingChanged;
   Function(String fromId, String toId)? onHostTransferred;
   Function(String userId, String status)? onMemberStatusChanged;
+  Function(Map<String, dynamic> packet)? onCustomPacketReceived;
   Function(Participant user)? onUserJoined;
   Function(String userId)? onUserLeft;
 
@@ -280,6 +281,9 @@ class OnlineRoomService extends ChangeNotifier {
                   encryptedData,
                   _activeRoomCode!,
                 );
+                if (senderId != null && decrypted['sender_id'] == null) {
+                  decrypted['sender_id'] = senderId;
+                }
                 _handleDecryptedEvent(decrypted, onJoinedRoomState);
               }
             }
@@ -562,6 +566,10 @@ class OnlineRoomService extends ChangeNotifier {
           }
         }
         break;
+
+      default:
+        onCustomPacketReceived?.call(msg);
+        break;
     }
   }
 
@@ -792,6 +800,30 @@ class OnlineRoomService extends ChangeNotifier {
     });
   }
 
+  void sendCustomPacket(Map<String, dynamic> packet) {
+    _broadcastEncrypted({'sender_id': _currentUserId ?? '', ...packet});
+  }
+
+  void updateLocalState(
+    RoomStateData nextState, {
+    bool broadcastFullState = false,
+  }) {
+    _state = nextState;
+    _participants
+      ..clear()
+      ..addAll(nextState.participants);
+    _recentChat
+      ..clear()
+      ..addAll(nextState.recentChat);
+    if (broadcastFullState && _isHost) {
+      _broadcastEncrypted({
+        'type': 'ROOM_STATE',
+        'room_state': _serializeState(nextState),
+      });
+    }
+    notifyListeners();
+  }
+
   void sendRename(String newName, {required String userId}) {
     _broadcastEncrypted({
       'type': 'USER_RENAMED',
@@ -912,27 +944,7 @@ class OnlineRoomService extends ChangeNotifier {
     }
   }
 
-  Map<String, dynamic> _serializeState(RoomStateData s) {
-    return {
-      'room_id': s.roomId,
-      'host_id': s.hostId,
-      'media_id': s.mediaId,
-      'title': s.title,
-      'stream_url': s.streamUrl,
-      'episode_id': s.episodeId,
-      if (s.serverId != null) 'server_id': s.serverId,
-      if (s.serverName != null) 'server_name': s.serverName,
-      'headers': s.headers,
-      'playback_position': s.playbackPosition,
-      'is_playing': s.isPlaying,
-      'last_updated': s.lastUpdated.toIso8601String(),
-      'participants': s.participants.map((p) => p.toJson()).toList(),
-      'recent_chat': s.recentChat.map((c) => c.toJson()).toList(),
-      'host_app_version': s.hostAppVersion ?? kAppSyncVersion,
-      'sync_protocol_version': s.syncProtocolVersion,
-      'buffer_wait_enabled': s.bufferWaitEnabled,
-    };
-  }
+  Map<String, dynamic> _serializeState(RoomStateData s) => s.toJson();
 
   Future<void> disconnect() async {
     _heartbeatTimer?.cancel();

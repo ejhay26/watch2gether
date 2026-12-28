@@ -105,9 +105,7 @@ void main(List<String> args) async {
   LiquidGlassConfiguration.batchShaderBlurDispersion = false;
 
   if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-    await SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-    ]);
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   }
 
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
@@ -162,14 +160,13 @@ void main(List<String> args) async {
 class Watch2GetherApp extends StatelessWidget {
   final bool initialDarkMode;
 
-  const Watch2GetherApp({
-    super.key,
-    this.initialDarkMode = true,
-  });
+  const Watch2GetherApp({super.key, this.initialDarkMode = true});
 
   @override
   Widget build(BuildContext context) {
-    final initTheme = initialDarkMode ? AppTheme.darkTheme() : AppTheme.lightTheme();
+    final initTheme = initialDarkMode
+        ? AppTheme.darkTheme()
+        : AppTheme.lightTheme();
     return ThemeProvider(
       initTheme: initTheme,
       duration: const Duration(milliseconds: 560),
@@ -181,13 +178,17 @@ class Watch2GetherApp extends StatelessWidget {
           title: 'JakiFlix',
           debugShowCheckedModeBanner: false,
           theme: activeTheme,
-          themeMode: activeTheme.brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+          themeMode: activeTheme.brightness == Brightness.dark
+              ? ThemeMode.dark
+              : ThemeMode.light,
           scrollBehavior: const AppleScrollBehavior(),
           builder: (context, child) {
             final appChild = child ?? const SizedBox.shrink();
-            final useMobileVolumeHud = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+            final useMobileVolumeHud =
+                !kIsWeb && (Platform.isAndroid || Platform.isIOS);
             final playback = context.watch<PlaybackService>();
-            final pipCtrl = (!kIsWeb && Platform.isAndroid && playback.isInAndroidPip)
+            final pipCtrl =
+                (!kIsWeb && Platform.isAndroid && playback.isInAndroidPip)
                 ? playback.effectivePipController
                 : null;
             final layeredApp = pipCtrl == null
@@ -200,12 +201,90 @@ class Watch2GetherApp extends StatelessWidget {
                       Positioned.fill(
                         child: ColoredBox(
                           color: Colors.black,
-                          child: Center(
-                            child: Video(
-                              controller: pipCtrl,
-                              controls: NoVideoControls,
-                              fit: BoxFit.contain,
-                            ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Center(
+                                child: Video(
+                                  controller: pipCtrl,
+                                  controls: NoVideoControls,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: StreamBuilder<Duration>(
+                                  stream: pipCtrl.player.stream.position,
+                                  initialData: pipCtrl.player.state.position,
+                                  builder: (context, posSnap) {
+                                    final durMs = pipCtrl
+                                        .player
+                                        .state
+                                        .duration
+                                        .inMilliseconds;
+                                    if (durMs <= 0) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final posMs =
+                                        (posSnap.data ??
+                                                pipCtrl.player.state.position)
+                                            .inMilliseconds;
+                                    final bufMs = pipCtrl
+                                        .player
+                                        .state
+                                        .buffer
+                                        .inMilliseconds;
+                                    final played = (posMs / durMs).clamp(
+                                      0.0,
+                                      1.0,
+                                    );
+                                    final buffered = (bufMs / durMs).clamp(
+                                      0.0,
+                                      1.0,
+                                    );
+                                    return SizedBox(
+                                      height: 2.5,
+                                      child: LayoutBuilder(
+                                        builder: (context, constraints) {
+                                          final w = constraints.maxWidth;
+                                          return Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              const ColoredBox(
+                                                color: Color(0x33FFFFFF),
+                                              ),
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: SizedBox(
+                                                  width: w * buffered,
+                                                  height: 2.5,
+                                                  child: const ColoredBox(
+                                                    color: Color(0x55FFFFFF),
+                                                  ),
+                                                ),
+                                              ),
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: SizedBox(
+                                                  width: w * played,
+                                                  height: 2.5,
+                                                  child: const ColoredBox(
+                                                    color:
+                                                        AppColors.accentBright,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          );
+                                        },
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
