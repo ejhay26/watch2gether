@@ -1,4 +1,4 @@
-﻿import 'dart:io' show Platform;
+import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -23,10 +23,7 @@ import '../player/player_screen.dart';
 class HistoryScreen extends StatefulWidget {
   final VoidCallback onNavigateHome;
 
-  const HistoryScreen({
-    super.key,
-    required this.onNavigateHome,
-  });
+  const HistoryScreen({super.key, required this.onNavigateHome});
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -124,7 +121,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> _backfillHistoryPosters(List<WatchHistoryItem> items) async {
     final missingIds = items
-        .where((it) => it.poster.trim().isEmpty && it.mediaId.startsWith('tmdb-'))
+        .where(
+          (it) => it.poster.trim().isEmpty && it.mediaId.startsWith('tmdb-'),
+        )
         .map((it) => it.mediaId)
         .toSet()
         .take(12)
@@ -152,9 +151,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   List<WatchHistoryItem> get _filteredItems {
     if (_filterIndex == 1) {
-      return _items.where((it) => !it.isWatched && it.progressPercent > 0.0).toList();
+      return _items
+          .where((it) => !it.isWatched && it.progressPercent > 0.0)
+          .toList();
     } else if (_filterIndex == 2) {
-      return _items.where((it) => it.isWatched || it.progressPercent >= 0.90).toList();
+      return _items
+          .where((it) => it.isWatched || it.progressPercent >= 0.90)
+          .toList();
     }
     return _items;
   }
@@ -166,7 +169,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
       title: item.title,
       poster: item.poster,
       episodeId: item.episodeId ?? '',
-      timestampSeconds: newWatched ? (item.durationSeconds > 0 ? item.durationSeconds : 1) : 0,
+      timestampSeconds: newWatched
+          ? (item.durationSeconds > 0 ? item.durationSeconds : 1)
+          : 0,
       durationSeconds: item.durationSeconds,
       isWatched: newWatched,
     );
@@ -179,8 +184,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.only(bottom: 84, left: 16, right: 16),
             backgroundColor: AppColors.surfaceElevated,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppColors.surfaceBorder)),
-            content: Text(newWatched ? 'Marked "${item.title}" as watched' : 'Marked "${item.title}" as unwatched'),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.surfaceBorder),
+            ),
+            content: Text(
+              newWatched
+                  ? 'Marked "${item.title}" as watched'
+                  : 'Marked "${item.title}" as unwatched',
+            ),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -195,7 +207,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
     if (success) {
       setState(() {
-        _items.removeWhere((i) => i.id == item.id || (i.mediaId == item.mediaId && i.episodeId == item.episodeId));
+        _items.removeWhere(
+          (i) =>
+              i.id == item.id ||
+              (i.mediaId == item.mediaId && i.episodeId == item.episodeId),
+        );
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -203,7 +219,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.only(bottom: 84, left: 16, right: 16),
             backgroundColor: const Color(0xFF1E2235),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Color(0xFF334155))),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: Color(0xFF334155)),
+            ),
             content: Text('Removed "${item.title}" from history'),
             duration: const Duration(seconds: 2),
           ),
@@ -256,7 +275,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       overview: 'Resume from ${item.formattedProgress}',
     );
 
-    MediaOverviewModal.show(context, mediaItem);
+    MediaOverviewModal.show(context, mediaItem, resumeItem: item);
   }
 
   @override
@@ -274,7 +293,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final headerBar = SafeArea(
       bottom: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 10, isMobile ? 16 : 24, 8),
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? 16 : 24,
+          10,
+          isMobile ? 16 : 24,
+          8,
+        ),
         child: Row(
           children: [
             Container(
@@ -282,10 +306,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
               decoration: BoxDecoration(
                 color: AppColors.accent.withOpacity(0.24),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: palette.accentBright.withOpacity(0.35)),
+                border: Border.all(
+                  color: palette.accentBright.withOpacity(0.35),
+                ),
               ),
               child: Icon(
-                _activeSection == 1 ? Icons.download_for_offline_rounded : Icons.history_rounded,
+                _activeSection == 1
+                    ? Icons.download_for_offline_rounded
+                    : Icons.history_rounded,
                 color: palette.accentBright,
                 size: 24,
               ),
@@ -303,7 +331,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.2,
-                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                      shadows: palette.isDark
+                          ? AppColors.frostedTextShadows
+                          : null,
                     ),
                   ),
                   Text(
@@ -317,7 +347,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           ? palette.accentBright.withOpacity(0.95)
                           : palette.textSecondary,
                       fontSize: 12,
-                      shadows: palette.isDark ? AppColors.frostedTextShadows : null,
+                      shadows: palette.isDark
+                          ? AppColors.frostedTextShadows
+                          : null,
                     ),
                   ),
                 ],
@@ -325,13 +357,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
             if (_activeSection == 0 && _items.isNotEmpty)
               IconButton(
-                icon: Icon(Icons.delete_sweep_rounded, color: palette.iconMuted, size: 22),
+                icon: Icon(
+                  Icons.delete_sweep_rounded,
+                  color: palette.iconMuted,
+                  size: 22,
+                ),
                 tooltip: 'Clear All History',
                 onPressed: _clearAll,
               )
             else if (_activeSection == 1 && activeDlCount > 0 && dlSvc != null)
               IconButton(
-                icon: Icon(Icons.pause_circle_outline_rounded, color: palette.accentBright, size: 22),
+                icon: Icon(
+                  Icons.pause_circle_outline_rounded,
+                  color: palette.accentBright,
+                  size: 22,
+                ),
                 tooltip: 'Pause Active Downloads',
                 onPressed: dlSvc.pauseAll,
               ),
@@ -359,15 +399,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 duration: AppMotion.fast,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: _activeSection == 0 ? AppColors.accent : Colors.transparent,
+                  color: _activeSection == 0
+                      ? AppColors.accent
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   'Watch History',
                   style: TextStyle(
-                    color: _activeSection == 0 ? Colors.white : palette.textSecondary,
-                    fontWeight: _activeSection == 0 ? FontWeight.bold : FontWeight.w500,
+                    color: _activeSection == 0
+                        ? Colors.white
+                        : palette.textSecondary,
+                    fontWeight: _activeSection == 0
+                        ? FontWeight.bold
+                        : FontWeight.w500,
                     fontSize: 12.5,
                   ),
                 ),
@@ -382,15 +428,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 duration: AppMotion.fast,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: _activeSection == 1 ? AppColors.accent : Colors.transparent,
+                  color: _activeSection == 1
+                      ? AppColors.accent
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   dlCount > 0 ? 'Downloads ($dlCount)' : 'Downloads',
                   style: TextStyle(
-                    color: _activeSection == 1 ? Colors.white : palette.textSecondary,
-                    fontWeight: _activeSection == 1 ? FontWeight.bold : FontWeight.w500,
+                    color: _activeSection == 1
+                        ? Colors.white
+                        : palette.textSecondary,
+                    fontWeight: _activeSection == 1
+                        ? FontWeight.bold
+                        : FontWeight.w500,
                     fontSize: 12.5,
                   ),
                 ),
@@ -415,157 +467,205 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 bottom: false,
                 child: LiquidGlassBatch(
                   child: RefreshIndicator(
-                  onRefresh: _loadHistory,
-                  edgeOffset: topPad + 82,
-                  color: palette.accentBright,
-                  backgroundColor: palette.surfaceElevated,
-                  child: CustomScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: SizedBox(height: topPad + 88),
-                      ),
+                    onRefresh: _loadHistory,
+                    edgeOffset: topPad + 82,
+                    color: palette.accentBright,
+                    backgroundColor: palette.surfaceElevated,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: SizedBox(height: topPad + 88),
+                        ),
 
-                      // Top Section Switcher (Watch History | Downloads)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(isMobile ? 16 : 24, 4, isMobile ? 16 : 24, 6),
-                          child: isFrosted
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: BackdropFilter(
-                                    filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                                    child: sectionSwitcherInner,
+                        // Top Section Switcher (Watch History | Downloads)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              isMobile ? 16 : 24,
+                              4,
+                              isMobile ? 16 : 24,
+                              6,
+                            ),
+                            child: isFrosted
+                                ? ClipRRect(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: BackdropFilter(
+                                      filter: ui.ImageFilter.blur(
+                                        sigmaX: 14,
+                                        sigmaY: 14,
+                                      ),
+                                      child: sectionSwitcherInner,
+                                    ),
+                                  )
+                                : sectionSwitcherInner,
+                          ),
+                        ),
+
+                        if (_activeSection == 1)
+                          ..._buildDownloadsSlivers(dlSvc, isMobile)
+                        else ...[
+                          // Filter Chips (Horizontally scrollable to guarantee 0 overflow on narrow phones)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isMobile ? 16 : 24,
+                                vertical: 8,
+                              ),
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: const BouncingScrollPhysics(),
+                                child: Row(
+                                  children: [
+                                    _buildFilterChip(
+                                      'All (${_items.length})',
+                                      0,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _buildFilterChip(
+                                      'In Progress (${_items.where((i) => !i.isWatched && i.progressPercent > 0).length})',
+                                      1,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _buildFilterChip(
+                                      'Watched (${_items.where((i) => i.isWatched || i.progressPercent >= 0.9).length})',
+                                      2,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          // Body content
+                          if (_isLoading)
+                            SliverToBoxAdapter(
+                              child: HistoryListSkeleton(isMobile: isMobile),
+                            )
+                          else if (_error != null)
+                            SliverFillRemaining(
+                              child: Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      color: Colors.redAccent,
+                                      size: 48,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _error!,
+                                      style: TextStyle(
+                                        color: palette.textPrimary,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    ElevatedButton(
+                                      onPressed: _loadHistory,
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.accent,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      child: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else if (_filteredItems.isEmpty)
+                            SliverFillRemaining(
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(32),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.video_library_outlined,
+                                        size: 64,
+                                        color: palette.textMuted,
+                                      ),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        'No Watch History Yet',
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        _filterIndex == 0
+                                            ? 'Movies and anime episodes you play will automatically appear here with progress bars so you can resume anytime.'
+                                            : 'No items match the selected filter.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: palette.textSecondary,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 20),
+                                      ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.accent,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 20,
+                                            vertical: 12,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.explore_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text(
+                                          'Discover Movies & Anime',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        onPressed: widget.onNavigateHome,
+                                      ),
+                                    ],
                                   ),
-                                )
-                              : sectionSwitcherInner,
-                        ),
-                      ),
-
-              if (_activeSection == 1)
-                ..._buildDownloadsSlivers(dlSvc, isMobile)
-              else ...[
-              // Filter Chips (Horizontally scrollable to guarantee 0 overflow on narrow phones)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24, vertical: 8),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: Row(
-                      children: [
-                        _buildFilterChip('All (${_items.length})', 0),
-                        const SizedBox(width: 8),
-                        _buildFilterChip(
-                          'In Progress (${_items.where((i) => !i.isWatched && i.progressPercent > 0).length})',
-                          1,
-                        ),
-                        const SizedBox(width: 8),
-                        _buildFilterChip(
-                          'Watched (${_items.where((i) => i.isWatched || i.progressPercent >= 0.9).length})',
-                          2,
-                        ),
+                                ),
+                              ),
+                            )
+                          else
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                isMobile ? 12 : 24,
+                                8,
+                                isMobile ? 12 : 24,
+                                90, // Leave room for floating navigation bar
+                              ),
+                              sliver: SliverList(
+                                delegate: SliverChildBuilderDelegate((
+                                  context,
+                                  index,
+                                ) {
+                                  final item = _filteredItems[index];
+                                  return _buildHistoryCard(item, isMobile);
+                                }, childCount: _filteredItems.length),
+                              ),
+                            ),
+                        ],
                       ],
                     ),
                   ),
                 ),
               ),
-
-              // Body content
-              if (_isLoading)
-                SliverToBoxAdapter(
-                  child: HistoryListSkeleton(isMobile: isMobile),
-                )
-              else if (_error != null)
-                SliverFillRemaining(
-                  child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 48),
-                        const SizedBox(height: 12),
-                        Text(_error!, style: TextStyle(color: palette.textPrimary, fontSize: 15)),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: _loadHistory,
-                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.accent, foregroundColor: Colors.white),
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else if (_filteredItems.isEmpty)
-                SliverFillRemaining(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.video_library_outlined, size: 64, color: palette.textMuted),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No Watch History Yet',
-                            style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _filterIndex == 0
-                                ? 'Movies and anime episodes you play will automatically appear here with progress bars so you can resume anytime.'
-                                : 'No items match the selected filter.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: palette.textSecondary, fontSize: 13),
-                          ),
-                          const SizedBox(height: 20),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.accent,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            icon: const Icon(Icons.explore_rounded, size: 18),
-                            label: const Text('Discover Movies & Anime', style: TextStyle(fontWeight: FontWeight.bold)),
-                            onPressed: widget.onNavigateHome,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    isMobile ? 12 : 24,
-                    8,
-                    isMobile ? 12 : 24,
-                    90, // Leave room for floating navigation bar
-                  ),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final item = _filteredItems[index];
-                        return _buildHistoryCard(item, isMobile);
-                      },
-                      childCount: _filteredItems.length,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
             ),
           ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: headerBar,
-          ),
+          Positioned(top: 0, left: 0, right: 0, child: headerBar),
         ],
       ),
     );
@@ -573,13 +673,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Widget _buildDownloadsLocationCard(DownloadService? dlSvc, bool isMobile) {
     final palette = AppColors.of(context);
-    final isDesktop = !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
-    final pathText = (_downloadsDirPath != null && _downloadsDirPath!.isNotEmpty)
+    final isDesktop =
+        !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    final pathText =
+        (_downloadsDirPath != null && _downloadsDirPath!.isNotEmpty)
         ? _downloadsDirPath!
         : (kIsWeb ? 'Unavailable on web' : 'Resolving download folder...');
 
     return Container(
-      margin: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 10, isMobile ? 12 : 24, 4),
+      margin: EdgeInsets.fromLTRB(
+        isMobile ? 12 : 24,
+        10,
+        isMobile ? 12 : 24,
+        4,
+      ),
       child: LiquidGlassCard(
         borderRadius: 14,
         blurBackdrop: true,
@@ -605,24 +712,35 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     pathText,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11.5,
+                    ),
                   ),
                 ],
               ),
             ),
-            if (!kIsWeb && _downloadsDirPath != null && _downloadsDirPath!.isNotEmpty) ...[
+            if (!kIsWeb &&
+                _downloadsDirPath != null &&
+                _downloadsDirPath!.isNotEmpty) ...[
               const SizedBox(width: 8),
               if (isDesktop && dlSvc != null)
                 TextButton.icon(
                   style: TextButton.styleFrom(
                     foregroundColor: palette.accentBright,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     visualDensity: VisualDensity.compact,
                   ),
                   icon: const Icon(Icons.folder_open_rounded, size: 16),
                   label: const Text(
                     'Open Folder',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   onPressed: () => dlSvc.openDownloadsFolder(),
                 )
@@ -630,11 +748,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 IconButton(
                   tooltip: 'Copy path',
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.copy_rounded, color: palette.accentBright, size: 18),
+                  icon: Icon(
+                    Icons.copy_rounded,
+                    color: palette.accentBright,
+                    size: 18,
+                  ),
                   onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: _downloadsDirPath!));
+                    await Clipboard.setData(
+                      ClipboardData(text: _downloadsDirPath!),
+                    );
                     if (mounted) {
-                      AppToast.show(context, 'Download path copied', type: ToastType.success);
+                      AppToast.show(
+                        context,
+                        'Download path copied',
+                        type: ToastType.success,
+                      );
                     }
                   },
                 ),
@@ -661,28 +789,47 @@ class _HistoryScreenState extends State<HistoryScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.download_for_offline_outlined, size: 64, color: palette.textMuted),
+                  Icon(
+                    Icons.download_for_offline_outlined,
+                    size: 64,
+                    color: palette.textMuted,
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     'No Offline Downloads Yet',
-                    style: TextStyle(color: palette.textPrimary, fontSize: 18, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     'Save movies or entire series seasons to device storage from any title preview to watch completely offline.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                    ),
                   ),
                   const SizedBox(height: 20),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.accent,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     icon: const Icon(Icons.explore_rounded, size: 18),
-                    label: const Text('Browse Titles', style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: const Text(
+                      'Browse Titles',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     onPressed: widget.onNavigateHome,
                   ),
                 ],
@@ -696,7 +843,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return [
       locationSliver,
       SliverPadding(
-        padding: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 10, isMobile ? 12 : 24, 100),
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? 12 : 24,
+          10,
+          isMobile ? 12 : 24,
+          100,
+        ),
         sliver: SliverList(
           delegate: SliverChildBuilderDelegate(
             (ctx, idx) => _buildDownloadCard(dlSvc, tasks[idx], isMobile),
@@ -707,9 +859,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
     ];
   }
 
-  Widget _buildDownloadCard(DownloadService dlSvc, DownloadTask task, bool isMobile) {
+  Widget _buildDownloadCard(
+    DownloadService dlSvc,
+    DownloadTask task,
+    bool isMobile,
+  ) {
     final palette = AppColors.of(context);
-    final isDone = task.status == DownloadStatus.completed && task.localVideoPath != null;
+    final isDone =
+        task.status == DownloadStatus.completed && task.localVideoPath != null;
     final isFailed = task.status == DownloadStatus.failed;
     final isPaused = task.status == DownloadStatus.paused;
     final pct = (task.progress * 100).round();
@@ -726,7 +883,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         statusColor = AppColors.accentBright;
         break;
       case DownloadStatus.downloading:
-        statusLabel = 'Downloading $pct% • ${_formatBytes(task.bytesDownloaded)}';
+        statusLabel =
+            'Downloading $pct% • ${_formatBytes(task.bytesDownloaded)}';
         statusColor = AppColors.accentBright;
         break;
       case DownloadStatus.paused:
@@ -734,7 +892,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
         statusColor = palette.textSecondary;
         break;
       case DownloadStatus.failed:
-        statusLabel = task.error?.isNotEmpty == true ? 'Failed: ${task.error}' : 'Download failed';
+        statusLabel = task.error?.isNotEmpty == true
+            ? 'Failed: ${task.error}'
+            : 'Download failed';
         statusColor = palette.accentBright;
         break;
       case DownloadStatus.queued:
@@ -765,7 +925,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     ? Image.network(
                         task.poster,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Icon(Icons.movie_rounded, color: palette.textMuted),
+                        errorBuilder: (_, __, ___) =>
+                            Icon(Icons.movie_rounded, color: palette.textMuted),
                       )
                     : Icon(Icons.movie_rounded, color: palette.textMuted),
               ),
@@ -778,16 +939,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: palette.isDark ? 0.35 : 0.14),
+                          color: AppColors.accent.withValues(
+                            alpha: palette.isDark ? 0.35 : 0.14,
+                          ),
                           borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: AppColors.accentBright.withValues(alpha: 0.45)),
+                          border: Border.all(
+                            color: AppColors.accentBright.withValues(
+                              alpha: 0.45,
+                            ),
+                          ),
                         ),
                         child: Text(
-                          task.resolvedQuality.isNotEmpty ? task.resolvedQuality : task.preferredQuality,
+                          task.resolvedQuality.isNotEmpty
+                              ? task.resolvedQuality
+                              : task.preferredQuality,
                           style: TextStyle(
-                            color: palette.isDark ? Colors.white : AppColors.accent,
+                            color: palette.isDark
+                                ? Colors.white
+                                : AppColors.accent,
                             fontSize: 9.5,
                             fontWeight: FontWeight.bold,
                           ),
@@ -800,7 +974,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     task.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   if (task.subtitle != null && task.subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 2),
@@ -808,7 +986,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       task.subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 6),
@@ -816,7 +997,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     statusLabel,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: statusColor, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: statusColor,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   if (task.isActive || isPaused) ...[
                     const SizedBox(height: 6),
@@ -826,7 +1011,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         value: task.progress > 0.02 ? task.progress : null,
                         minHeight: 4,
                         backgroundColor: palette.surfaceBorder,
-                        valueColor: AlwaysStoppedAnimation<Color>(isPaused ? palette.textSecondary : AppColors.accentBright),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          isPaused
+                              ? palette.textSecondary
+                              : AppColors.accentBright,
+                        ),
                       ),
                     ),
                   ],
@@ -838,12 +1027,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accent,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
                             visualDensity: VisualDensity.compact,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                           icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                          label: const Text('Play Offline', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          label: const Text(
+                            'Play Offline',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                           onPressed: () => _playOfflineDownload(task),
                         )
                       else if (isPaused || isFailed)
@@ -851,12 +1051,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accent,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
                             visualDensity: VisualDensity.compact,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                           icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                          label: Text(isFailed ? 'Retry' : 'Resume', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          label: Text(
+                            isFailed ? 'Retry' : 'Resume',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                           onPressed: () => dlSvc.resumeTask(task.id),
                         )
                       else
@@ -864,23 +1075,41 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: palette.textPrimary,
                             side: BorderSide(color: palette.surfaceBorder),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
                             visualDensity: VisualDensity.compact,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                           icon: const Icon(Icons.pause_rounded, size: 16),
-                          label: const Text('Pause', style: TextStyle(fontSize: 11.5)),
+                          label: const Text(
+                            'Pause',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
                           onPressed: () => dlSvc.pauseTask(task.id),
                         ),
                       const SizedBox(width: 8),
                       IconButton(
-                        icon: Icon(Icons.delete_outline_rounded, color: palette.iconMuted, size: 19),
-                        tooltip: isDone ? 'Delete Offline Copy' : 'Cancel Download',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: palette.iconMuted,
+                          size: 19,
+                        ),
+                        tooltip: isDone
+                            ? 'Delete Offline Copy'
+                            : 'Cancel Download',
                         visualDensity: VisualDensity.compact,
                         onPressed: () async {
                           await dlSvc.deleteDownload(task.id);
                           if (mounted) {
-                            AppToast.show(context, 'Removed "${task.title}" download', type: ToastType.info);
+                            AppToast.show(
+                              context,
+                              'Removed "${task.title}" download',
+                              type: ToastType.info,
+                            );
                           }
                         },
                       ),
@@ -906,10 +1135,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
         color: isSelected
             ? AppColors.accent.withValues(alpha: isFrosted ? 0.80 : 1.0)
             : (isFrosted
-                ? (palette.isDark
-                    ? Colors.white.withValues(alpha: 0.10)
-                    : Colors.white.withValues(alpha: 0.62))
-                : palette.surfaceElevated),
+                  ? (palette.isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.white.withValues(alpha: 0.62))
+                  : palette.surfaceElevated),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isSelected
@@ -920,7 +1149,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
       child: Text(
         label,
         style: TextStyle(
-          color: isSelected ? Colors.white : (isFrosted ? palette.textPrimary : palette.textSecondary),
+          color: isSelected
+              ? Colors.white
+              : (isFrosted ? palette.textPrimary : palette.textSecondary),
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
         ),
@@ -973,7 +1204,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         ? Image.network(
                             item.poster,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Icon(Icons.movie_rounded, color: palette.textMuted),
+                            errorBuilder: (_, __, ___) => Icon(
+                              Icons.movie_rounded,
+                              color: palette.textMuted,
+                            ),
                           )
                         : Icon(Icons.movie_rounded, color: palette.textMuted),
                     // Progress indicator on poster
@@ -989,7 +1223,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           widthFactor: item.progressPercent,
                           child: Container(
                             decoration: BoxDecoration(
-                              color: item.isWatched ? palette.accentBright : AppColors.accent,
+                              color: item.isWatched
+                                  ? palette.accentBright
+                                  : AppColors.accent,
                               borderRadius: BorderRadius.circular(2),
                             ),
                           ),
@@ -1005,7 +1241,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             color: Colors.black.withOpacity(0.55),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 24,
+                          ),
                         ),
                       ),
                     ),
@@ -1025,58 +1265,104 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     children: [
                       if (item.isWatched)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           margin: const EdgeInsets.only(right: 6),
                           decoration: BoxDecoration(
                             color: palette.accent.withValues(alpha: 0.24),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: palette.accentBright, width: 0.8),
+                            border: Border.all(
+                              color: palette.accentBright,
+                              width: 0.8,
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.check_circle_rounded, color: palette.accentBright, size: 10),
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: palette.accentBright,
+                                size: 10,
+                              ),
                               const SizedBox(width: 3),
-                              Text('WATCHED', style: TextStyle(color: palette.accentBright, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                              Text(
+                                'WATCHED',
+                                style: TextStyle(
+                                  color: palette.accentBright,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ],
                           ),
                         )
                       else if (item.progressPercent > 0)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           margin: const EdgeInsets.only(right: 6),
                           decoration: BoxDecoration(
                             color: AppColors.accent.withOpacity(0.28),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.accentBright, width: 0.8),
+                            border: Border.all(
+                              color: AppColors.accentBright,
+                              width: 0.8,
+                            ),
                           ),
                           child: Text(
                             '${(item.progressPercent * 100).toInt()}%',
-                            style: const TextStyle(color: AppColors.accentBright, fontSize: 9.5, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                              color: AppColors.accentBright,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       if (item.episodeId != null && item.episodeId!.isNotEmpty)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.08),
+                            color:
+                                (palette.isDark ? Colors.white : Colors.black)
+                                    .withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: Text('SERIES', style: TextStyle(color: palette.textSecondary, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                          child: Text(
+                            'SERIES',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Text(
                     item.title,
-                    style: TextStyle(color: palette.textPrimary, fontSize: 14.5, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
                   Text(
                     item.formattedProgress,
-                    style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11.5,
+                    ),
                   ),
                   const SizedBox(height: 10),
 
@@ -1088,15 +1374,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.accent,
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           visualDensity: VisualDensity.compact,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                           elevation: 0,
                         ),
                         icon: const Icon(Icons.play_arrow_rounded, size: 16),
                         label: Text(
-                          item.progressPercent > 0 && !item.isWatched ? 'Resume' : 'Watch',
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                          item.progressPercent > 0 && !item.isWatched
+                              ? 'Resume'
+                              : 'Watch',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         onPressed: () => _openItem(item),
                       ),
@@ -1105,18 +1401,28 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       // Mark as Watched Toggle
                       IconButton(
                         icon: Icon(
-                          item.isWatched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
-                          color: item.isWatched ? palette.accentBright : palette.iconMuted,
+                          item.isWatched
+                              ? Icons.check_circle_rounded
+                              : Icons.check_circle_outline_rounded,
+                          color: item.isWatched
+                              ? palette.accentBright
+                              : palette.iconMuted,
                           size: 20,
                         ),
-                        tooltip: item.isWatched ? 'Mark as Unwatched' : 'Mark as Watched',
+                        tooltip: item.isWatched
+                            ? 'Mark as Unwatched'
+                            : 'Mark as Watched',
                         visualDensity: VisualDensity.compact,
                         onPressed: () => _toggleWatched(item),
                       ),
 
                       // Delete from History
                       IconButton(
-                        icon: Icon(Icons.delete_outline_rounded, color: palette.iconMuted, size: 19),
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: palette.iconMuted,
+                          size: 19,
+                        ),
                         tooltip: 'Remove',
                         visualDensity: VisualDensity.compact,
                         onPressed: () => _deleteItem(item),

@@ -16,6 +16,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../constants/theme.dart';
 import '../../models/download_model.dart';
+import '../../models/history_model.dart';
 import '../../models/media_item.dart' hide SubtitleTrack;
 import '../../models/media_item.dart' as models show SubtitleTrack;
 import '../../services/api_service.dart';
@@ -75,6 +76,9 @@ class PlayerScreen extends StatefulWidget {
   final bool animateFromMiniPlayer;
   final Rect? startFromRect;
   final String? localSubtitlePath;
+  final int initialPositionSeconds;
+  final String? initialSubtitleTrack;
+  final String? initialSubtitleUrl;
 
   const PlayerScreen({
     super.key,
@@ -99,6 +103,9 @@ class PlayerScreen extends StatefulWidget {
     this.animateFromMiniPlayer = false,
     this.startFromRect,
     this.localSubtitlePath,
+    this.initialPositionSeconds = 0,
+    this.initialSubtitleTrack,
+    this.initialSubtitleUrl,
   });
 
   /// Builds a transparent transition route so [PlayerScreen] can animate smoothly
@@ -125,6 +132,9 @@ class PlayerScreen extends StatefulWidget {
     bool animateFromMiniPlayer = false,
     Rect? startFromRect,
     String? localSubtitlePath,
+    int initialPositionSeconds = 0,
+    String? initialSubtitleTrack,
+    String? initialSubtitleUrl,
   }) {
     return PageRouteBuilder<void>(
       opaque: false,
@@ -153,6 +163,9 @@ class PlayerScreen extends StatefulWidget {
         animateFromMiniPlayer: animateFromMiniPlayer,
         startFromRect: startFromRect,
         localSubtitlePath: localSubtitlePath,
+        initialPositionSeconds: initialPositionSeconds,
+        initialSubtitleTrack: initialSubtitleTrack,
+        initialSubtitleUrl: initialSubtitleUrl,
       ),
       transitionsBuilder: (ctx, animation, secondaryAnimation, child) {
         if (animateFromMiniPlayer || startFromRect != null) return child;
@@ -219,6 +232,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   List<SkipSegment> _mergedSkipSegments = [];
   final Set<String> _autoSkippedSegmentKeys = {};
   int _skipLoadToken = 0;
+  int _pendingResumeSeconds = 0;
+  bool _appliedInitialResumeSeek = false;
+  bool _resumeRetryScheduled = false;
+  String? _pendingResumeSubtitleTrack;
+  String? _pendingResumeSubtitleUrl;
+  bool _appliedInitialResumeSubtitle = false;
+  bool _resumeSubtitleInFlight = false;
 
   // Per-film transient playback session state (preserved on server switches, reset on film change)
   double _playbackSpeed = 1.0;
@@ -296,6 +316,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   int _seekFeedbackStepSeconds = 10;
   VolumeControlService? _volumeService;
   bool _controlsVisible = true;
+  bool _isScrubbingSeekbar = false;
   bool _isFullscreen = false;
   bool _isPinnedOnTop = false;
   bool _windowCover = false;
@@ -411,6 +432,14 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     } else {
       final hwEnabled = _settingsService?.hardwareAccel ?? true;
+      _pendingResumeSeconds = widget.initialPositionSeconds > 3
+          ? widget.initialPositionSeconds
+          : 0;
+      _pendingResumeSubtitleTrack = widget.initialSubtitleTrack?.trim();
+      _pendingResumeSubtitleUrl = widget.initialSubtitleUrl?.trim();
+      if (_pendingResumeSeconds > 0) {
+        _lastKnownPlaybackPosition = Duration(seconds: _pendingResumeSeconds);
+      }
       _player = Player();
       _controller = VideoController(
         _player,
@@ -419,7 +448,13 @@ class _PlayerScreenState extends State<PlayerScreen>
           hwdec: hwEnabled ? 'auto-safe' : 'no',
         ),
       );
-      _openMedia(_currentStreamUrl, headers: widget.streamResult?.headers);
+      _openMedia(
+        _currentStreamUrl,
+        headers: widget.streamResult?.headers,
+        start: _pendingResumeSeconds > 0
+            ? Duration(seconds: _pendingResumeSeconds)
+            : null,
+      );
     }
 
     _settingsService!.addListener(_onSettingsChanged);
@@ -500,6 +535,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
     _player.stream.duration.listen((dur) {
       if (!mounted || dur <= Duration.zero) return;
+      _tryApplyPendingResumeSeek(dur);
+      _tryApplyPendingResumeSubtitle();
       _refreshNativeChapters();
       if (_nativeChapters.isEmpty && _remoteSkipSegments.isNotEmpty) {
         setState(_rebuildSkipSegmentsAndChapters);
@@ -605,6 +642,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (mounted) {
         if (playing) {
           _hasPlayedCurrentSource = true;
+          _tryApplyPendingResumeSeek(_player.state.duration);
+          _tryApplyPendingResumeSubtitle();
+        } else if (_hasPlayedCurrentSource) {
+          _saveWatchHistorySnapshot();
         }
         _syncAutoPip();
         _playbackService?.syncAndroidPipPlaybackState(playing);
@@ -1876,6 +1917,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           }
         }
 
+        _saveWatchHistorySnapshot();
         AppToast.show(
           context,
           'Connected to ${srv.name} (${srv.audio ?? srv.flag ?? "Stream Active"})',
@@ -2173,6 +2215,10 @@ class _PlayerScreenState extends State<PlayerScreen>
             _availableSubtitles.add(label);
           }
         });
+        _saveWatchHistorySnapshot(
+          explicitSubtitleTrack: label,
+          explicitSubtitleUrl: item.url.trim(),
+        );
         if (!silent) {
           AppToast.show(
             context,
@@ -2487,6 +2533,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         _currentAudioTrack = matchedLabel ?? audioList.first;
       }
     });
+    _tryApplyPendingResumeSubtitle();
   }
 
   AudioTrack? _findLockedNativeAudioTrack() {
@@ -3149,6 +3196,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           type: ToastType.info,
         );
       }
+      _saveWatchHistorySnapshot(explicitAudioTrack: trackLabel);
       return;
     }
 
@@ -3208,6 +3256,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       _uploadedSubName = null;
       _uploadedSubContent = null;
       await _player.setSubtitleTrack(SubtitleTrack.no());
+      _saveWatchHistorySnapshot(
+        explicitSubtitleTrack: 'Off',
+        explicitSubtitleUrl: '',
+      );
       if (mounted && !silent) {
         AppToast.show(context, 'Subtitles turned off', type: ToastType.info);
       }
@@ -3221,6 +3273,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       _lastActiveSubtitleTrack = sub;
       await _player.setSubtitleTrack(_nativeSubtitleTrackMap[sub]!);
       await _refreshActiveSubtitleCueImmediately();
+      _saveWatchHistorySnapshot(
+        explicitSubtitleTrack: sub,
+        explicitSubtitleUrl: '',
+      );
       if (mounted && !silent) {
         AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
       }
@@ -3264,6 +3320,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           SubtitleTrack.data(normalized, title: sub, language: sub),
         );
         await _refreshActiveSubtitleCueImmediately();
+        _saveWatchHistorySnapshot(
+          explicitSubtitleTrack: sub,
+          explicitSubtitleUrl: rawUrl,
+        );
         if (mounted && !silent) {
           AppToast.show(context, 'Subtitles: $sub', type: ToastType.success);
         }
@@ -3751,21 +3811,153 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  void _tryApplyPendingResumeSeek(Duration dur) {
+    if (_appliedInitialResumeSeek ||
+        _pendingResumeSeconds <= 3 ||
+        dur <= Duration.zero ||
+        _isSwitchingSource) {
+      return;
+    }
+    final maxSec = dur.inSeconds > 5 ? dur.inSeconds - 3 : dur.inSeconds;
+    final targetSec = _pendingResumeSeconds.clamp(0, maxSec);
+    if (targetSec <= 3) {
+      _appliedInitialResumeSeek = true;
+      return;
+    }
+    final currentSec = _player.state.position.inSeconds;
+    if ((currentSec - targetSec).abs() <= 3) {
+      _appliedInitialResumeSeek = true;
+      return;
+    }
+    _appliedInitialResumeSeek = true;
+    final targetDur = Duration(seconds: targetSec);
+    unawaited(_player.seek(targetDur));
+    if (mounted) {
+      final resumeLabel = WatchHistoryItem(
+        id: '',
+        userId: '',
+        mediaId: _currentMediaId,
+        title: _currentTitle,
+        timestampSeconds: targetSec,
+        durationSeconds: dur.inSeconds,
+      ).formattedTimestamp;
+      AppToast.show(
+        context,
+        'Resumed from $resumeLabel',
+        type: ToastType.info,
+        duration: const Duration(seconds: 2),
+      );
+    }
+    if (!_resumeRetryScheduled) {
+      _resumeRetryScheduled = true;
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (!mounted || _isSwitchingSource) return;
+        final posNow = _player.state.position.inSeconds;
+        if (posNow < 3 && targetSec > 5) {
+          unawaited(_player.seek(targetDur));
+        }
+      });
+    }
+  }
+
+  void _tryApplyPendingResumeSubtitle() {
+    if (_appliedInitialResumeSubtitle || _resumeSubtitleInFlight) return;
+    final savedTrack = (_pendingResumeSubtitleTrack ?? '').trim();
+    final savedUrl = (_pendingResumeSubtitleUrl ?? '').trim();
+    if (savedTrack.isEmpty && savedUrl.isEmpty) {
+      _appliedInitialResumeSubtitle = true;
+      return;
+    }
+    if (savedTrack.toLowerCase() == 'off') {
+      _appliedInitialResumeSubtitle = true;
+      return;
+    }
+
+    if (savedUrl.isNotEmpty) {
+      _resumeSubtitleInFlight = true;
+      _appliedInitialResumeSubtitle = true;
+      unawaited(
+        _selectOnlineSubtitle(
+          models.SubtitleTrack(
+            url: savedUrl,
+            lang: savedTrack.isNotEmpty ? savedTrack : 'Subtitles',
+          ),
+          silent: true,
+        ).whenComplete(() => _resumeSubtitleInFlight = false),
+      );
+      return;
+    }
+
+    if (_availableSubtitles.length <= 1) return;
+    String match = '';
+    if (_availableSubtitles.contains(savedTrack)) {
+      match = savedTrack;
+    } else {
+      final baseLang = savedTrack.split(' ').first.toLowerCase();
+      if (baseLang.isNotEmpty) {
+        match = _availableSubtitles.firstWhere(
+          (s) => s.toLowerCase() != 'off' && s.toLowerCase().contains(baseLang),
+          orElse: () => '',
+        );
+      }
+    }
+    if (match.isNotEmpty) {
+      _resumeSubtitleInFlight = true;
+      _appliedInitialResumeSubtitle = true;
+      unawaited(
+        _switchSubtitle(
+          match,
+          silent: true,
+        ).whenComplete(() => _resumeSubtitleInFlight = false),
+      );
+    }
+  }
+
+  void _saveWatchHistorySnapshot({
+    int? overridePositionSeconds,
+    String? explicitSubtitleTrack,
+    String? explicitSubtitleUrl,
+    String? explicitAudioTrack,
+  }) {
+    final posSec =
+        overridePositionSeconds ??
+        (_player.state.position > Duration.zero
+            ? _player.state.position.inSeconds
+            : _lastKnownPlaybackPosition.inSeconds);
+    final durSec = _player.state.duration.inSeconds;
+    if (posSec <= 3 || durSec <= 0) return;
+
+    final subTrack = explicitSubtitleTrack ?? _currentSubtitleTrack;
+    final subUrl =
+        explicitSubtitleUrl ??
+        (subTrack == 'Off'
+            ? ''
+            : (_activeOnlineSubtitle?.url ??
+                  _externalSubtitleUrlMap[subTrack] ??
+                  ''));
+    final audioTrack = explicitAudioTrack ?? _currentAudioTrack;
+
+    unawaited(
+      ApiService().saveWatchHistory(
+        mediaId: _currentMediaId,
+        title: _currentTitle,
+        poster: _effectivePoster,
+        episodeId: _currentEpisodeId ?? '',
+        timestampSeconds: posSec,
+        durationSeconds: durSec,
+        serverId: _currentServer?.id,
+        serverName: _currentStreamResult?.provider ?? _currentServer?.name,
+        subtitleTrack: subTrack,
+        subtitleUrl: subUrl,
+        audioTrack: audioTrack,
+      ),
+    );
+  }
+
   void _startHistorySaving() {
     _historyTimer = Timer.periodic(const Duration(seconds: 15), (timer) {
       if (!mounted) return;
-      final posSec = _player.state.position.inSeconds;
-      final durSec = _player.state.duration.inSeconds;
-      if (posSec > 5 && durSec > 0) {
-        ApiService().saveWatchHistory(
-          mediaId: _currentMediaId,
-          title: _currentTitle,
-          poster: _effectivePoster,
-          episodeId: _currentEpisodeId ?? '',
-          timestampSeconds: posSec,
-          durationSeconds: durSec,
-        );
-      }
+      _saveWatchHistorySnapshot();
     });
   }
 
@@ -3789,6 +3981,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _startHideControlsTimer() {
     _hideControlsTimer?.cancel();
+    if (_isScrubbingSeekbar) return;
     if (_player.state.playing && mounted) {
       double durSecs = 3.5;
       try {
@@ -3830,6 +4023,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _seek(Duration target) {
     _player.seek(target);
+    _lastKnownPlaybackPosition = target;
+    _saveWatchHistorySnapshot(overridePositionSeconds: target.inSeconds);
     final roomService = Provider.of<RoomService>(context, listen: false);
     if (roomService.isConnected) {
       roomService.sendSeek(target.inMilliseconds / 1000.0);
@@ -3930,6 +4125,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _minimizeToMiniPlayerAnimated() async {
     if (_disposedForPiP || !mounted) return;
+    _saveWatchHistorySnapshot();
     _minimizeStartRect ??= _measureVideoRect();
     setState(() {
       _isMinimizing = true;
@@ -3979,6 +4175,10 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _saveWatchHistorySnapshot();
+    }
     // Only handle returning from Android PiP Settings permission screen.
     // Screenshot prompts emit AppLifecycleState.inactive — never trigger enterAndroidPip() on inactive,
     // because Android 12+ already triggers native auto-PiP on home swipe and Android 8-11 uses onUserLeaveHint().
@@ -4057,6 +4257,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     roomService.onMediaChangedReceived = null;
 
     if (!_disposedForPiP) {
+      _saveWatchHistorySnapshot();
       _playbackService?.unregisterPipVideoController(_controller);
       _playbackService?.syncAndroidAutoPip(false);
       AudioFxService.instance.release();
@@ -4509,6 +4710,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ),
                           );
                           _onUserInteraction();
+                        },
+                        onScrubStart: () {
+                          _hideControlsTimer?.cancel();
+                          _isScrubbingSeekbar = true;
+                          if (!_controlsVisible) {
+                            setState(() => _controlsVisible = true);
+                          }
+                        },
+                        onScrubEnd: () {
+                          _isScrubbingSeekbar = false;
+                          _startHideControlsTimer();
                         },
                         volume: volume,
                         isMuted: volume == 0.0,

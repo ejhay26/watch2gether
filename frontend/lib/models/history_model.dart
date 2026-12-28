@@ -9,6 +9,11 @@
   final int durationSeconds;
   final bool isWatched;
   final DateTime? updatedAt;
+  final String? serverId;
+  final String? serverName;
+  final String? subtitleTrack;
+  final String? subtitleUrl;
+  final String? audioTrack;
 
   const WatchHistoryItem({
     required this.id,
@@ -21,6 +26,11 @@
     this.durationSeconds = 0,
     this.isWatched = false,
     this.updatedAt,
+    this.serverId,
+    this.serverName,
+    this.subtitleTrack,
+    this.subtitleUrl,
+    this.audioTrack,
   });
 
   factory WatchHistoryItem.fromJson(Map<String, dynamic> json) {
@@ -31,10 +41,17 @@
       title: json['title'] as String? ?? 'Untitled',
       poster: json['poster'] as String? ?? '',
       episodeId: json['episode_id'] as String?,
-      timestampSeconds: json['timestamp_seconds'] as int? ?? 0,
-      durationSeconds: json['duration_seconds'] as int? ?? 0,
+      timestampSeconds: (json['timestamp_seconds'] as num?)?.toInt() ?? 0,
+      durationSeconds: (json['duration_seconds'] as num?)?.toInt() ?? 0,
       isWatched: json['is_watched'] as bool? ?? false,
-      updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'] as String) : null,
+      updatedAt: json['updated_at'] != null
+          ? DateTime.tryParse(json['updated_at'] as String)
+          : null,
+      serverId: json['server_id'] as String?,
+      serverName: json['server_name'] as String?,
+      subtitleTrack: json['subtitle_track'] as String?,
+      subtitleUrl: json['subtitle_url'] as String?,
+      audioTrack: json['audio_track'] as String?,
     );
   }
 
@@ -50,8 +67,27 @@
       'duration_seconds': durationSeconds,
       'is_watched': isWatched,
       if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
+      if (serverId != null && serverId!.isNotEmpty) 'server_id': serverId,
+      if (serverName != null && serverName!.isNotEmpty)
+        'server_name': serverName,
+      if (subtitleTrack != null && subtitleTrack!.isNotEmpty)
+        'subtitle_track': subtitleTrack,
+      if (subtitleUrl != null && subtitleUrl!.isNotEmpty)
+        'subtitle_url': subtitleUrl,
+      if (audioTrack != null && audioTrack!.isNotEmpty)
+        'audio_track': audioTrack,
     };
   }
+
+  bool get hasResumePoint {
+    if (isWatched || timestampSeconds <= 3) return false;
+    if (durationSeconds > 0 && timestampSeconds >= durationSeconds * 0.90) {
+      return false;
+    }
+    return true;
+  }
+
+  String get formattedTimestamp => _formatSec(timestampSeconds);
 
   double get progressPercent {
     if (isWatched) return 1.0;

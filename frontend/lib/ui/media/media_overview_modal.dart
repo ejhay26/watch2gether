@@ -5,10 +5,12 @@ import 'package:liquid_glass_easy/liquid_glass_easy.dart';
 import 'package:provider/provider.dart';
 import '../../constants/theme.dart';
 import '../../models/download_model.dart';
+import '../../models/history_model.dart';
 import '../../models/media_item.dart';
 import '../../models/settings_model.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
+import '../../services/local_store_service.dart';
 import '../../services/playback_service.dart';
 import '../../services/room_service.dart';
 import '../../services/settings_service.dart';
@@ -22,10 +24,15 @@ import '../player/player_screen.dart';
 
 class MediaOverviewModal extends StatefulWidget {
   final MediaItem item;
+  final WatchHistoryItem? resumeItem;
 
-  const MediaOverviewModal({super.key, required this.item});
+  const MediaOverviewModal({super.key, required this.item, this.resumeItem});
 
-  static void show(BuildContext context, MediaItem item) {
+  static void show(
+    BuildContext context,
+    MediaItem item, {
+    WatchHistoryItem? resumeItem,
+  }) {
     final styleMode = resolveAppSurfaceStyle(context);
     if (styleMode == UiSurfaceStyle.liquidGlass) {
       showLiquidGlassDialog<void>(
@@ -36,7 +43,8 @@ class MediaOverviewModal extends StatefulWidget {
         useSafeArea: false,
         transitionDuration: AppMotion.modal,
         transitionCurve: AppMotion.easeOut,
-        builder: (ctx) => MediaOverviewModal(item: item),
+        builder: (ctx) =>
+            MediaOverviewModal(item: item, resumeItem: resumeItem),
       );
       return;
     }
@@ -47,7 +55,8 @@ class MediaOverviewModal extends StatefulWidget {
       barrierLabel: 'Media Overview',
       barrierColor: Colors.black.withValues(alpha: 0.8),
       transitionDuration: AppMotion.modal,
-      pageBuilder: (ctx, anim1, anim2) => MediaOverviewModal(item: item),
+      pageBuilder: (ctx, anim1, anim2) =>
+          MediaOverviewModal(item: item, resumeItem: resumeItem),
       transitionBuilder: (ctx, anim, secondaryAnim, child) {
         final curve = CurvedAnimation(parent: anim, curve: AppMotion.easeOut);
         final screenWidth = MediaQuery.of(ctx).size.width;
@@ -90,6 +99,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
   List<Episode> _episodes = [];
   List<Server> _servers = [];
   Server? _selectedServer = _autoServer;
+  WatchHistoryItem? _resumeHistory;
+  bool _userPickedServer = false;
   bool _isLoadingEpisodes = false;
   bool _isLoadingServers = false;
   bool _isLaunchingPlayer = false;
@@ -98,14 +109,50 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
   @override
   void initState() {
     super.initState();
+    _resumeHistory =
+        widget.resumeItem ??
+        LocalStoreService().findLatestForMedia(widget.item.id);
+    final savedEp = _resumeHistory?.episodeId ?? '';
+    final mSeason = RegExp(r'-s(\d+)-e\d+').firstMatch(savedEp);
+    if (mSeason != null) {
+      final parsed = int.tryParse(mSeason.group(1)!);
+      if (parsed != null && parsed >= 1) {
+        _selectedSeason = parsed;
+      }
+    }
     _loadDetails();
-    _loadServers(widget.item.id);
+    _loadServers(savedEp.isNotEmpty ? savedEp : widget.item.id);
   }
 
   @override
   void dispose() {
     _episodeSearchController.dispose();
     super.dispose();
+  }
+
+  Server? _matchSavedServer(List<Server> srvs) {
+    final hist = _resumeHistory;
+    if (hist == null || srvs.isEmpty) return null;
+    final savedId = (hist.serverId ?? '').trim();
+    if (savedId.isNotEmpty) {
+      for (final s in srvs) {
+        if (s.id == savedId) return s;
+      }
+      final idx = savedId.indexOf('-srv-');
+      if (idx != -1) {
+        final suffix = savedId.substring(idx);
+        for (final s in srvs) {
+          if (s.id.endsWith(suffix)) return s;
+        }
+      }
+    }
+    final savedName = (hist.serverName ?? '').trim().toLowerCase();
+    if (savedName.isNotEmpty) {
+      for (final s in srvs) {
+        if (s.name.trim().toLowerCase() == savedName) return s;
+      }
+    }
+    return null;
   }
 
   Future<void> _loadServers(String episodeId) async {
@@ -121,8 +168,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           final currentId = _selectedServer!.id;
           _selectedServer = srvs.firstWhere(
             (s) => s.id == currentId,
-            orElse: () => _autoServer,
+            orElse: () => _matchSavedServer(srvs) ?? _autoServer,
           );
+        } else if (!_userPickedServer && srvs.isNotEmpty) {
+          _selectedServer = _matchSavedServer(srvs) ?? _autoServer;
         } else {
           _selectedServer = _autoServer;
         }
@@ -136,7 +185,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       setState(() {
         _details = res;
         if (res != null && res.seasons != null && res.seasons!.isNotEmpty) {
-          _selectedSeason = res.seasons![0];
+          if (!res.seasons!.contains(_selectedSeason)) {
+            _selectedSeason = res.seasons![0];
+          }
         }
       });
       if (_isSeries) {
@@ -951,9 +1002,35 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           _episodes = loaded;
         }
       }
+      Episode? targetEpisode = episode;
+      if (targetEpisode == null &&
+          _isSeries &&
+          (_resumeHistory?.episodeId ?? '').isNotEmpty) {
+        final wantEpId = _resumeHistory!.episodeId!;
+        final matched = _episodes.where((e) => e.id == wantEpId).toList();
+        if (matched.isNotEmpty) {
+          targetEpisode = matched.first;
+        }
+      }
       final epId =
-          episode?.id ??
-          (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id);
+          targetEpisode?.id ??
+          ((_isSeries && (_resumeHistory?.episodeId ?? '').isNotEmpty)
+              ? _resumeHistory!.episodeId!
+              : (_episodes.isNotEmpty ? _episodes[0].id : widget.item.id));
+      final WatchHistoryItem? resumeForEp = !createRoom
+          ? (LocalStoreService().findHistory(
+                  widget.item.id,
+                  episodeId: _isSeries ? epId : '',
+                ) ??
+                (episode == null ? _resumeHistory : null))
+          : null;
+      final int resumePositionSeconds =
+          (resumeForEp != null && resumeForEp.hasResumePoint)
+          ? resumeForEp.timestampSeconds
+          : 0;
+      final String? resumeSubtitleTrack = resumeForEp?.subtitleTrack;
+      final String? resumeSubtitleUrl = resumeForEp?.subtitleUrl;
+      final String? resumeAudioTrack = resumeForEp?.audioTrack;
 
       final preRoomService = Provider.of<RoomService>(context, listen: false);
       final preferOffline =
@@ -977,8 +1054,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           nav.push(
             PlayerScreen.createRoute(
               title: widget.item.title,
-              subtitle: episode != null
-                  ? 'S${episode.season}:E${episode.number} - ${episode.title}'
+              subtitle: targetEpisode != null
+                  ? 'S${targetEpisode.season}:E${targetEpisode.number} - ${targetEpisode.title}'
                   : offlineTask.subtitle,
               poster: widget.item.poster,
               streamUrl: offlineTask.localVideoPath!,
@@ -986,6 +1063,9 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
               mediaId: widget.item.id,
               episodeId: _isSeries ? epId : null,
               mediaType: _isSeries ? 'tv' : 'movie',
+              initialPositionSeconds: resumePositionSeconds,
+              initialSubtitleTrack: resumeSubtitleTrack,
+              initialSubtitleUrl: resumeSubtitleUrl,
             ),
           );
           if (rootCtx.mounted) {
@@ -1223,8 +1303,8 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
       Navigator.of(context).push(
         PlayerScreen.createRoute(
           title: widget.item.title,
-          subtitle: episode != null
-              ? 'S${episode.season}:E${episode.number} - ${episode.title}'
+          subtitle: targetEpisode != null
+              ? 'S${targetEpisode.season}:E${targetEpisode.number} - ${targetEpisode.title}'
               : null,
           poster: widget.item.poster,
           streamUrl: streamUrl,
@@ -1237,13 +1317,20 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
           selectedServer: activeServer,
           launchedViaAuto: isAutoMode,
           initialAudioTrack:
-              _selectedServer != null && _selectedServer!.id.contains('-dub-')
+              (_selectedServer != null && _selectedServer!.id.contains('-dub-'))
               ? _selectedServer!.name
-              : (_isAnime
-                    ? '[SUB] Japanese Audio'
-                    : 'Original Audio (English)'),
+              : ((resumeAudioTrack != null &&
+                        resumeAudioTrack.isNotEmpty &&
+                        resumeAudioTrack != 'Default')
+                    ? resumeAudioTrack
+                    : (_isAnime
+                          ? '[SUB] Japanese Audio'
+                          : 'Original Audio (English)')),
           originalLanguage: widget.item.originalLanguage,
           mediaType: _isSeries ? 'tv' : 'movie',
+          initialPositionSeconds: resumePositionSeconds,
+          initialSubtitleTrack: resumeSubtitleTrack,
+          initialSubtitleUrl: resumeSubtitleUrl,
         ),
       );
     } catch (e) {
@@ -1611,11 +1698,16 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                   ),
                             label: Text(
                               _launchStatusText ??
-                                  (hasOfflineReady
-                                      ? 'Play Offline'
-                                      : (explicitOnline
-                                            ? 'Play Online'
-                                            : 'Play Solo')),
+                                  ((_resumeHistory != null &&
+                                          _resumeHistory!.hasResumePoint)
+                                      ? (hasOfflineReady
+                                            ? 'Resume Offline • ${_resumeHistory!.formattedTimestamp}'
+                                            : 'Resume • ${_resumeHistory!.formattedTimestamp}')
+                                      : (hasOfflineReady
+                                            ? 'Play Offline'
+                                            : (explicitOnline
+                                                  ? 'Play Online'
+                                                  : 'Play Solo'))),
                               style: const TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
@@ -1871,8 +1963,10 @@ class _MediaOverviewModalState extends State<MediaOverviewModal> {
                                 .replaceAll(RegExp(r'[^\x20-\x7E]'), '')
                                 .trim();
                             return AnimatedPressable(
-                              onTap: () =>
-                                  setState(() => _selectedServer = srv),
+                              onTap: () => setState(() {
+                                _userPickedServer = true;
+                                _selectedServer = srv;
+                              }),
                               child: AnimatedContainer(
                                 duration: AppMotion.fast,
                                 curve: AppMotion.easeOut,

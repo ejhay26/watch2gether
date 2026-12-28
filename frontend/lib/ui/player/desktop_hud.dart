@@ -80,6 +80,8 @@ class DesktopHUD extends StatefulWidget {
   final VoidCallback? onSkipActiveSegment;
   final List<MediaChapter> chapters;
   final ValueChanged<MediaChapter>? onSelectChapter;
+  final VoidCallback? onScrubStart;
+  final VoidCallback? onScrubEnd;
 
   const DesktopHUD({
     super.key,
@@ -142,22 +144,31 @@ class DesktopHUD extends StatefulWidget {
     this.onSkipActiveSegment,
     this.chapters = const [],
     this.onSelectChapter,
+    this.onScrubStart,
+    this.onScrubEnd,
   });
 
   @override
   State<DesktopHUD> createState() => _DesktopHUDState();
 }
 
-class _DesktopHUDState extends State<DesktopHUD>
-    with SingleTickerProviderStateMixin {
+class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
   final GlobalKey _hudStackKey = GlobalKey();
   final GlobalKey _seekSlotKey = GlobalKey();
   late final AnimationController _hudMorphController;
   late final Animation<double> _hudMorphCurve;
+  late final AnimationController _scrubHintBounceController;
   Rect? _measuredSeekSlot;
   Size? _measuredHudSize;
 
   double? _dragPercent;
+  bool _isFineScrubbing = false;
+  double _fineAnchorPercent = 0.0;
+  double _fineAnchorDragDx = 0.0;
+  double _fineHalfWindowSec = 90.0;
+  double _lastDragLocalDx = 0.0;
+  double _dragStartLocalDy = 0.0;
+  Timer? _fineHoldTimer;
   String? _seekIndicatorText;
   bool _showSeekIndicator = false;
   bool _seekIsLeft = false;
@@ -180,6 +191,10 @@ class _DesktopHUDState extends State<DesktopHUD>
       parent: _hudMorphController,
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInOutCubic,
+    );
+    _scrubHintBounceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
     );
     _scheduleMeasureSeekSlot();
   }
@@ -227,9 +242,73 @@ class _DesktopHUDState extends State<DesktopHUD>
 
   @override
   void dispose() {
+    _fineHoldTimer?.cancel();
+    _scrubHintBounceController.dispose();
     _hudMorphController.dispose();
     _seekHideTimer?.cancel();
     super.dispose();
+  }
+
+  double _computeFineHalfWindowSec(double durSec) {
+    if (durSec <= 0) return 60.0;
+    return (durSec * 0.10).clamp(45.0, 180.0);
+  }
+
+  String _formatFineWindowLabel(double halfWindowSec) {
+    final total = (halfWindowSec * 2).round();
+    if (total >= 120) {
+      final mins = (total / 60).round();
+      return '${mins}m zoom';
+    }
+    return '${total}s zoom';
+  }
+
+  void _enterFineScrub(double currentDx, double durSec) {
+    if (_isFineScrubbing || durSec <= 0) return;
+    _fineHoldTimer?.cancel();
+    HapticFeedback.selectionClick();
+    setState(() {
+      _isFineScrubbing = true;
+      _fineAnchorPercent = _dragPercent ?? 0.0;
+      _fineAnchorDragDx = currentDx;
+      _fineHalfWindowSec = _computeFineHalfWindowSec(durSec);
+    });
+  }
+
+  void _exitFineScrub() {
+    if (!_isFineScrubbing) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _isFineScrubbing = false;
+    });
+  }
+
+  void _armFineHoldTimer(double dx, double durSec) {
+    _fineHoldTimer?.cancel();
+    if (_isFineScrubbing || durSec <= 0) return;
+    _fineHoldTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted && _dragPercent != null && !_isFineScrubbing) {
+        _enterFineScrub(dx, durSec);
+      }
+    });
+  }
+
+  void _finishScrub({required bool commitSeek}) {
+    _fineHoldTimer?.cancel();
+    _scrubHintBounceController.stop();
+    final p = _dragPercent;
+    if (commitSeek && p != null && widget.duration.inMilliseconds > 0) {
+      widget.onSeek(
+        Duration(milliseconds: (p * widget.duration.inMilliseconds).round()),
+      );
+    }
+    if (mounted) {
+      setState(() {
+        _dragPercent = null;
+        _isFineScrubbing = false;
+      });
+    }
+    widget.onScrubEnd?.call();
   }
 
   void _triggerSeekFeedback(
@@ -1483,6 +1562,8 @@ class _DesktopHUDState extends State<DesktopHUD>
                                               slotConstraints.maxWidth > 0
                                               ? slotConstraints.maxWidth
                                               : 1.0;
+                                          final double durSec =
+                                              duration.inMilliseconds / 1000.0;
                                           double ratioForDx(double dx) =>
                                               (dx / slotW).clamp(0.0, 1.0);
                                           return MouseRegion(
@@ -1491,8 +1572,9 @@ class _DesktopHUDState extends State<DesktopHUD>
                                               behavior: HitTestBehavior.opaque,
                                               onTapUp: (details) {
                                                 if (duration.inMilliseconds <=
-                                                    0)
+                                                    0) {
                                                   return;
+                                                }
                                                 final pct = ratioForDx(
                                                   details.localPosition.dx,
                                                 );
@@ -1508,57 +1590,100 @@ class _DesktopHUDState extends State<DesktopHUD>
                                               },
                                               onHorizontalDragStart: (details) {
                                                 if (duration.inMilliseconds <=
-                                                    0)
+                                                    0) {
                                                   return;
-                                                setState(
-                                                  () =>
-                                                      _dragPercent = ratioForDx(
-                                                        details
-                                                            .localPosition
-                                                            .dx,
-                                                      ),
-                                                );
+                                                }
+                                                final dx =
+                                                    details.localPosition.dx;
+                                                _lastDragLocalDx = dx;
+                                                _dragStartLocalDy =
+                                                    details.localPosition.dy;
+                                                widget.onScrubStart?.call();
+                                                _scrubHintBounceController
+                                                    .repeat(reverse: true);
+                                                setState(() {
+                                                  _isFineScrubbing = false;
+                                                  _dragPercent = ratioForDx(dx);
+                                                });
+                                                _armFineHoldTimer(dx, durSec);
                                               },
-                                              onHorizontalDragUpdate:
-                                                  (details) {
-                                                    if (duration
-                                                            .inMilliseconds <=
-                                                        0)
-                                                      return;
-                                                    setState(
-                                                      () => _dragPercent =
-                                                          ratioForDx(
-                                                            details
-                                                                .localPosition
-                                                                .dx,
-                                                          ),
+                                              onHorizontalDragUpdate: (details) {
+                                                if (duration.inMilliseconds <=
+                                                    0) {
+                                                  return;
+                                                }
+                                                final dx =
+                                                    details.localPosition.dx;
+                                                final dy =
+                                                    details.localPosition.dy -
+                                                    _dragStartLocalDy;
+
+                                                if (!_isFineScrubbing &&
+                                                    dy <= -32.0) {
+                                                  _enterFineScrub(dx, durSec);
+                                                } else if (_isFineScrubbing &&
+                                                    dy >= 18.0) {
+                                                  _exitFineScrub();
+                                                }
+
+                                                if (_isFineScrubbing &&
+                                                    durSec > 0) {
+                                                  final anchorSec =
+                                                      _fineAnchorPercent *
+                                                      durSec;
+                                                  final winStart =
+                                                      (anchorSec -
+                                                              _fineHalfWindowSec)
+                                                          .clamp(0.0, durSec);
+                                                  final winEnd =
+                                                      (anchorSec +
+                                                              _fineHalfWindowSec)
+                                                          .clamp(
+                                                            winStart + 1.0,
+                                                            durSec,
+                                                          );
+                                                  final relDx =
+                                                      ((dx - _fineAnchorDragDx) /
+                                                              slotW)
+                                                          .clamp(-1.0, 1.0);
+                                                  final nextSec =
+                                                      (anchorSec +
+                                                              relDx *
+                                                                  _fineHalfWindowSec *
+                                                                  2.0)
+                                                          .clamp(
+                                                            winStart,
+                                                            winEnd,
+                                                          );
+                                                  setState(() {
+                                                    _dragPercent =
+                                                        (nextSec / durSec)
+                                                            .clamp(0.0, 1.0);
+                                                  });
+                                                } else {
+                                                  if ((dx - _lastDragLocalDx)
+                                                          .abs() >
+                                                      14.0) {
+                                                    _lastDragLocalDx = dx;
+                                                    _armFineHoldTimer(
+                                                      dx,
+                                                      durSec,
                                                     );
-                                                  },
-                                              onHorizontalDragEnd: (_) {
-                                                final p = _dragPercent;
-                                                if (p != null &&
-                                                    duration.inMilliseconds >
-                                                        0) {
-                                                  onSeek(
-                                                    Duration(
-                                                      milliseconds:
-                                                          (p *
-                                                                  duration
-                                                                      .inMilliseconds)
-                                                              .round(),
-                                                    ),
+                                                  }
+                                                  setState(
+                                                    () => _dragPercent =
+                                                        ratioForDx(dx),
                                                   );
                                                 }
-                                                setState(
-                                                  () => _dragPercent = null,
-                                                );
                                               },
-                                              onHorizontalDragCancel: () {
-                                                if (mounted)
-                                                  setState(
-                                                    () => _dragPercent = null,
-                                                  );
-                                              },
+                                              onHorizontalDragEnd: (_) =>
+                                                  _finishScrub(
+                                                    commitSeek: true,
+                                                  ),
+                                              onHorizontalDragCancel: () =>
+                                                  _finishScrub(
+                                                    commitSeek: false,
+                                                  ),
                                               child: const SizedBox(height: 28),
                                             ),
                                           );
@@ -2315,10 +2440,29 @@ class _DesktopHUDState extends State<DesktopHUD>
                     t,
                   )!.clamp(1.0, hudW);
                   final double curBottom = lerpDouble(0.0, targetBottom, t)!;
-                  final double curTrackH = lerpDouble(2.5, 4.0, t)!;
+                  final double baseTrackH = _isFineScrubbing ? 6.0 : 4.0;
+                  final double curTrackH = lerpDouble(2.5, baseTrackH, t)!;
                   final double curBoxH = lerpDouble(curTrackH, targetH, t)!;
-                  final double activeThumbR = _dragPercent != null ? 7.5 : 5.5;
+                  final double activeThumbR = _dragPercent != null
+                      ? (_isFineScrubbing ? 8.0 : 7.5)
+                      : 5.5;
                   final double curThumbR = lerpDouble(0.0, activeThumbR, t)!;
+                  final double durSec = duration.inMilliseconds / 1000.0;
+                  double displayedRatio = playedRatio;
+                  if (_isFineScrubbing && durSec > 0) {
+                    final anchorSec = _fineAnchorPercent * durSec;
+                    final winStart = (anchorSec - _fineHalfWindowSec).clamp(
+                      0.0,
+                      durSec,
+                    );
+                    final winEnd = (anchorSec + _fineHalfWindowSec).clamp(
+                      winStart + 1.0,
+                      durSec,
+                    );
+                    final curSec = playedRatio * durSec;
+                    displayedRatio = ((curSec - winStart) / (winEnd - winStart))
+                        .clamp(0.0, 1.0);
+                  }
 
                   return Positioned(
                     left: curLeft,
@@ -2328,14 +2472,15 @@ class _DesktopHUDState extends State<DesktopHUD>
                     child: IgnorePointer(
                       child: CustomPaint(
                         painter: _SeekbarProgressPainter(
-                          playedRatio: playedRatio,
+                          playedRatio: displayedRatio,
                           bufferedRatio: bufferedRatio,
                           trackHeight: curTrackH,
                           thumbRadius: curThumbR,
                           morphT: t,
                           isDragging: _dragPercent != null,
+                          isFineScrubbing: _isFineScrubbing,
                           accentColor: AppColors.accentBright,
-                          durationSec: duration.inMilliseconds / 1000.0,
+                          durationSec: durSec,
                           skipSegments: widget.skipSegments,
                           chapters: widget.chapters,
                         ),
@@ -2343,6 +2488,141 @@ class _DesktopHUDState extends State<DesktopHUD>
                     ),
                   );
                 },
+              ),
+
+            // Animated Scrub Preview & Precise-Seek Hint Pill (shown while holding/dragging seekbar)
+            if (_dragPercent != null && duration.inMilliseconds > 0)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: targetBottom + targetH + (isMobile ? 16.0 : 20.0),
+                child: IgnorePointer(
+                  child: Center(
+                    child: AnimatedBuilder(
+                      animation: _scrubHintBounceController,
+                      builder: (context, _) {
+                        final bounce =
+                            (_scrubHintBounceController.value - 0.5) * 7.0;
+                        final previewDur = Duration(
+                          milliseconds:
+                              (_dragPercent! * duration.inMilliseconds).round(),
+                        );
+                        final fineLabel = _formatFineWindowLabel(
+                          _fineHalfWindowSec,
+                        );
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: _isFineScrubbing
+                                  ? AppColors.accentBright.withValues(
+                                      alpha: 0.90,
+                                    )
+                                  : Colors.white.withValues(alpha: 0.22),
+                              width: _isFineScrubbing ? 1.2 : 0.9,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _isFineScrubbing
+                                    ? AppColors.accent.withValues(alpha: 0.42)
+                                    : Colors.black.withValues(alpha: 0.45),
+                                blurRadius: 18,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _formatDuration(previewDur),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  if (_isFineScrubbing) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accent.withValues(
+                                          alpha: 0.65,
+                                        ),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Precise • $fineLabel',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Transform.translate(
+                                    offset: Offset(
+                                      0,
+                                      _isFineScrubbing
+                                          ? bounce.abs()
+                                          : -bounce.abs(),
+                                    ),
+                                    child: Icon(
+                                      _isFineScrubbing
+                                          ? Icons.keyboard_arrow_down_rounded
+                                          : Icons.keyboard_arrow_up_rounded,
+                                      color: _isFineScrubbing
+                                          ? AppColors.accentBright
+                                          : Colors.white70,
+                                      size: 16,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    _isFineScrubbing
+                                        ? 'Swipe down for normal seek'
+                                        : 'Hold or swipe up for precise seek',
+                                    style: TextStyle(
+                                      color: _isFineScrubbing
+                                          ? AppColors.accentBright
+                                          : Colors.white70,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
               ),
 
             // Floating Skip Intro / Recap / Outro / Credits Pill (interactive even when HUD is hidden)
@@ -2444,6 +2724,7 @@ class _SeekbarProgressPainter extends CustomPainter {
   final double thumbRadius;
   final double morphT;
   final bool isDragging;
+  final bool isFineScrubbing;
   final Color accentColor;
   final double durationSec;
   final List<SkipSegment> skipSegments;
@@ -2456,6 +2737,7 @@ class _SeekbarProgressPainter extends CustomPainter {
     required this.thumbRadius,
     required this.morphT,
     required this.isDragging,
+    this.isFineScrubbing = false,
     required this.accentColor,
     required this.durationSec,
     required this.skipSegments,
@@ -2489,20 +2771,22 @@ class _SeekbarProgressPainter extends CustomPainter {
         ),
     );
 
-    // Buffered bar
-    final double bufW = (size.width * bufferedRatio.clamp(0.0, 1.0));
-    if (bufW > 0) {
-      canvas.drawRect(
-        Rect.fromLTWH(0.0, top, bufW, trackHeight),
-        Paint()
-          ..color = Colors.white.withValues(
-            alpha: lerpDouble(0.30, 0.38, morphT)!,
-          ),
-      );
+    // Buffered bar (hidden during zoomed fine scrub to avoid misleading scale)
+    if (!isFineScrubbing) {
+      final double bufW = (size.width * bufferedRatio.clamp(0.0, 1.0));
+      if (bufW > 0) {
+        canvas.drawRect(
+          Rect.fromLTWH(0.0, top, bufW, trackHeight),
+          Paint()
+            ..color = Colors.white.withValues(
+              alpha: lerpDouble(0.30, 0.38, morphT)!,
+            ),
+        );
+      }
     }
 
-    // Subtle intro/outro chapter span highlights when HUD is active
-    if (durationSec > 0 && morphT > 0.2) {
+    // Subtle intro/outro chapter span highlights when HUD is active (full timeline)
+    if (!isFineScrubbing && durationSec > 0 && morphT > 0.2) {
       for (final seg in skipSegments) {
         final double startX =
             ((seg.startSeconds / durationSec).clamp(0.0, 1.0)) * size.width;
@@ -2513,7 +2797,7 @@ class _SeekbarProgressPainter extends CustomPainter {
             ((endSec / durationSec).clamp(0.0, 1.0)) * size.width;
         if (endX > startX + 1.0) {
           final Color tint = seg.isOutroLike
-              ? const Color(0xFF9E7BFF).withValues(alpha: 0.45 * morphT)
+              ? const Color(0xFFE879A0).withValues(alpha: 0.42 * morphT)
               : const Color(0xFFFFB020).withValues(alpha: 0.45 * morphT);
           canvas.drawRect(
             Rect.fromLTWH(startX, top, endX - startX, trackHeight),
@@ -2532,8 +2816,22 @@ class _SeekbarProgressPainter extends CustomPainter {
       );
     }
 
-    // Chapter notch ticks
-    if (durationSec > 0 && chapters.length > 1 && morphT > 0.2) {
+    // Zoomed precision ruler ticks during fine scrubbing
+    if (isFineScrubbing) {
+      final minorPaint = Paint()..color = Colors.white.withValues(alpha: 0.34);
+      final majorPaint = Paint()..color = Colors.white.withValues(alpha: 0.72);
+      const ticks = 24;
+      for (int i = 1; i < ticks; i++) {
+        final tx = (i / ticks) * size.width;
+        final isMajor = i % 4 == 0;
+        final th = isMajor ? trackHeight : trackHeight * 0.55;
+        canvas.drawRect(
+          Rect.fromLTWH(tx - 0.6, trackCenterY - th / 2.0, 1.2, th),
+          isMajor ? majorPaint : minorPaint,
+        );
+      }
+    } else if (durationSec > 0 && chapters.length > 1 && morphT > 0.2) {
+      // Chapter notch ticks
       final tickPaint = Paint()
         ..color = Colors.black.withValues(alpha: 0.78 * morphT);
       for (final ch in chapters) {
@@ -2586,6 +2884,7 @@ class _SeekbarProgressPainter extends CustomPainter {
         old.thumbRadius != thumbRadius ||
         old.morphT != morphT ||
         old.isDragging != isDragging ||
+        old.isFineScrubbing != isFineScrubbing ||
         old.durationSec != durationSec ||
         old.skipSegments != skipSegments ||
         old.chapters != chapters;

@@ -3401,7 +3401,8 @@ class _HomeScreenState extends State<HomeScreen> {
               poster: hist.poster,
             );
             return GestureDetector(
-              onTap: () => MediaOverviewModal.show(context, item),
+              onTap: () =>
+                  MediaOverviewModal.show(context, item, resumeItem: hist),
               child: SizedBox(
                 width: isMobile ? 114 : 132,
                 child: Container(

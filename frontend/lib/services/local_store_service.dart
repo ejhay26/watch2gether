@@ -31,11 +31,11 @@ class PersistentPeer {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'device_type': deviceType,
-        'last_seen': lastSeen.toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    'device_type': deviceType,
+    'last_seen': lastSeen.toIso8601String(),
+  };
 }
 
 class PersistentGroup {
@@ -59,7 +59,9 @@ class PersistentGroup {
       groupId: json['group_id'] ?? '',
       groupName: json['group_name'] ?? 'Watch Circle',
       secretKey: json['secret_key'] ?? '',
-      peers: rawPeers.map((p) => PersistentPeer.fromJson(p as Map<String, dynamic>)).toList(),
+      peers: rawPeers
+          .map((p) => PersistentPeer.fromJson(p as Map<String, dynamic>))
+          .toList(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at']) ?? DateTime.now()
           : DateTime.now(),
@@ -67,12 +69,12 @@ class PersistentGroup {
   }
 
   Map<String, dynamic> toJson() => {
-        'group_id': groupId,
-        'group_name': groupName,
-        'secret_key': secretKey,
-        'peers': peers.map((p) => p.toJson()).toList(),
-        'created_at': createdAt.toIso8601String(),
-      };
+    'group_id': groupId,
+    'group_name': groupName,
+    'secret_key': secretKey,
+    'peers': peers.map((p) => p.toJson()).toList(),
+    'created_at': createdAt.toIso8601String(),
+  };
 }
 
 class LocalStoreService extends ChangeNotifier {
@@ -142,8 +144,8 @@ class LocalStoreService extends ChangeNotifier {
         final defaultName = kIsWeb
             ? 'WebGuest_${_peerId.substring(_peerId.length - 4)}'
             : (Platform.isAndroid
-                ? 'Mobile_${_peerId.substring(_peerId.length - 4)}'
-                : 'Host_${_peerId.substring(_peerId.length - 4)}');
+                  ? 'Mobile_${_peerId.substring(_peerId.length - 4)}'
+                  : 'Host_${_peerId.substring(_peerId.length - 4)}');
         savedUsername = defaultName;
         await prefs.setString(_keyUsername, savedUsername);
       }
@@ -152,7 +154,8 @@ class LocalStoreService extends ChangeNotifier {
       if (hasCustom != null) {
         _hasCustomUsername = hasCustom;
       } else {
-        _hasCustomUsername = savedUsername != null &&
+        _hasCustomUsername =
+            savedUsername != null &&
             savedUsername.isNotEmpty &&
             !savedUsername.startsWith('Host_') &&
             !savedUsername.startsWith('Mobile_') &&
@@ -175,7 +178,9 @@ class LocalStoreService extends ChangeNotifier {
       if (rawHist != null && rawHist.isNotEmpty) {
         try {
           final list = jsonDecode(rawHist) as List<dynamic>;
-          _history = list.map((e) => WatchHistoryItem.fromJson(e as Map<String, dynamic>)).toList();
+          _history = list
+              .map((e) => WatchHistoryItem.fromJson(e as Map<String, dynamic>))
+              .toList();
           _history.sort((a, b) {
             final ta = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
             final tb = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -191,7 +196,9 @@ class LocalStoreService extends ChangeNotifier {
       if (rawFavs != null && rawFavs.isNotEmpty) {
         try {
           final list = jsonDecode(rawFavs) as List<dynamic>;
-          _favorites = list.map((e) => MediaItem.fromJson(e as Map<String, dynamic>)).toList();
+          _favorites = list
+              .map((e) => MediaItem.fromJson(e as Map<String, dynamic>))
+              .toList();
         } catch (_) {
           _favorites = [];
         }
@@ -202,7 +209,9 @@ class LocalStoreService extends ChangeNotifier {
       if (rawGroups != null && rawGroups.isNotEmpty) {
         try {
           final list = jsonDecode(rawGroups) as List<dynamic>;
-          _groups = list.map((e) => PersistentGroup.fromJson(e as Map<String, dynamic>)).toList();
+          _groups = list
+              .map((e) => PersistentGroup.fromJson(e as Map<String, dynamic>))
+              .toList();
         } catch (_) {
           _groups = [];
         }
@@ -250,6 +259,30 @@ class LocalStoreService extends ChangeNotifier {
     return List.unmodifiable(_history);
   }
 
+  WatchHistoryItem? findHistory(String mediaId, {String? episodeId}) {
+    final targetEp = (episodeId ?? '').trim();
+    for (final it in _history) {
+      if (it.mediaId == mediaId && (it.episodeId ?? '') == targetEp) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  WatchHistoryItem? findLatestForMedia(String mediaId) {
+    for (final it in _history) {
+      if (it.mediaId == mediaId && it.hasResumePoint) {
+        return it;
+      }
+    }
+    for (final it in _history) {
+      if (it.mediaId == mediaId) {
+        return it;
+      }
+    }
+    return null;
+  }
+
   Future<bool> saveWatchHistory({
     required String mediaId,
     required String title,
@@ -258,21 +291,34 @@ class LocalStoreService extends ChangeNotifier {
     required int timestampSeconds,
     required int durationSeconds,
     bool? isWatched,
+    String? serverId,
+    String? serverName,
+    String? subtitleTrack,
+    String? subtitleUrl,
+    String? audioTrack,
   }) async {
     if (!_isInitialized) await init();
     final now = DateTime.now();
-    final watched = isWatched ?? (durationSeconds > 0 && timestampSeconds >= (durationSeconds * 0.90));
+    final watched =
+        isWatched ??
+        (durationSeconds > 0 && timestampSeconds >= (durationSeconds * 0.90));
 
     final existingIndex = _history.indexWhere(
       (it) => it.mediaId == mediaId && (it.episodeId ?? '') == episodeId,
     );
+    final existing = existingIndex >= 0 ? _history[existingIndex] : null;
 
     final resolvedPoster = poster.trim().isNotEmpty
         ? poster.trim()
-        : (existingIndex >= 0 ? _history[existingIndex].poster.trim() : '');
+        : (existing?.poster.trim() ?? '');
+
+    String? pickField(String? incoming, String? prev) {
+      if (incoming != null) return incoming.isEmpty ? null : incoming;
+      return prev;
+    }
 
     final item = WatchHistoryItem(
-      id: existingIndex >= 0 ? _history[existingIndex].id : 'hist_${now.millisecondsSinceEpoch}',
+      id: existing?.id ?? 'hist_${now.millisecondsSinceEpoch}',
       userId: _peerId,
       mediaId: mediaId,
       title: title,
@@ -282,6 +328,11 @@ class LocalStoreService extends ChangeNotifier {
       durationSeconds: durationSeconds,
       isWatched: watched,
       updatedAt: now,
+      serverId: pickField(serverId, existing?.serverId),
+      serverName: pickField(serverName, existing?.serverName),
+      subtitleTrack: pickField(subtitleTrack, existing?.subtitleTrack),
+      subtitleUrl: pickField(subtitleUrl, existing?.subtitleUrl),
+      audioTrack: pickField(audioTrack, existing?.audioTrack),
     );
 
     if (existingIndex >= 0) {
@@ -322,6 +373,11 @@ class LocalStoreService extends ChangeNotifier {
           durationSeconds: old.durationSeconds,
           isWatched: old.isWatched,
           updatedAt: old.updatedAt,
+          serverId: old.serverId,
+          serverName: old.serverName,
+          subtitleTrack: old.subtitleTrack,
+          subtitleUrl: old.subtitleUrl,
+          audioTrack: old.audioTrack,
         );
         changed = true;
       }
@@ -332,11 +388,16 @@ class LocalStoreService extends ChangeNotifier {
     }
   }
 
-  Future<bool> deleteWatchHistory({required String mediaId, String episodeId = ''}) async {
+  Future<bool> deleteWatchHistory({
+    required String mediaId,
+    String episodeId = '',
+  }) async {
     if (!_isInitialized) await init();
     final initialLen = _history.length;
     _history.removeWhere(
-      (it) => it.mediaId == mediaId && (episodeId.isEmpty || (it.episodeId ?? '') == episodeId),
+      (it) =>
+          it.mediaId == mediaId &&
+          (episodeId.isEmpty || (it.episodeId ?? '') == episodeId),
     );
     if (_history.length != initialLen) {
       await _persistHistory();
@@ -406,7 +467,7 @@ class LocalStoreService extends ChangeNotifier {
           name: _username,
           deviceType: deviceType,
           lastSeen: DateTime.now(),
-        )
+        ),
       ],
       createdAt: DateTime.now(),
     );
@@ -417,7 +478,10 @@ class LocalStoreService extends ChangeNotifier {
     return group;
   }
 
-  Future<PersistentGroup?> joinPersistentGroup(String groupId, {String? name}) async {
+  Future<PersistentGroup?> joinPersistentGroup(
+    String groupId, {
+    String? name,
+  }) async {
     if (!_isInitialized) await init();
     final cleanCode = groupId.trim().toUpperCase();
     final existingIdx = _groups.indexWhere((g) => g.groupId == cleanCode);
@@ -433,7 +497,7 @@ class LocalStoreService extends ChangeNotifier {
           name: _username,
           deviceType: deviceType,
           lastSeen: DateTime.now(),
-        )
+        ),
       ],
       createdAt: DateTime.now(),
     );
@@ -461,6 +525,9 @@ class LocalStoreService extends ChangeNotifier {
   static String _generateRandomCode(int length) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rnd = Random.secure();
-    return List.generate(length, (_) => chars[rnd.nextInt(chars.length)]).join();
+    return List.generate(
+      length,
+      (_) => chars[rnd.nextInt(chars.length)],
+    ).join();
   }
 }

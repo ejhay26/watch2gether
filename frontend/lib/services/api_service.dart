@@ -541,6 +541,11 @@ class ApiService {
     required int timestampSeconds,
     required int durationSeconds,
     bool? isWatched,
+    String? serverId,
+    String? serverName,
+    String? subtitleTrack,
+    String? subtitleUrl,
+    String? audioTrack,
   }) async {
     return await LocalStoreService().saveWatchHistory(
       mediaId: mediaId,
@@ -550,6 +555,11 @@ class ApiService {
       timestampSeconds: timestampSeconds,
       durationSeconds: durationSeconds,
       isWatched: isWatched,
+      serverId: serverId,
+      serverName: serverName,
+      subtitleTrack: subtitleTrack,
+      subtitleUrl: subtitleUrl,
+      audioTrack: audioTrack,
     );
   }
 
