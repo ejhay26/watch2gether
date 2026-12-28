@@ -14,6 +14,8 @@
   final String? subtitleTrack;
   final String? subtitleUrl;
   final String? audioTrack;
+  final bool watchedInParty;
+  final String? partyCode;
 
   const WatchHistoryItem({
     required this.id,
@@ -31,6 +33,8 @@
     this.subtitleTrack,
     this.subtitleUrl,
     this.audioTrack,
+    this.watchedInParty = false,
+    this.partyCode,
   });
 
   factory WatchHistoryItem.fromJson(Map<String, dynamic> json) {
@@ -52,6 +56,8 @@
       subtitleTrack: json['subtitle_track'] as String?,
       subtitleUrl: json['subtitle_url'] as String?,
       audioTrack: json['audio_track'] as String?,
+      watchedInParty: json['watched_in_party'] as bool? ?? false,
+      partyCode: json['party_code'] as String?,
     );
   }
 
@@ -76,6 +82,8 @@
         'subtitle_url': subtitleUrl,
       if (audioTrack != null && audioTrack!.isNotEmpty)
         'audio_track': audioTrack,
+      if (watchedInParty) 'watched_in_party': true,
+      if (partyCode != null && partyCode!.isNotEmpty) 'party_code': partyCode,
     };
   }
 

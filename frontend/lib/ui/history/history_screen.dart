@@ -191,6 +191,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
           : 0,
       durationSeconds: item.durationSeconds,
       isWatched: newWatched,
+      watchedInParty: item.watchedInParty,
+      partyCode: item.partyCode,
     );
 
     if (success) {
@@ -1278,7 +1280,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (item.isWatched)
                         Container(
@@ -1286,7 +1291,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             horizontal: 6,
                             vertical: 2,
                           ),
-                          margin: const EdgeInsets.only(right: 6),
                           decoration: BoxDecoration(
                             color: palette.accent.withValues(alpha: 0.24),
                             borderRadius: BorderRadius.circular(4),
@@ -1321,7 +1325,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             horizontal: 6,
                             vertical: 2,
                           ),
-                          margin: const EdgeInsets.only(right: 6),
                           decoration: BoxDecoration(
                             color: AppColors.accent.withOpacity(0.28),
                             borderRadius: BorderRadius.circular(4),
@@ -1360,6 +1363,54 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             ),
                           ),
                         ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: item.watchedInParty
+                              ? AppColors.accent.withValues(
+                                  alpha: palette.isDark ? 0.36 : 0.14,
+                                )
+                              : (palette.isDark ? Colors.white : Colors.black)
+                                    .withValues(alpha: 0.07),
+                          borderRadius: BorderRadius.circular(4),
+                          border: item.watchedInParty
+                              ? Border.all(
+                                  color: AppColors.accentBright.withValues(
+                                    alpha: 0.55,
+                                  ),
+                                  width: 0.8,
+                                )
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              item.watchedInParty
+                                  ? Icons.groups_rounded
+                                  : Icons.person_rounded,
+                              size: 10.5,
+                              color: item.watchedInParty
+                                  ? palette.accentBright
+                                  : palette.textSecondary,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              item.watchedInParty ? 'PARTY' : 'SOLO',
+                              style: TextStyle(
+                                color: item.watchedInParty
+                                    ? palette.accentBright
+                                    : palette.textSecondary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),

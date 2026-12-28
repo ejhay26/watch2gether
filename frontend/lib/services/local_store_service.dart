@@ -353,6 +353,8 @@ class LocalStoreService extends ChangeNotifier {
     String? subtitleTrack,
     String? subtitleUrl,
     String? audioTrack,
+    bool? watchedInParty,
+    String? partyCode,
   }) async {
     if (!_isInitialized) await init();
     final now = DateTime.now();
@@ -390,6 +392,8 @@ class LocalStoreService extends ChangeNotifier {
       subtitleTrack: pickField(subtitleTrack, existing?.subtitleTrack),
       subtitleUrl: pickField(subtitleUrl, existing?.subtitleUrl),
       audioTrack: pickField(audioTrack, existing?.audioTrack),
+      watchedInParty: watchedInParty ?? existing?.watchedInParty ?? false,
+      partyCode: pickField(partyCode, existing?.partyCode),
     );
 
     if (existingIndex >= 0) {
@@ -435,6 +439,8 @@ class LocalStoreService extends ChangeNotifier {
           subtitleTrack: old.subtitleTrack,
           subtitleUrl: old.subtitleUrl,
           audioTrack: old.audioTrack,
+          watchedInParty: old.watchedInParty,
+          partyCode: old.partyCode,
         );
         changed = true;
       }

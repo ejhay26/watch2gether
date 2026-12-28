@@ -546,6 +546,8 @@ class ApiService {
     String? subtitleTrack,
     String? subtitleUrl,
     String? audioTrack,
+    bool? watchedInParty,
+    String? partyCode,
   }) async {
     return await LocalStoreService().saveWatchHistory(
       mediaId: mediaId,
@@ -560,6 +562,8 @@ class ApiService {
       subtitleTrack: subtitleTrack,
       subtitleUrl: subtitleUrl,
       audioTrack: audioTrack,
+      watchedInParty: watchedInParty,
+      partyCode: partyCode,
     );
   }
 

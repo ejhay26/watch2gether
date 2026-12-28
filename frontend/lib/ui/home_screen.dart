@@ -3916,6 +3916,51 @@ class _HomeScreenState extends State<HomeScreen> {
                                   )
                                 : _buildPlaceholderPoster(item),
                             Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: hist.watchedInParty
+                                      ? AppColors.accent.withValues(alpha: 0.9)
+                                      : Colors.black.withValues(alpha: 0.68),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: hist.watchedInParty
+                                        ? AppColors.accentBright.withValues(
+                                            alpha: 0.7,
+                                          )
+                                        : Colors.white.withValues(alpha: 0.2),
+                                    width: 0.7,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      hist.watchedInParty
+                                          ? Icons.groups_rounded
+                                          : Icons.person_rounded,
+                                      size: 9.5,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 2.5),
+                                    Text(
+                                      hist.watchedInParty ? 'Party' : 'Solo',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Positioned(
                               bottom: 0,
                               left: 0,
                               right: 0,

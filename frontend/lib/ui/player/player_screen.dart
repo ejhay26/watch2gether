@@ -4369,6 +4369,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                   _externalSubtitleUrlMap[subTrack] ??
                   ''));
     final audioTrack = explicitAudioTrack ?? _currentAudioTrack;
+    bool inParty = false;
+    String partyCode = '';
+    if (_isPartySynced) {
+      try {
+        final rs = Provider.of<RoomService>(context, listen: false);
+        if (rs.isInParty) {
+          inParty = true;
+          partyCode = rs.currentRoomId ?? _currentRoomCode ?? '';
+        }
+      } catch (_) {}
+    }
 
     unawaited(
       ApiService().saveWatchHistory(
@@ -4383,6 +4394,8 @@ class _PlayerScreenState extends State<PlayerScreen>
         subtitleTrack: subTrack,
         subtitleUrl: subUrl,
         audioTrack: audioTrack,
+        watchedInParty: inParty,
+        partyCode: inParty ? partyCode : '',
       ),
     );
   }
