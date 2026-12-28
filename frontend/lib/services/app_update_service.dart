@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'api_service.dart';
 
 class AppReleaseInfo {
@@ -11,6 +12,7 @@ class AppReleaseInfo {
   final String downloadUrl;
   final String assetName;
   final bool hasUpdate;
+  final String installedVersion;
 
   const AppReleaseInfo({
     required this.version,
@@ -18,6 +20,7 @@ class AppReleaseInfo {
     required this.downloadUrl,
     required this.assetName,
     required this.hasUpdate,
+    this.installedVersion = '',
   });
 }
 
@@ -40,16 +43,36 @@ class AppUpdateService {
   factory AppUpdateService() => _instance;
   AppUpdateService._internal();
 
-  static const String currentVersion = '1.1.66';
-  static const int currentBuildNumber = 66;
+  static const String currentVersion = '1.1.67';
+  static const int currentBuildNumber = 67;
   static const String _githubLatestUrl =
       'https://api.github.com/repos/ejhay26/watch2gether/releases/latest';
   static const MethodChannel _androidChannel = MethodChannel(
     'watch2gether/updater',
   );
 
+  String? _runtimeVersion;
   String? _downloadedFilePath;
   String? _downloadedVersion;
+
+  /// Resolves the actual running app version from platform package metadata so the
+  /// updater never drifts out of sync with `pubspec.yaml`.
+  Future<String> getInstalledVersion() async {
+    if (_runtimeVersion != null && _runtimeVersion!.isNotEmpty) {
+      return _runtimeVersion!;
+    }
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final clean = info.version.split('+').first.trim();
+      if (clean.isNotEmpty) {
+        _runtimeVersion = clean;
+        return clean;
+      }
+    } catch (_) {}
+    return currentVersion;
+  }
+
+  String get displayInstalledVersion => _runtimeVersion ?? currentVersion;
 
   /// Strips GitHub release download tables, HTML tags, and markdown clutter
   /// so the in-app update dialog presents only concise release notes.
@@ -91,6 +114,10 @@ class AppUpdateService {
       line = line.replaceAll('**', '').replaceAll('__', '').replaceAll('`', '');
       line = line.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
       line = line.replaceFirst(RegExp(r'^[-*]\s+'), '• ');
+      line = line.replaceAllMapped(
+        RegExp(r'\*([^*\n]+)\*'),
+        (m) => m.group(1) ?? '',
+      );
       line = line.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
 
       if (line.isEmpty) {
@@ -157,9 +184,11 @@ class AppUpdateService {
     }
   }
 
-  Future<AppReleaseInfo?> checkForUpdate({
-    String baselineVersion = currentVersion,
-  }) async {
+  Future<AppReleaseInfo?> checkForUpdate({String? baselineVersion}) async {
+    final effectiveBaseline =
+        (baselineVersion != null && baselineVersion.trim().isNotEmpty)
+        ? baselineVersion.trim()
+        : await getInstalledVersion();
     final dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 8),
@@ -167,7 +196,7 @@ class AppUpdateService {
         headers: {
           'Accept': 'application/vnd.github+json',
           'Cache-Control': 'no-cache',
-          'User-Agent': 'JakiFlix/$baselineVersion',
+          'User-Agent': 'JakiFlix/$effectiveBaseline',
         },
       ),
     );
@@ -175,7 +204,7 @@ class AppUpdateService {
     AppReleaseInfo buildFromGitHubRelease(Map<String, dynamic> data) {
       final tag = data['tag_name'].toString().trim();
       final latestClean = tag.replaceFirst(RegExp(r'^[vV]'), '');
-      final hasUpdate = compareVersions(latestClean, baselineVersion) > 0;
+      final hasUpdate = compareVersions(latestClean, effectiveBaseline) > 0;
       final rawNotes = (data['body']?.toString() ?? '').trim();
       final notes = sanitizeReleaseNotes(rawNotes);
 
@@ -218,6 +247,7 @@ class AppUpdateService {
         downloadUrl: pickedUrl,
         assetName: pickedName,
         hasUpdate: hasUpdate,
+        installedVersion: effectiveBaseline,
       );
     }
 
@@ -268,7 +298,7 @@ class AppUpdateService {
     if (backendInfo != null) {
       final ver = (backendInfo['version']?.toString() ?? '').trim();
       final hasUpdate =
-          ver.isNotEmpty && compareVersions(ver, baselineVersion) > 0;
+          ver.isNotEmpty && compareVersions(ver, effectiveBaseline) > 0;
       String url = '';
       if (!kIsWeb) {
         if (Platform.isAndroid)
@@ -283,13 +313,14 @@ class AppUpdateService {
           url = backendInfo['linux_appimage']?.toString() ?? '';
       }
       return AppReleaseInfo(
-        version: ver.isEmpty ? baselineVersion : ver,
+        version: ver.isEmpty ? effectiveBaseline : ver,
         releaseNotes: sanitizeReleaseNotes(
           backendInfo['release_notes']?.toString() ?? '',
         ),
         downloadUrl: url,
         assetName: _preferredAssetName(),
         hasUpdate: hasUpdate,
+        installedVersion: effectiveBaseline,
       );
     }
 
@@ -349,7 +380,7 @@ class AppUpdateService {
         req.followRedirects = false;
         req.headers.set(
           HttpHeaders.userAgentHeader,
-          'JakiFlix/$currentVersion',
+          'JakiFlix/$displayInstalledVersion',
         );
         req.headers.set(
           HttpHeaders.acceptHeader,

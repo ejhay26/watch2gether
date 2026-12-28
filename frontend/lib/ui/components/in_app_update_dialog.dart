@@ -25,7 +25,8 @@ class InAppUpdateDialog extends StatefulWidget {
   State<InAppUpdateDialog> createState() => _InAppUpdateDialogState();
 }
 
-class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindingObserver {
+class _InAppUpdateDialogState extends State<InAppUpdateDialog>
+    with WidgetsBindingObserver {
   CancelToken? _cancelToken;
   bool _isDownloading = false;
   double _progress = 0.0;
@@ -41,7 +42,9 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _needsPermissionRetry && !_isDownloading) {
+    if (state == AppLifecycleState.resumed &&
+        _needsPermissionRetry &&
+        !_isDownloading) {
       AppUpdateService().hasAndroidInstallPermission().then((granted) {
         if (granted && mounted && _needsPermissionRetry && !_isDownloading) {
           _startDownloadAndInstall();
@@ -107,7 +110,12 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
-    final notes = AppUpdateService.sanitizeReleaseNotes(widget.releaseInfo.releaseNotes);
+    final notes = AppUpdateService.sanitizeReleaseNotes(
+      widget.releaseInfo.releaseNotes,
+    );
+    final installedVersion = widget.releaseInfo.installedVersion.isNotEmpty
+        ? widget.releaseInfo.installedVersion
+        : AppUpdateService().displayInstalledVersion;
     final palette = AppColors.of(context);
     return buildAppAlertDialog(
       context: context,
@@ -119,9 +127,15 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
             decoration: BoxDecoration(
               color: AppColors.accent.withValues(alpha: 0.25),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: palette.accentBright.withValues(alpha: 0.4)),
+              border: Border.all(
+                color: palette.accentBright.withValues(alpha: 0.4),
+              ),
             ),
-            child: Icon(Icons.system_update_rounded, color: palette.accentBright, size: 22),
+            child: Icon(
+              Icons.system_update_rounded,
+              color: palette.accentBright,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -130,11 +144,18 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
               children: [
                 Text(
                   'Update Available (v${widget.releaseInfo.version})',
-                  style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold, fontSize: 15.5),
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15.5,
+                  ),
                 ),
                 Text(
-                  'Installed: v${AppUpdateService.currentVersion}',
-                  style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
+                  'Installed: v$installedVersion',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 11.5,
+                  ),
                 ),
               ],
             ),
@@ -156,11 +177,15 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
             ),
             const SizedBox(height: 6),
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: _isDownloading ? 96 : 160),
+              constraints: BoxConstraints(maxHeight: _isDownloading ? 96 : 200),
               child: SingleChildScrollView(
                 child: Text(
                   notes,
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12.5, height: 1.45),
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.45,
+                  ),
                 ),
               ),
             ),
@@ -172,7 +197,8 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
               child: LinearProgressIndicator(
                 value: _progress > 0.02 ? _progress : null,
                 minHeight: 7,
-                backgroundColor: (palette.isDark ? Colors.white : Colors.black).withValues(alpha: 0.1),
+                backgroundColor: (palette.isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: 0.1),
                 valueColor: AlwaysStoppedAnimation<Color>(palette.accentBright),
               ),
             ),
@@ -183,7 +209,10 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
                 Expanded(
                   child: Text(
                     _statusText,
-                    style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -208,18 +237,26 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
               decoration: BoxDecoration(
                 color: AppColors.warning.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
+                border: Border.all(
+                  color: AppColors.warning.withValues(alpha: 0.35),
+                ),
               ),
               child: Text(
                 _errorText!,
-                style: TextStyle(color: palette.textPrimary, fontSize: 12, height: 1.35),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
               ),
             ),
           ],
         ],
       ),
       actions: [
-        if (_errorText != null && !_needsPermissionRetry && widget.releaseInfo.downloadUrl.isNotEmpty)
+        if (_errorText != null &&
+            !_needsPermissionRetry &&
+            widget.releaseInfo.downloadUrl.isNotEmpty)
           buildAppDialogAction(
             context: context,
             label: 'Browser',
@@ -241,9 +278,11 @@ class _InAppUpdateDialogState extends State<InAppUpdateDialog> with WidgetsBindi
           label: _needsPermissionRetry
               ? 'Retry Install'
               : (_isDownloading
-                  ? 'Downloading...'
-                  : (_errorText != null ? 'Retry' : 'Install Now')),
-          icon: _needsPermissionRetry ? Icons.install_mobile_rounded : Icons.download_for_offline_rounded,
+                    ? 'Downloading...'
+                    : (_errorText != null ? 'Retry' : 'Install Now')),
+          icon: _needsPermissionRetry
+              ? Icons.install_mobile_rounded
+              : Icons.download_for_offline_rounded,
           isPrimary: true,
           onPressed: _isDownloading ? null : _startDownloadAndInstall,
         ),

@@ -646,6 +646,10 @@ Widget buildAppAlertDialog({
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide.none,
+      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: width),
@@ -768,8 +772,13 @@ Widget buildAppGlassDialogContainer({
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(borderRadius),
+        side: BorderSide.none,
+      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: width),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(borderRadius),
           child: BackdropFilter(
@@ -793,8 +802,13 @@ Widget buildAppGlassDialogContainer({
   return Dialog(
     backgroundColor: Colors.transparent,
     elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(borderRadius),
+      side: BorderSide.none,
+    ),
     insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-    child: Center(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width),
       child: Container(
         width: width,
         padding: padding,
