@@ -19,6 +19,7 @@ import '../../models/download_model.dart';
 import '../../models/history_model.dart';
 import '../../models/media_item.dart' hide SubtitleTrack;
 import '../../models/media_item.dart' as models show SubtitleTrack;
+import '../../models/room_models.dart';
 import '../../services/api_service.dart';
 import '../../services/audio_fx_service.dart';
 import '../../services/auth_service.dart';
