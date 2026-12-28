@@ -49,6 +49,7 @@ class PlayerSettingsModal extends StatefulWidget {
   final PlayerSettingsTab initialTab;
   final bool isBottomSheet;
   final bool isDrawer;
+  final bool isDockedSidebar;
   final bool isAutoServerMode;
   final String? activeAutoProvider;
   final bool isPlayingOffline;
@@ -84,6 +85,7 @@ class PlayerSettingsModal extends StatefulWidget {
     this.initialTab = PlayerSettingsTab.subs,
     this.isBottomSheet = false,
     this.isDrawer = false,
+    this.isDockedSidebar = false,
     this.isAutoServerMode = false,
     this.activeAutoProvider,
     this.isPlayingOffline = false,
@@ -113,6 +115,22 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     super.initState();
     _activeTab = widget.initialTab;
     _subSearchController.text = widget.title;
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerSettingsModal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab &&
+        widget.initialTab != _activeTab) {
+      _activeTab = widget.initialTab;
+      _audioSubpage = _AudioSubpage.menu;
+      _isSearchingOpenSubtitles = false;
+      _isCustomizingAppearance = false;
+    }
+    if (widget.title != oldWidget.title &&
+        _subSearchController.text == oldWidget.title) {
+      _subSearchController.text = widget.title;
+    }
   }
 
   @override
@@ -179,7 +197,9 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
   Widget build(BuildContext context) {
     final styleMode = resolveAppSurfaceStyle(context);
     final useLiquidGlass = styleMode == UiSurfaceStyle.liquidGlass;
-    final BorderRadius radius = widget.isBottomSheet
+    final BorderRadius radius = widget.isDockedSidebar
+        ? BorderRadius.zero
+        : widget.isBottomSheet
         ? const BorderRadius.vertical(top: Radius.circular(24))
         : widget.isDrawer
         ? const BorderRadius.horizontal(left: Radius.circular(20))
@@ -317,6 +337,15 @@ class _PlayerSettingsModalState extends State<PlayerSettingsModal> {
     if ((useLiquidGlass || styleMode == UiSurfaceStyle.frosted) &&
         widget.isBottomSheet) {
       return SizedBox(width: double.infinity, child: modalBody);
+    }
+
+    if (widget.isDockedSidebar) {
+      return Container(
+        width: double.infinity,
+        height: double.infinity,
+        color: Colors.transparent,
+        child: modalBody,
+      );
     }
 
     if (useLiquidGlass) {

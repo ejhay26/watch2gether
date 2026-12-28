@@ -324,6 +324,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _wasMaximizedBeforeFullscreen = false;
   bool _isChatOpen = false;
   bool _isEpisodesOpen = false;
+  // Keeps the last open fullscreen sidebar mounted during its slide-out transition.
+  String _lastFullscreenSidebar = 'episodes';
   bool _isNativeMobileLandscape = false;
   static const bool _useHybridOsLandscape = true;
   bool _isBuffering = false;
@@ -1567,6 +1569,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     required PlayerSettingsTab tab,
     required bool isBottomSheet,
     bool isDrawer = false,
+    bool isDockedSidebar = false,
     required VoidCallback onClose,
     ValueChanged<Server>? onSelectServer,
     VoidCallback? onSelectOffline,
@@ -1596,6 +1599,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       initialTab: tab,
       isBottomSheet: isBottomSheet,
       isDrawer: isDrawer,
+      isDockedSidebar: isDockedSidebar,
       isAutoServerMode: _isAutoServerMode,
       activeAutoProvider:
           _currentStreamResult?.provider ?? _currentServer?.name,
@@ -1667,6 +1671,19 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
+    if (_isFullscreen) {
+      setState(() {
+        _playerSettingsTab = tab;
+        _isPlayerSettingsOpen = true;
+        _settingsDrawerMounted = false;
+        _settingsDrawerController.value = 0.0;
+        _isChatOpen = false;
+        _isEpisodesOpen = false;
+        _lastFullscreenSidebar = 'settings';
+      });
+      return;
+    }
+
     setState(() {
       _playerSettingsTab = tab;
       _isPlayerSettingsOpen = true;
@@ -1678,7 +1695,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Future<void> _closePlayerSettings() async {
-    if (!_settingsDrawerMounted) return;
+    if (!_settingsDrawerMounted) {
+      if (_isPlayerSettingsOpen && mounted) {
+        setState(() => _isPlayerSettingsOpen = false);
+      } else {
+        _isPlayerSettingsOpen = false;
+      }
+      return;
+    }
     await _settingsDrawerController.reverse();
     if (mounted) {
       setState(() {
@@ -4180,21 +4204,11 @@ class _PlayerScreenState extends State<PlayerScreen>
       _saveWatchHistorySnapshot();
     }
     // Only handle returning from Android PiP Settings permission screen.
-    // Screenshot prompts emit AppLifecycleState.inactive — never trigger enterAndroidPip() on inactive,
-    // because Android 12+ already triggers native auto-PiP on home swipe and Android 8-11 uses onUserLeaveHint().
+    // Screenshot prompts emit AppLifecycleState.inactive — never dismiss panels or trigger
+    // enterAndroidPip() on inactive. Overlays are dismissed inside _onPlaybackPipChanged()
+    // only when Android actually enters Picture-in-Picture mode.
     if (!kIsWeb && Platform.isAndroid) {
-      if (state == AppLifecycleState.inactive &&
-          (_settingsService?.autoPipEnabled ?? true) &&
-          (_player.state.playing || _isBuffering)) {
-        if (_isPortraitSettingsSheetOpen ||
-            _settingsDrawerMounted ||
-            _isPlayerSettingsOpen ||
-            _isChatOpen ||
-            _isEpisodesOpen) {
-          setState(_dismissOverlaysForPip);
-        }
-      } else if (state == AppLifecycleState.resumed &&
-          _waitingForPipSettingsReturn) {
+      if (state == AppLifecycleState.resumed && _waitingForPipSettingsReturn) {
         _waitingForPipSettingsReturn = false;
         _checkAndEnterPipOnReturn();
       }
@@ -4806,14 +4820,26 @@ class _PlayerScreenState extends State<PlayerScreen>
                           } else {
                             setState(() {
                               _isChatOpen = !_isChatOpen;
-                              if (_isChatOpen) _isEpisodesOpen = false;
+                              if (_isChatOpen) {
+                                _isEpisodesOpen = false;
+                                _isPlayerSettingsOpen = false;
+                                _settingsDrawerMounted = false;
+                                _settingsDrawerController.value = 0.0;
+                                _lastFullscreenSidebar = 'chat';
+                              }
                             });
                           }
                         },
                         onToggleEpisodes: () {
                           setState(() {
                             _isEpisodesOpen = !_isEpisodesOpen;
-                            if (_isEpisodesOpen) _isChatOpen = false;
+                            if (_isEpisodesOpen) {
+                              _isChatOpen = false;
+                              _isPlayerSettingsOpen = false;
+                              _settingsDrawerMounted = false;
+                              _settingsDrawerController.value = 0.0;
+                              _lastFullscreenSidebar = 'episodes';
+                            }
                           });
                         },
                         onBack: _handleBack,
@@ -4936,7 +4962,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               ),
             ),
           _buildSeekFeedbackOverlay(),
-          if (_settingsDrawerMounted)
+          if (_settingsDrawerMounted && !_isFullscreen)
             Positioned.fill(
               child: Builder(
                 builder: (drawerCtx) {
@@ -5253,6 +5279,28 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
+  Widget _buildFullscreenSidebarContent(
+    RoomService roomService,
+    String sidebarType,
+  ) {
+    if (sidebarType == 'settings') {
+      return _buildPlayerSettingsModalWidget(
+        tab: _playerSettingsTab,
+        isBottomSheet: false,
+        isDrawer: true,
+        isDockedSidebar: true,
+        onClose: _closePlayerSettings,
+      );
+    }
+    if (sidebarType == 'episodes') {
+      return _buildEpisodesDrawer();
+    }
+    return RoomChatDrawer(
+      roomService: roomService,
+      onClose: () => setState(() => _isChatOpen = false),
+    );
+  }
+
   // --- Mobile Rotated Virtual-Landscape Fullscreen Stage ---
   Widget _buildMobileRotatedStage(
     BuildContext stageCtx,
@@ -5262,10 +5310,16 @@ class _PlayerScreenState extends State<PlayerScreen>
   ) {
     final showChat = isRoomActive && _isChatOpen;
     final showEpisodes = _isEpisodesOpen;
+    final showSettings = _isPlayerSettingsOpen;
     final hasSidebar =
         !_isFullscreenMorphActive &&
         _isFullscreen &&
-        (showChat || showEpisodes);
+        (showChat || showEpisodes || showSettings);
+    final activeSidebar = showSettings
+        ? 'settings'
+        : (showEpisodes
+              ? 'episodes'
+              : (showChat ? 'chat' : _lastFullscreenSidebar));
     final logicalWidth = MediaQuery.of(stageCtx).size.width;
 
     return Stack(
@@ -5279,6 +5333,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               onTap: () => setState(() {
                 _isChatOpen = false;
                 _isEpisodesOpen = false;
+                _isPlayerSettingsOpen = false;
               }),
               child: Container(color: Colors.black54),
             ),
@@ -5287,7 +5342,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             right: 0,
             top: 0,
             bottom: 0,
-            width: (logicalWidth * 0.44).clamp(280.0, 340.0),
+            width: (logicalWidth * 0.44).clamp(280.0, 360.0),
             child: Container(
               decoration: BoxDecoration(
                 color: AppColors.surface.withValues(alpha: 0.96),
@@ -5301,12 +5356,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   ),
                 ],
               ),
-              child: showEpisodes
-                  ? _buildEpisodesDrawer()
-                  : RoomChatDrawer(
-                      roomService: roomService,
-                      onClose: () => setState(() => _isChatOpen = false),
-                    ),
+              child: _buildFullscreenSidebarContent(roomService, activeSidebar),
             ),
           ),
         ],
@@ -5322,7 +5372,13 @@ class _PlayerScreenState extends State<PlayerScreen>
   }) {
     final showChat = isRoomActive && _isChatOpen;
     final showEpisodes = _isEpisodesOpen;
-    final hasSidebar = showChat || showEpisodes;
+    final showSettings = _isPlayerSettingsOpen;
+    final hasSidebar = showChat || showEpisodes || showSettings;
+    final activeSidebar = showSettings
+        ? 'settings'
+        : (showEpisodes
+              ? 'episodes'
+              : (showChat ? 'chat' : _lastFullscreenSidebar));
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 700;
 
@@ -5342,6 +5398,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 onTap: () => setState(() {
                   _isChatOpen = false;
                   _isEpisodesOpen = false;
+                  _isPlayerSettingsOpen = false;
                 }),
                 child: Container(color: Colors.black54),
               ),
@@ -5350,7 +5407,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               right: 0,
               top: 0,
               bottom: 0,
-              width: (screenWidth * 0.82).clamp(260.0, 320.0),
+              width: (screenWidth * 0.82).clamp(260.0, 340.0),
               child: Container(
                 decoration: BoxDecoration(
                   color: AppColors.surface.withValues(alpha: 0.96),
@@ -5364,12 +5421,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ],
                 ),
-                child: showEpisodes
-                    ? _buildEpisodesDrawer()
-                    : RoomChatDrawer(
-                        roomService: roomService,
-                        onClose: () => setState(() => _isChatOpen = false),
-                      ),
+                child: _buildFullscreenSidebarContent(
+                  roomService,
+                  activeSidebar,
+                ),
               ),
             ),
           ],
@@ -5377,7 +5432,8 @@ class _PlayerScreenState extends State<PlayerScreen>
       );
     }
 
-    // Desktop Two-Pane Side-by-Side in Fullscreen
+    // Two-Pane Side-by-Side in Fullscreen (consistent across Episodes, Settings, and Chat)
+    final sidebarWidth = (screenWidth * 0.44).clamp(300.0, 360.0);
     return Row(
       children: [
         Expanded(
@@ -5387,24 +5443,28 @@ class _PlayerScreenState extends State<PlayerScreen>
         AnimatedContainer(
           duration: const Duration(milliseconds: 420),
           curve: AppMotion.easeOut,
-          width: hasSidebar ? 360 : 0,
-          decoration: const BoxDecoration(
+          width: hasSidebar ? sidebarWidth : 0,
+          decoration: BoxDecoration(
             color: AppColors.surface,
-            border: Border(left: BorderSide(color: AppColors.surfaceBorder)),
+            border: hasSidebar
+                ? const Border(left: BorderSide(color: AppColors.surfaceBorder))
+                : null,
           ),
           child: ClipRect(
             child: OverflowBox(
-              minWidth: 360,
-              maxWidth: 360,
+              minWidth: sidebarWidth,
+              maxWidth: sidebarWidth,
               alignment: Alignment.topRight,
-              child: hasSidebar
-                  ? (showEpisodes
-                        ? _buildEpisodesDrawer()
-                        : RoomChatDrawer(
-                            roomService: roomService,
-                            onClose: () => setState(() => _isChatOpen = false),
-                          ))
-                  : const SizedBox.shrink(),
+              child: IgnorePointer(
+                ignoring: !hasSidebar,
+                child: TickerMode(
+                  enabled: hasSidebar,
+                  child: _buildFullscreenSidebarContent(
+                    roomService,
+                    activeSidebar,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
