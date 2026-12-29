@@ -1,7 +1,7 @@
 import '../components/app_toast.dart';
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:ui' show FontFeature, ImageFilter, lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -83,6 +83,8 @@ class DesktopHUD extends StatefulWidget {
   final ValueChanged<MediaChapter>? onSelectChapter;
   final VoidCallback? onScrubStart;
   final VoidCallback? onScrubEnd;
+  final VoidCallback? onLongPressSpeedStart;
+  final VoidCallback? onLongPressSpeedEnd;
 
   const DesktopHUD({
     super.key,
@@ -148,6 +150,8 @@ class DesktopHUD extends StatefulWidget {
     this.onSelectChapter,
     this.onScrubStart,
     this.onScrubEnd,
+    this.onLongPressSpeedStart,
+    this.onLongPressSpeedEnd,
   });
 
   @override
@@ -179,6 +183,7 @@ class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
   bool _isRightVolumeDrag = false;
   bool _isPinchZoom = false;
   bool _isZoomPan = false;
+  bool _showRemainingTime = false;
 
   @override
   void initState() {
@@ -989,6 +994,20 @@ class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
                                   );
                                 }
                               },
+                              onLongPressStart:
+                                  widget.onLongPressSpeedStart != null
+                                  ? (_) => widget.onLongPressSpeedStart!()
+                                  : null,
+                              onLongPressEnd: widget.onLongPressSpeedEnd != null
+                                  ? (_) => widget.onLongPressSpeedEnd!()
+                                  : null,
+                              onLongPressUp: widget.onLongPressSpeedEnd != null
+                                  ? () => widget.onLongPressSpeedEnd!()
+                                  : null,
+                              onLongPressCancel:
+                                  widget.onLongPressSpeedEnd != null
+                                  ? () => widget.onLongPressSpeedEnd!()
+                                  : null,
                               onScaleStart: hasScaleOrDrag
                                   ? (details) {
                                       _isPinchZoom = false;
@@ -1578,9 +1597,10 @@ class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
                                 // Interactive Seek Bar Slot (visual bar + animated thumb rendered in persistent morph layer)
                                 Row(
                                   children: [
-                                    Text(
-                                      _formatDuration(
-                                        _dragPercent != null &&
+                                    Builder(
+                                      builder: (_) {
+                                        final displayedPos =
+                                            _dragPercent != null &&
                                                 duration.inMilliseconds > 0
                                             ? Duration(
                                                 milliseconds:
@@ -1589,13 +1609,57 @@ class _DesktopHUDState extends State<DesktopHUD> with TickerProviderStateMixin {
                                                                 .inMilliseconds)
                                                         .toInt(),
                                               )
-                                            : position,
-                                      ),
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: isMobile ? 10.5 : 12,
-                                        fontWeight: FontWeight.bold,
-                                      ),
+                                            : position;
+                                        final hasValidDuration =
+                                            duration.inMilliseconds > 0;
+                                        final remaining = hasValidDuration
+                                            ? (duration > displayedPos
+                                                  ? duration - displayedPos
+                                                  : Duration.zero)
+                                            : Duration.zero;
+                                        final leftTimeLabel =
+                                            _showRemainingTime &&
+                                                hasValidDuration
+                                            ? '-${_formatDuration(remaining)}'
+                                            : _formatDuration(displayedPos);
+                                        return MouseRegion(
+                                          cursor: hasValidDuration
+                                              ? SystemMouseCursors.click
+                                              : SystemMouseCursors.basic,
+                                          child: GestureDetector(
+                                            key: const Key(
+                                              'player_left_time_toggle',
+                                            ),
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: hasValidDuration
+                                                ? () => setState(
+                                                    () => _showRemainingTime =
+                                                        !_showRemainingTime,
+                                                  )
+                                                : null,
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 2,
+                                                    vertical: 4,
+                                                  ),
+                                              child: Text(
+                                                leftTimeLabel,
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: isMobile
+                                                      ? 10.5
+                                                      : 12,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        );
+                                      },
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(

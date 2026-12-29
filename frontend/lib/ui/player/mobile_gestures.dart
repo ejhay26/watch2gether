@@ -21,6 +21,8 @@ class MobileGesturesOverlay extends StatefulWidget {
   final ValueChanged<double>? onMinimizeDragUpdate;
   final ValueChanged<double>? onMinimizeDragEnd;
   final VoidCallback? onSwipeUpFullscreen;
+  final VoidCallback? onLongPressSpeedStart;
+  final VoidCallback? onLongPressSpeedEnd;
 
   const MobileGesturesOverlay({
     super.key,
@@ -42,6 +44,8 @@ class MobileGesturesOverlay extends StatefulWidget {
     this.onMinimizeDragUpdate,
     this.onMinimizeDragEnd,
     this.onSwipeUpFullscreen,
+    this.onLongPressSpeedStart,
+    this.onLongPressSpeedEnd,
   });
 
   @override
@@ -139,6 +143,18 @@ class _MobileGesturesOverlayState extends State<MobileGesturesOverlay> {
               _triggerIndicator(isLeft: false);
             }
           },
+          onLongPressStart: widget.onLongPressSpeedStart != null
+              ? (_) => widget.onLongPressSpeedStart!()
+              : null,
+          onLongPressEnd: widget.onLongPressSpeedEnd != null
+              ? (_) => widget.onLongPressSpeedEnd!()
+              : null,
+          onLongPressUp: widget.onLongPressSpeedEnd != null
+              ? () => widget.onLongPressSpeedEnd!()
+              : null,
+          onLongPressCancel: widget.onLongPressSpeedEnd != null
+              ? () => widget.onLongPressSpeedEnd!()
+              : null,
           onScaleStart: hasScaleOrDrag
               ? (details) {
                   _isPinchZoom = false;

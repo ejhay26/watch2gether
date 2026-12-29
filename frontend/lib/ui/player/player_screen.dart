@@ -243,6 +243,8 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // Per-film transient playback session state (preserved on server switches, reset on film change)
   double _playbackSpeed = 1.0;
+  bool _isSpeedBoostActive = false;
+  double _preBoostPlaybackSpeed = 1.0;
   models.SubtitleTrack? _activeOnlineSubtitle;
   String? _uploadedSubName;
   String? _uploadedSubContent;
@@ -1165,11 +1167,32 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
       rs.sendPlaybackSpeed(rate);
     }
+    _isSpeedBoostActive = false;
     setState(() => _playbackSpeed = rate);
     await _player.setRate(rate);
     if (_isSeries) {
       LocalStoreService().saveSeriesPrefs(_currentMediaId, playbackSpeed: rate);
     }
+  }
+
+  void _startHoldSpeedBoost() {
+    if (_isSpeedBoostActive) return;
+    final rs = Provider.of<RoomService>(context, listen: false);
+    if (rs.isInParty && _isPartySynced) {
+      return;
+    }
+    if ((_playbackSpeed - 2.0).abs() < 0.01) return;
+    _preBoostPlaybackSpeed = _playbackSpeed;
+    setState(() => _isSpeedBoostActive = true);
+    _player.setRate(2.0);
+    if (!_isDesktop) HapticFeedback.lightImpact();
+  }
+
+  void _endHoldSpeedBoost() {
+    if (!_isSpeedBoostActive) return;
+    final restoreRate = _preBoostPlaybackSpeed;
+    setState(() => _isSpeedBoostActive = false);
+    _player.setRate(restoreRate);
   }
 
   void _triggerZoomMinimap() {
@@ -1187,6 +1210,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _resetPerFilmSessionState({bool isSameSeries = false}) {
+    _isSpeedBoostActive = false;
     if (!isSameSeries) {
       _playbackSpeed = 1.0;
       _player.setRate(1.0);
@@ -3345,7 +3369,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             leaderPlaying = leader.first.activeStream!.isPlaying;
           }
         }
-        if (leaderPlaying && owner != rs.currentUserId) {
+        if (leaderPlaying &&
+            owner != rs.currentUserId &&
+            !_isSpeedBoostActive) {
           final delta = targetPos - localPos;
           final drift = delta.abs();
           if (drift > 5.0) {
@@ -4918,6 +4944,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           onTap: _handleBackgroundTap,
           onDoubleTapLeft: () => _handleDoubleTapSeek(true),
           onDoubleTapRight: () => _handleDoubleTapSeek(false),
+          onLongPressSpeedStart: _startHoldSpeedBoost,
+          onLongPressSpeedEnd: _endHoldSpeedBoost,
           onSwipeUpFullscreen: usesPortraitMinimizeWrapper
               ? () => _setFullscreenAnimated(true)
               : null,
@@ -5039,6 +5067,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                 onTap: _handleBackgroundTap,
                 onDoubleTapLeft: () => _handleDoubleTapSeek(true),
                 onDoubleTapRight: () => _handleDoubleTapSeek(false),
+                onLongPressSpeedStart: _startHoldSpeedBoost,
+                onLongPressSpeedEnd: _endHoldSpeedBoost,
                 onVolumeSwipeStart: () =>
                     (_volumeService ?? _tryVolumeService(context))?.beginDrag(),
                 onVolumeSwipeUpdate: (delta) =>
@@ -5328,6 +5358,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                         isPinnedOnTop: _isPinnedOnTop,
                         onTogglePinOnTop: _isDesktop ? _togglePinOnTop : null,
                         onDoubleTapSeek: _handleDoubleTapSeek,
+                        onLongPressSpeedStart: _startHoldSpeedBoost,
+                        onLongPressSpeedEnd: _endHoldSpeedBoost,
                         onOpenVolumeHud: _isDesktop
                             ? null
                             : () {
@@ -5391,6 +5423,50 @@ class _PlayerScreenState extends State<PlayerScreen>
               );
             },
           ),
+          if (_isSpeedBoostActive)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 16,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    key: const Key('speed_boost_badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AppColors.accentBright.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '2x',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(
+                          Icons.fast_forward_rounded,
+                          color: AppColors.accentBright,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_zoomBadgeText != null ||
               (_zoomController.isZoomed && _controlsVisible))
             Positioned(
